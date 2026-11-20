@@ -17,7 +17,7 @@ interface. Windows and Linux support are planned.
 (in-package #:counter)
 
 (defun make-counter ()
-  (bolt:state-let ((count 0))            ; state that survives a reload
+  (bolt:session-let ((count 0))            ; state that survives a reload
     (lambda ()                           ; called every frame: describes the whole screen
       (bolt:padding (:all 24)
         (bolt:row (:gap 16 :cross-align :center)
@@ -115,9 +115,10 @@ is what the window runs.
 
 ## State
 
-In almighty-bolt, widgets don't hold state--apps do. `bolt:state-let` is `let`
-for the state of an app. Application state bound with `bolt:state-let` will
-remain between frames. The caret and selection of text fields, the scroll of
+In almighty-bolt, widgets don't hold state--apps do. `bolt:session-let` is `let`
+for an app's session state: the data the app is working with while it is open,
+as against what it saves to a file or a database. What it binds stays between
+frames and across reloads, and is gone when the app quits. The caret and selection of text fields, the scroll of
 lists and which widget has the keyboard are kept too, by widget id. 
 Edit a variable's initial form and it starts over; close the window and open it
 again to start the whole app over.
@@ -213,7 +214,7 @@ loads that file before its own code and wires its code to the view by the ids
 the designer gave, naming each widget as a call to it would:
 
 ```lisp
-(bolt:state-let ((name "") (password ""))
+(bolt:session-let ((name "") (password ""))
   (lambda ()
     (bolt:view login
       (text-field :name :value name)                 ; shows NAME, and typing sets it

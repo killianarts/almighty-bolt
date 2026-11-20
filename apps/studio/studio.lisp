@@ -113,7 +113,7 @@ a bar of three parts, the latest on the right, and the last in words."
       (gui-designer:designer-parts)
     (multiple-value-bind (settings preview theme-keys) (theme-designer:designer-parts)
       (let ((repl (repl:make-repl)))
-        (bolt:state-let ((mode :design)
+        (bolt:session-let ((mode :design)
                          ;; Each mode's arrangement of its panes, kept while another mode is shown.
                          (layouts (copy-list +mode-layouts+))
                          ;; The app to run on the canvas, by the name of the function that makes

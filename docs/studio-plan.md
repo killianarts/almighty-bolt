@@ -151,7 +151,7 @@ user of.
 ## Phase D: Wire (done)
 
 16. **The views, and the state:** every view with its wire count; every
-    `state-let` variable of the window, live and editable, kept across a
+    `session-let` variable of the window, live and editable, kept across a
     reload, and pinned to be kept even when its first value is edited. (Done:
     Wire's Views pane, the views over the state of the app on the canvas;
     `app-pane-variables`, `set-app-pane-variable`, `pin-app-pane-variable`.)

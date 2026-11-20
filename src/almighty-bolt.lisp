@@ -26,7 +26,7 @@
                 #:close-window
                 #:state)
   (:import-from #:almighty-bolt/internals
-                #:state-let
+                #:session-let
                 #:pack-color
                 #:push-rect
                 #:push-rounded-rect
@@ -177,7 +177,7 @@
                 #:current-context
                 #:this-window)
   (:export #:run-app #:open-app #:close-app #:open-window #:close-window #:state
-           #:state-let
+           #:session-let
            #:missing-id #:duplicate-id #:duplicate-id-id
            #:label #:paragraph #:button #:text-field #:text-area #:code-view #:appearance #:combo-box #:slider #:choice #:checkbox
            #:switch #:tabs #:spinner #:dropdown #:menu-button #:context-menu #:popover

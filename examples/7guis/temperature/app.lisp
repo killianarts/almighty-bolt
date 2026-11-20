@@ -12,7 +12,7 @@
 ;;; both.
 
 (defun make-temperature ()
-  (bolt:state-let ((celsius "")
+  (bolt:session-let ((celsius "")
                    (fahrenheit ""))
     (lambda ()
       (bolt:padding (:all 20)

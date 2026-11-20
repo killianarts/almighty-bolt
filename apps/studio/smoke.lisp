@@ -56,7 +56,7 @@
   (let ((*package* (find-package "ALMIGHTY-BOLT-EXAMPLES/COUNTER")))
     (eval (read-from-string
            (format nil "(defun make-counter ()
-                          (bolt:state-let ((count 0))
+                          (bolt:session-let ((count 0))
                             (lambda ()
                               (bolt:padding (:all 24)
                                 (bolt:row (:gap 16 :cross-align :center)

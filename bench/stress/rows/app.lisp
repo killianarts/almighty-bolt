@@ -13,7 +13,7 @@
 ;;; to it, which is handled where it is described.
 
 (defun make-rows-app ()
-  (bolt:state-let ((top 0) (selected nil) (remainder 0f0) (dragging nil))
+  (bolt:session-let ((top 0) (selected nil) (remainder 0f0) (dragging nil))
     (labels ((draw (list context width height)
                (paint:paint-rows context list 0f0 0f0 width height top selected))
              (handle (event)

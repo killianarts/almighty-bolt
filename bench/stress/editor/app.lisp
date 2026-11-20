@@ -14,7 +14,7 @@
 ;;; own coordinates, caret included; the app puts the caret where the canvas is in the window.
 
 (defun make-editor-app ()
-  (bolt:state-let ((document (model:make-sample-document)))
+  (bolt:session-let ((document (model:make-sample-document)))
     (labels ((draw (list context width height)
                (paint:paint-editor context list 0f0 0f0 width height document))
              (handle (event)

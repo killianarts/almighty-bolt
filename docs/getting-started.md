@@ -42,7 +42,7 @@ A window with a number and a button opens, and the REPL prompt comes back. Click
 (in-package #:almighty-bolt-examples/counter)
 
 (defun make-counter ()
-  (bolt:state-let ((count 0))
+  (bolt:session-let ((count 0))
     (lambda ()
       (bolt:padding (:all 24)
         (bolt:row (:gap 16 :cross-align :center)
@@ -57,7 +57,7 @@ Three things to see.
 
 - The function that `make-counter` returns **describes the whole screen** and is called again for every frame. There are no widgets to create and keep; the screen is a function of the state.
 - `(button ...)` **returns true on the frame it is clicked**. What the click does is written where the button is: `(incf count)`. A text field returns the text now and whether it was changed this frame, and you pass the text back in the next frame.
-- `state-let` is `let` for the state. You will see why next.
+- `session-let` is `let` for the app's session state, the data it works with while it is open. You will see why next.
 
 ## 4. Change it while it is open
 
@@ -69,7 +69,7 @@ Open `examples/counter.lisp` in the editor, with the window still open and the c
 (when (bolt:button "Count" :id :count-button)
 ```
 
-Put the cursor in `make-counter` and compile it with `C-c C-c`. The window changes within about half a second, and the count is still 5. That is `state-let`: the window kept the variable's cell, and the new `make-counter` was handed it instead of making a new one. Click the button, and it goes on from 5.
+Put the cursor in `make-counter` and compile it with `C-c C-c`. The window changes within about half a second, and the count is still 5. That is `session-let`: the window kept the variable's cell, and the new `make-counter` was handed it instead of making a new one. Click the button, and it goes on from 5.
 
 What was kept is the state you declared, and also what the person did to the widgets: the caret and selection of text fields, the scroll of lists, and which widget has the keyboard. What is not kept is anything you wrote with a plain `let`: it starts again, which is exactly the difference you want to be able to choose.
 

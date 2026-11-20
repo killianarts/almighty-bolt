@@ -281,7 +281,7 @@
                 #:context-window
                 #:+cursors+)
   (:import-from #:almighty-bolt/kept
-                #:state-let
+                #:session-let
                 #:kept-state
                 #:make-kept-state
                 #:call-with-kept-state
@@ -601,7 +601,7 @@
            #:context-cursor
            #:context-window
            #:+cursors+
-           #:state-let
+           #:session-let
            #:kept-state
            #:make-kept-state
            #:call-with-kept-state

@@ -13,7 +13,7 @@
 ;;; and describes the 36 tiles and the chart.
 
 (defun make-dashboard-app ()
-  (bolt:state-let ((model (model:make-dashboard)))
+  (bolt:session-let ((model (model:make-dashboard)))
     (lambda ()
       (model:advance-dashboard model (model:step-at (bolt:now)))
       (bolt:ask-for-frame)

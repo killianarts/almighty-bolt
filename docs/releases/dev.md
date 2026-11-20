@@ -56,7 +56,7 @@ A view is named by a symbol of the app's package, as a function is, so that view
 
 ### An app in a pane
 
-`(bolt:app-pane 'my-app:make-app :id :running :zoom 2 :flex 1)` runs another app, working, in an area of this one, at a zoom, its text sharp at that size: the pointer, the wheel and the keys are its own there, and so is what is typed through the input method, whose candidates open by the caret in the pane. What is in it is in the window's semantic tree, inside the pane and where the pane shows it, so VoiceOver reads and presses its widgets and an agent finds them (`:within` the pane's id) and clicks, types and sets values in them; a field in it has the keyboard only while the pane does. When code is compiled, the app in the pane is made again with the window's, keeping its `state-let` state, the keyboard and its carets, as a window's app does; if the new code cannot make it, the one there stays. In the studio the app runs at a size of its own, as its window would be, set as the canvas's is; at a zoom, that size in its points is shown larger. `(bolt:stage (:id :frame :width 480 :height 360) ...)` is what both stand on: what is in it is laid out at that size, whatever room it is given, and cut off where the room ends. `(bolt:inspector-pane app :id :inspector)` is the inspector of it, beside it in the same window. For a widget that a view drew, the inspector says which view and widget it is and what of it the code gives, and in the studio Edit in the View opens the view in the designer, live, with the widget selected and the running app beside it: an edit there shows in the running app as it is made. The studio has both: an App pane, which runs the app whose constructor is named in its field, at 50%, 100% or 200%, and an Inspector pane that looks at it.
+`(bolt:app-pane 'my-app:make-app :id :running :zoom 2 :flex 1)` runs another app, working, in an area of this one, at a zoom, its text sharp at that size: the pointer, the wheel and the keys are its own there, and so is what is typed through the input method, whose candidates open by the caret in the pane. What is in it is in the window's semantic tree, inside the pane and where the pane shows it, so VoiceOver reads and presses its widgets and an agent finds them (`:within` the pane's id) and clicks, types and sets values in them; a field in it has the keyboard only while the pane does. When code is compiled, the app in the pane is made again with the window's, keeping its `session-let` state, the keyboard and its carets, as a window's app does; if the new code cannot make it, the one there stays. In the studio the app runs at a size of its own, as its window would be, set as the canvas's is; at a zoom, that size in its points is shown larger. `(bolt:stage (:id :frame :width 480 :height 360) ...)` is what both stand on: what is in it is laid out at that size, whatever room it is given, and cut off where the room ends. `(bolt:inspector-pane app :id :inspector)` is the inspector of it, beside it in the same window. For a widget that a view drew, the inspector says which view and widget it is and what of it the code gives, and in the studio Edit in the View opens the view in the designer, live, with the widget selected and the running app beside it: an edit there shows in the running app as it is made. The studio has both: an App pane, which runs the app whose constructor is named in its field, at 50%, 100% or 200%, and an Inspector pane that looks at it.
 
 ### The studio and Emacs
 
@@ -154,13 +154,13 @@ of the window's. An app pane is kept by its id wherever in the window it is.
 Wire's left pane lists the views the image has, each with how many of its
 widgets the code loaded wires (`VIEW login 4`); pressing one opens it in the
 designer, live, and it is chosen in the list. Under them is the state of the
-app on the canvas: each variable its `state-let`s keep, by name, with its
+app on the canvas: each variable its `session-let`s keep, by name, with its
 value, live, as the app changes it. Type a value and press Return, and the
 app has it and shows it; what does not read is marked, and the app keeps what
 it had. A value that does not print to be read back (a hash table) is shown,
 not edited. Pin a variable, and it keeps its value when the app is made again
 even if its first value was edited in the code; a variable not pinned starts
-again from its new first value, as `state-let` has always done.
+again from its new first value, as a variable of `session-let` always has.
 
 `(bolt:app-pane-variables app)` lists them for an app in an app pane,
 `(bolt:set-app-pane-variable app 'count 41)` gives one a value and draws the
@@ -281,7 +281,7 @@ It is built on a new container, `design-surface`, which any designer can use: wh
 
 An app can open more windows: `(bolt:open-window 'make-preferences :title "Preferences" :width 400 :height 300)`, called where a button says it was pressed (the window opens after the frame) or from the REPL, opens a window that shows the app `make-preferences` makes, and returns it for `(bolt:close-window window)`.
 
-- Each window's app is an app of its own, with its own `state-let`. Two windows share what Lisp shares: a closure over the first app's variables, or a special variable.
+- Each window's app is an app of its own, with its own `session-let`. Two windows share what Lisp shares: a closure over the first app's variables, or a special variable.
 - A frame in which one window took input (a press, a key, the wheel) draws the others, so a preferences window and the window it sets show the same thing. A frame that took none wakes nobody, so windows at rest stay at rest.
 - While you develop (`open-app`, or `run-app` with `:hot`), compiling code makes every window's app again, not only the first.
 - Closing the app's window leaves the others open; closing the last stops the windows' loop and leaves the Lisp running. `close-app` closes the app's window only, and Quit (Command-Q) closes them all: before, it closed only the window in front.
@@ -369,6 +369,15 @@ A theme that gives the spacing works out every size again, except those it gives
 - The theme designer has Undo and Redo, by its buttons and by Command-Z and Command-Shift-Z: every change to the theme is taken back and put back, a run of changes to one control (a slider dragged, a colour typed) as one step.
 
 ## Backwards incompatible changes in X.Y
+
+### `state-let` is `session-let`
+
+`state-let` is now `session-let`, and does what it did: `let` for an app's variables, which a window keeps across reloads by their names. The new name says which kind of state they are. Of the three copies of an app's data (what is saved in a file or a database, what the app works with while it is open, and what the widgets show), it is the second, session state, which lasts until the app quits. That leaves "state" free for a widget's own, what it shows. Rename each use:
+
+```lisp
+(bolt:session-let ((count 0))
+  (lambda () ...))
+```
 
 ### `context-push-text` takes a turn
 

@@ -134,7 +134,7 @@ return what the two ended showing."
     (d:reload driver #'plain-counter)
     (assert-equal "0" (d:text-in driver :count))))
 
-(define-test an-app-written-with-state-let-keeps-its-count ()
+(define-test an-app-written-with-session-let-keeps-its-count ()
   (let ((driver (d:start :counter)))
     (d:click driver :count-button)
     (d:click driver :count-button)

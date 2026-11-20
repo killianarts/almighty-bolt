@@ -160,7 +160,7 @@
                                         (host:host-app first)))))))))
 
 (defun make-breakable ()
-  (bolt:state-let ((align :start))
+  (bolt:session-let ((align :start))
     (lambda ()
       (bolt:column (:id :page :gap 8 :main-align align)
         ;; :stretch is a cross-align; as a main-align, layout fails in every frame.

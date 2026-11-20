@@ -51,7 +51,7 @@ part of it after a slash, in small letters."
 (defun make-repl ()
   "The REPL's part: a function of the name of the package to evaluate in (CL-USER if there is none
 by that name) that draws it, keeping what was typed and what it gave."
-  (bolt:state-let ((input "")
+  (bolt:session-let ((input "")
                    ;; What was evaluated, the latest first: (package input printed returned error).
                    (entries '())
                    ;; The forms typed, the latest first, and how far back Up has gone (NIL if not).

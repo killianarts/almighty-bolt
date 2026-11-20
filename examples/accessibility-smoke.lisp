@@ -27,7 +27,7 @@
 ;;; --- the app: the to-do list, and one of each of the widgets it does not have ---
 
 (defun make-gallery ()
-  (bolt:state-let ((volume 30d0) (flavour 1) (picked 2))
+  (bolt:session-let ((volume 30d0) (flavour 1) (picked 2))
     (lambda ()
       (bolt:column (:gap 4)
         (bolt:label "Volume" :id :volume-label)

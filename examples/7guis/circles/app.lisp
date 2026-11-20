@@ -14,7 +14,7 @@
 ;;; circle is being adjusted.
 
 (defun make-circles ()
-  (bolt:state-let ((drawing (model:make-drawing))
+  (bolt:session-let ((drawing (model:make-drawing))
                    (hot nil)
                    (adjusting nil)
                    (preview 40))

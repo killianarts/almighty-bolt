@@ -92,7 +92,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
   "The code the gallery's code view starts with, whose third line has a mistake in it.")
 
 (defun make-gallery ()
-  (bolt:state-let ((presses 0)
+  (bolt:session-let ((presses 0)
                    (name "Ada")
                    (fruit-search "")
                    (notes (format nil "Several lines of text.~%Return starts another, and a long line goes on in the next."))

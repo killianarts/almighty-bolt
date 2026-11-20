@@ -15,7 +15,7 @@
 ;;; that follows.
 
 (defun make-cells ()
-  (bolt:state-let ((sheet (model:make-sheet))
+  (bolt:session-let ((sheet (model:make-sheet))
                    (selected-column 0)
                    (selected-row 0)
                    (first-column 0)

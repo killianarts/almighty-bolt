@@ -77,7 +77,7 @@ and as tall as its text is long, as a tab on the side of a window is:
 as they are drawn, so it is as sharp. A turned label cannot be `:selectable`.
 
 `(bolt:image source &key id label tooltip width height tint (opacity 1) (flex
-0))` draws an image. `source` is made once, at top level or in a `state-let`,
+0))` draws an image. `source` is made once, at top level or in a `session-let`,
 not in the app's function: `(bolt:load-image path &key scale)` reads a file
 (PNG, JPEG, GIF, TIFF, HEIC and what else the system reads), and
 `(bolt:make-image width height pixels &key (scale 1))` makes one from a vector
@@ -480,7 +480,7 @@ one over the other (`:vertical`), the first `size` points (with `:second` after
 the second, the second is, and keeps its size as the dock is made larger or
 smaller: a sidebar on the right). `:min` (80) is how small a group is made, by
 its divider or by the window. Give it back as
-`:layout` to keep it, in `state-let` or a file; a `:layout` other than the one
+`:layout` to keep it, in `session-let` or a file; a `:layout` other than the one
 given the frame before is taken up. With none, every pane is a tab of one
 group; a pane the layout does not have goes in its first group, and one the
 dock is not given is left out. The active pane is the one last pressed in, whose
@@ -516,7 +516,7 @@ VoiceOver reads and presses what is in it and the machine interface finds and
 works it (`:within` the pane's id tells it from a thing with the same id
 outside). A thing in it has the keyboard in the window only while the pane
 does. When the window's app is made again because code was compiled, so is
-the app in the pane, from its constructor: what its `state-let`s hold and
+the app in the pane, from its constructor: what its `session-let`s hold and
 what was done to its widgets (the keyboard, a caret, a scroll) are kept, as
 in a window. If it cannot be made, the one in the pane stays and the error is
 printed.
@@ -548,7 +548,7 @@ builds' time but the layout's and the paint's), or `nil` for an app in no
 pane. The studio charts them.
 
 `app-pane-variables` (`app`) is the variables that an app in an app pane keeps
-with `state-let`, live: a list of one property list for each, of `:name` (its
+with `session-let`, live: a list of one property list for each, of `:name` (its
 symbol), `:occurrence` (1, or more for a name the app binds again), `:value`,
 `:form` (its initial form, as written) and `:pinned`; `nil` for an app in no
 pane. `set-app-pane-variable` (`app name value &key occurrence`) gives one a
@@ -799,7 +799,7 @@ different people.
 
 An app can open more windows. `(bolt:open-window 'make-preferences :title "Preferences" :width 400 :height 300)` opens one that shows the app `make-preferences` makes, and returns it; `(bolt:close-window window)` closes it as its close button would. It can be called in the app's function, where a button says it was pressed (the window opens after the frame), or from the REPL while a window is open, or before one is, when it starts the windows as `open-app` does without being the app's window. In the app's function, `(bolt:this-window)` is the window the app is in, the one whose frame is being built: `(bolt:close-window (bolt:this-window))` where a button says it was pressed closes the app's own window, and `(bolt:open-window 'make-details :beside (bolt:this-window))` opens one next to it. Outside a frame it is `nil`.
 
-Each window's app is an app of its own, with its own `state-let`. What two windows share is the Lisp they share: a closure that the constructor makes over the first app's variables, or a special variable. A frame in which one window took input (a press, a key, the wheel) draws the others again, so each shows what the other changed; a frame that took none does not, so windows do not keep waking each other. While you are developing (`open-app`, or `run-app` with `:hot` or `:watch-systems`), compiling code makes every window's app again. Closing the app's window leaves the others open, and closing the last one stops the windows' loop; `close-app` closes the app's window only. `(almighty-bolt/machine/host-session:open-session window)` is a machine-interface session on a window that `open-window` returned.
+Each window's app is an app of its own, with its own `session-let`. What two windows share is the Lisp they share: a closure that the constructor makes over the first app's variables, or a special variable. A frame in which one window took input (a press, a key, the wheel) draws the others again, so each shows what the other changed; a frame that took none does not, so windows do not keep waking each other. While you are developing (`open-app`, or `run-app` with `:hot` or `:watch-systems`), compiling code makes every window's app again. Closing the app's window leaves the others open, and closing the last one stops the windows' loop; `close-app` closes the app's window only. `(almighty-bolt/machine/host-session:open-session window)` is a machine-interface session on a window that `open-window` returned.
 
 Where a window opens is given to `open-app`, `open-window` and `run-app`. `:top`, `:left`, `:bottom` and `:right` are points from that edge of the screen's usable area (below the menu bar and beside the Dock), as CSS's absolute positioning has them: `(bolt:open-window 'make-palette :top 0 :right 0)` opens in the top right corner. When both `:left` and `:right` are given `:left` is taken, and `:top` before `:bottom`; along an axis that has neither, the window is in the middle. `:beside window` (one that `open-app` or `open-window` returned) opens it next to that window, on its `:side` (`:right`, the default, `:left`, `:above` or `:below`), `:gap` points away (12), with the edges lined up, or on the other side if there is no room. With none of these, the first window opens in the middle of the screen and each after it below and to the right of the last one opened. Wherever a window goes, it is kept on the screen. The inspector opens beside the app's window.
 
@@ -851,7 +851,7 @@ clauses. Each clause is one widget of the view, by its kind and id, then what th
   (format nil "Hello ~a" name))`, `(button :sign-in :enabled (plusp (length name)))`;
 - `:on-press` on a button: what a press does;
 - `:value` on a widget that holds a value (a text field, a slider, a check box, a switch, a choice,
-  a dropdown, a list box, your own): a place (a variable of `state-let`, say) that it shows and
+  a dropdown, a list box, your own): a place (a variable of `session-let`, say) that it shows and
   that the person sets;
 - `:contents` on a column or row: what is drawn in it, after what the view has there.
 

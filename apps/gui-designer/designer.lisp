@@ -585,7 +585,7 @@ the catalogue calls it, and the options the view gives it, a property list). SAV
 with the dialog, which TOOLBAR draws. SELECT selects the widget whose id it is called with, if the
 view has one. RENAME, called with a widget's id and a new one, gives it the new id as a step that
 Undo takes back, and returns NIL, or what is wrong (no such widget, the id taken) as a sentence. MAKE-DESIGNER puts them in a window; the studio puts them in panes."
-  (bolt:state-let ((view (designer-view:form-node +sample+))
+  (bolt:session-let ((view (designer-view:form-node +sample+))
                    ;; What the view is called, which an app draws it by (the file's name, once
                    ;; saved), and the package that name is in (the app's), as written.
                    (name "sign-in")

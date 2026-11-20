@@ -18,7 +18,7 @@
   (done nil :read-only t))
 
 (defun make-todo ()
-  (bolt:state-let ((things (list (make-thing 1 "Read the README" t)
+  (bolt:session-let ((things (list (make-thing 1 "Read the README" t)
                                  (make-thing 2 "Open a window from the REPL" nil)
                                  (make-thing 3 "Change a label and compile it" nil)))
                    (next-id 4)

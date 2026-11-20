@@ -156,7 +156,7 @@ double-click)."
 ;;; --- a switch, choices one under another, a spinner ---
 
 (defun make-settings ()
-  (state-let ((wifi nil) (delivery 0) (busy t))
+  (session-let ((wifi nil) (delivery 0) (busy t))
     (lambda ()
       (column (:gap 8)
         (multiple-value-bind (on changed) (switch "Wi-Fi" wifi :id :wifi)
@@ -229,7 +229,7 @@ double-click)."
 
 (defun make-picker ()
   "A dropdown of sizes, what it says, and a button that counts its presses."
-  (state-let ((size 1) (presses 0))
+  (session-let ((size 1) (presses 0))
     (lambda ()
       (column (:gap 8)
         ;; Above the dropdown, so that its menu (below it) is not over the button.
@@ -343,7 +343,7 @@ double-click)."
 
 (defun make-pickers-in-rows ()
   "Three rows, each with a dropdown called :size: each has a menu of its own."
-  (state-let ((sizes (list 0 0 0)))
+  (session-let ((sizes (list 0 0 0)))
     (lambda ()
       (column (:gap 4)
         (dotimes (i 3)
@@ -371,7 +371,7 @@ double-click)."
 (defun make-actions ()
   "A menu button of commands, an area with a context menu holding a label and a button that counts
 its presses, a label outside the area, and what was chosen last."
-  (state-let ((last "Nothing") (presses 0))
+  (session-let ((last "Nothing") (presses 0))
     (lambda ()
       (column (:gap 8)
         (let ((chosen (menu-button "Actions" '("Rename" "Duplicate" "Delete") :id :actions)))
@@ -431,7 +431,7 @@ its presses, a label outside the area, and what was chosen last."
 ;;; --- tooltips ---
 
 (defun make-tips ()
-  (state-let ((saves 0))
+  (session-let ((saves 0))
     (lambda ()
       (column (:gap 8)
         (when (button "Save" :id :save :tooltip "Save the document")
@@ -511,7 +511,7 @@ its presses, a label outside the area, and what was chosen last."
 (defun make-popovers ()
   "A button that opens a popover with a button in it, a label with a popover to its right, both open
 at the start, and a button under where the popovers' catchers are that counts its presses."
-  (state-let ((details t) (info t) (inner 0) (under 0))
+  (session-let ((details t) (info t) (inner 0) (under 0))
     (lambda ()
       (column (:gap 8)
         ;; Above the popovers, which open below the bar, so that they are not over it.
@@ -592,7 +592,7 @@ at the start, and a button under where the popovers' catchers are that counts it
 
 (defun make-confirm ()
   "A field and a button behind a dialog that has two buttons."
-  (state-let ((asking t) (answer "none") (behind 0))
+  (session-let ((asking t) (answer "none") (behind 0))
     (lambda ()
       (column (:gap 8)
         (text-field "" :id :field)
@@ -644,7 +644,7 @@ at the start, and a button under where the popovers' catchers are that counts it
 (defparameter +cities+ '("Amsterdam" "Berlin" "London" "Long Beach" "Lyon" "Madrid"))
 
 (defun make-city ()
-  (state-let ((city "") (picked nil))
+  (session-let ((city "") (picked nil))
     (lambda ()
       (column (:gap 8)
         (multiple-value-bind (text changed taken)
@@ -716,7 +716,7 @@ at the start, and a button under where the popovers' catchers are that counts it
 ;;; --- the system's file panels ---
 
 (defun make-documents ()
-  (state-let ((opened "nothing") (saved "nowhere") (opens 0))
+  (session-let ((opened "nothing") (saved "nowhere") (opens 0))
     (lambda ()
       (column (:gap 8)
         (let ((path (open-file-dialog :id :open :types '("txt" "md")
@@ -756,7 +756,7 @@ at the start, and a button under where the popovers' catchers are that counts it
 ;;; --- toasts ---
 
 (defun make-saver ()
-  (state-let ((saves 0))
+  (session-let ((saves 0))
     (lambda ()
       (column (:gap 8)
         (when (button "Save" :id :save)
@@ -991,7 +991,7 @@ never touches the person's."
 (defun make-shelf ()
   "A button, a scroll container 100 points tall with ten buttons of 28 inside, and a button below
 that leaves two of them. Each button counts its presses."
-  (state-let ((presses (make-list 10 :initial-element 0)) (above 0) (count 10))
+  (session-let ((presses (make-list 10 :initial-element 0)) (above 0) (count 10))
     (lambda ()
       (column ()
         (when (button (format nil "Above ~d" above) :id :above)
@@ -1075,7 +1075,7 @@ that leaves two of them. Each button counts its presses."
     (assert-equal "B1 0" (text-in screen 1))))
 
 (defun make-nested-scroll ()
-  (state-let ((picked 0))
+  (session-let ((picked 0))
     (lambda ()
       (scroll (:id :outer :height 80)
         (multiple-value-bind (index changed)
@@ -1137,7 +1137,7 @@ that leaves two of them. Each button counts its presses."
       (assert-eql 24f0 (offset-of screen :page)))))
 
 (defun make-text-area-in-a-scroll ()
-  (state-let ((notes "Short"))
+  (session-let ((notes "Short"))
     (lambda ()
       (scroll (:id :page :height 80)
         (multiple-value-bind (new changed) (text-area notes :id :notes :width 200 :rows 2)
@@ -1147,7 +1147,7 @@ that leaves two of them. Each button counts its presses."
 
 (defun make-following ()
   "A scroll container 60 points tall that follows its end, and a button that puts a line there."
-  (state-let ((lines 2))
+  (session-let ((lines 2))
     (lambda ()
       (column (:gap 4)
         (scroll (:id :log :height 60 :follow t)
@@ -1194,7 +1194,7 @@ that leaves two of them. Each button counts its presses."
 (defun make-long-list ()
   "A hundred thousand rows of 28 points, five of which show, each a button that counts its presses
 and says its entry's number, and a field for a note; Return in a note puts a new entry at the top."
-  (state-let ((entries (let ((vector (make-array 100000)))
+  (session-let ((entries (let ((vector (make-array 100000)))
                          (dotimes (i 100000 vector)
                            (setf (aref vector i) (make-entry i (format nil "E~d" i))))))
               (next 100000))
@@ -1340,7 +1340,7 @@ inside every clip it is in. (A point away from the corners of a rounded one.)"
 (defun make-notes (&optional (text ""))
   "A text area 200 points wide (23 characters of the test context's 8 points, inside its padding)
 and three lines of 14 tall, and a count of its lines."
-  (state-let ((notes text))
+  (session-let ((notes text))
     (lambda ()
       (column (:gap 4)
         (multiple-value-bind (new changed) (text-area notes :id :notes :width 200 :rows 3)
@@ -1444,7 +1444,7 @@ and three lines of 14 tall, and a count of its lines."
   "A code view 200 points wide and five lines tall, whose numbers (two digits of the test context's
 8 points, and a gap of 8) take 24 points of the 184 inside its padding: 20 characters to a line. It
 says the line its caret is on, and Mark marks its third line as an error, which Unmark undoes."
-  (state-let ((code text) (marked marks) (line 0))
+  (session-let ((code text) (marked marks) (line 0))
     (lambda ()
       (column (:gap 4)
         (multiple-value-bind (new changed at)
@@ -1575,7 +1575,7 @@ says the line its caret is on, and Mark marks its third line as an error, which 
 
 (define-test a-text-area-that-becomes-a-code-view-makes-room-for-its-numbers ()
   (let* ((screen (show (lambda ()
-                         (state-let ((code nil))
+                         (session-let ((code nil))
                            (lambda ()
                              (column ()
                                (if code
@@ -1820,7 +1820,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
 (defun make-vanishing ()
   "An app whose first button is replaced by another and then by a great many, so that the things a
 screen reader was given are taken away and their places are used again."
-  (state-let ((stage 0))
+  (session-let ((stage 0))
     (lambda ()
       (row (:gap 2)
         (case stage
@@ -2040,7 +2040,7 @@ screen reader was given are taken away and their places are used again."
 
 (defun make-gallery ()
   "One of each of the widgets that the counter and the list do not have."
-  (state-let ((volume 30d0) (flavour 1) (picked 2))
+  (session-let ((volume 30d0) (flavour 1) (picked 2))
     (lambda ()
       (column (:gap 4)
         (label "Volume" :id :volume-label)
@@ -2257,7 +2257,7 @@ screen reader was given are taken away and their places are used again."
 
 (defun make-whole-slider ()
   "A slider whose value the app keeps as a whole number, as a font size or a count is."
-  (state-let ((size 5))
+  (session-let ((size 5))
     (lambda ()
       (column (:gap 8)
         (multiple-value-bind (value moved) (slider size 0 10 :id :whole)
@@ -2320,7 +2320,7 @@ screen reader was given are taken away and their places are used again."
 (defun make-notices ()
   "A live label and a live paragraph beside a label that is not live, all three changed by one button,
 and another live label that comes with the first press."
-  (state-let ((presses 0))
+  (session-let ((presses 0))
     (lambda ()
       (column (:gap 4)
         (label (format nil "Saved ~d" presses) :id :saved :live t)
@@ -2501,7 +2501,7 @@ and another live label that comes with the first press."
           (push (cdr glyph) colors))))))
 
 (defun make-fruit-list ()
-  (state-let ((picked 1))
+  (session-let ((picked 1))
     (lambda ()
       (multiple-value-bind (index changed)
           (list-box '("Apple" "Banana" "Cherry" "Damson") picked :id :fruit :rows 4)
@@ -2650,7 +2650,7 @@ and another live label that comes with the first press."
 
 (defun make-two-fruit-lists ()
   "The same list in the window's theme and, beside it, in :test-tall."
-  (state-let ((picked 0) (tall-picked 0))
+  (session-let ((picked 0) (tall-picked 0))
     (lambda ()
       (row (:gap 10)
         (multiple-value-bind (index changed)
@@ -2684,7 +2684,7 @@ and another live label that comes with the first press."
 
 (defun make-roomy-fields ()
   "A field and an area in the window's theme, and the same in :test-roomy-field."
-  (state-let ((text "abc") (notes "abcdefghijklmnopqrstuvwxyz"))
+  (session-let ((text "abc") (notes "abcdefghijklmnopqrstuvwxyz"))
     (lambda ()
       (row (:gap 10)
         (column (:gap 10)
@@ -2868,7 +2868,7 @@ the theme's.")
           (label "Two" :id :pop-two))))))
 
 (defun make-odd-menu ()
-  (state-let ((size 0))
+  (session-let ((size 0))
     (lambda ()
       (with-theme (:test-odd)
         (multiple-value-bind (index changed) (dropdown '("Small" "Large") size :id :odd-size)
@@ -2976,7 +2976,7 @@ the theme's.")
 ;;; --- selecting text with the pointer ---
 
 (defun make-selecting ()
-  (state-let ((line "hello brave world")
+  (session-let ((line "hello brave world")
               (notes (format nil "one two~%three four~%five")))
     (lambda ()
       (column (:gap 10)
@@ -3057,7 +3057,7 @@ released unless RELEASE."
 ;;; --- text that is not edited, selected and copied ---
 
 (defun make-readable ()
-  (state-let ((typed ""))
+  (session-let ((typed ""))
     (lambda ()
       (column (:gap 10)
         (label "Order 4417 shipped" :id :order :selectable t)
@@ -3248,7 +3248,7 @@ released unless RELEASE."
 ;;; committed. Here those events are sent as the window sends them.
 
 (defun make-composing ()
-  (state-let ((first "") (second "") (notes ""))
+  (session-let ((first "") (second "") (notes ""))
     (lambda ()
       (column (:gap 6)
         (setf first (text-field first :id :first :width 200))
@@ -3465,7 +3465,7 @@ left, left to right."
 ;;; --- the shape of the pointer ---
 
 (defun make-pointing ()
-  (state-let ((typed "") (notes ""))
+  (session-let ((typed "") (notes ""))
     (lambda ()
       (column (:gap 10)
         (setf typed (text-field typed :id :field))
@@ -3532,7 +3532,7 @@ left, left to right."
 ;;; --- shortcuts and the menu bar ---
 
 (defun make-saving ()
-  (state-let ((typed "") (saves 0))
+  (session-let ((typed "") (saves 0))
     (lambda ()
       (column (:gap 10)
         (setf typed (text-field typed :id :field))
@@ -3620,7 +3620,7 @@ left, left to right."
 ;;; interface tells the two apart by the container they are in.
 
 (defun make-two-searches ()
-  (state-let ((texts (list :hebrew "" :gregorian "")))
+  (session-let ((texts (list :hebrew "" :gregorian "")))
     (lambda ()
       (row (:id :searches :gap 8)
         (dolist (calendar '(:hebrew :gregorian))
@@ -3653,7 +3653,7 @@ left, left to right."
 ;;; --- a panel with a colour of its own ---
 
 (defun make-clear-panel ()
-  (state-let ((clear nil))
+  (session-let ((clear nil))
     (lambda ()
       (column (:gap 8)
         ;; A shortcut and not a button, so that the panel's colour is all that changes.
@@ -3713,7 +3713,7 @@ left, left to right."
 ;;; --- a list that shows what is chosen ---
 
 (defun make-long-pick ()
-  (state-let ((chosen 40))
+  (session-let ((chosen 40))
     (lambda ()
       (column (:gap 8)
         (when (button "Five" :id :five) (setf chosen 5))
@@ -3742,7 +3742,7 @@ left, left to right."
 ;;; --- containers given a size ---
 
 (defun make-sized ()
-  (state-let ((taller nil))
+  (session-let ((taller nil))
     (lambda ()
       (column (:gap 8)
         ;; A shortcut, so that the panel's height is all that changes.
@@ -3788,7 +3788,7 @@ left, left to right."
 ;;; --- a grid ---
 
 (defun make-month ()
-  (state-let ((uniform t))
+  (session-let ((uniform t))
     (lambda ()
       (column (:gap 8)
         (when (shortcut #\u :command) (setf uniform nil))
@@ -3838,7 +3838,7 @@ left, left to right."
 ;;; --- a container that is pressed ---
 
 (defun make-days ()
-  (state-let ((opened nil) (on nil) (inner 0))
+  (session-let ((opened nil) (on nil) (inner 0))
     (lambda ()
       (column (:gap 8)
         (when (pressable (:id :day :all 6)
@@ -3954,7 +3954,7 @@ left, left to right."
         :collect (format nil "~a ~2,'0d" (aref #("Ash" "Birch" "Cedar" "Elm" "Fir" "Oak") (floor i 10)) i)))
 
 (defun make-trees ()
-  (state-let ((chosen 0) (few 0))
+  (session-let ((chosen 0) (few 0))
     (lambda ()
       (column (:gap 4)
         (multiple-value-bind (index changed) (dropdown +trees+ chosen :id :tree)
@@ -4006,7 +4006,7 @@ left, left to right."
 ;;; --- a segmented choice ---
 
 (defun make-views ()
-  (state-let ((view 0))
+  (session-let ((view 0))
     (lambda ()
       (column (:gap 8)
         (multiple-value-bind (index changed)
@@ -4038,7 +4038,7 @@ left, left to right."
 ;;; --- a tab bar ---
 
 (defun make-tabbed ()
-  (state-let ((page 0))
+  (session-let ((page 0))
     (lambda ()
       (column (:gap 8)
         (multiple-value-bind (index changed) (tabs '("Design" "Wire" "Theme") page :id :pages)
@@ -4085,7 +4085,7 @@ left, left to right."
   (intern (string-upcase (first item)) :keyword))
 
 (defun make-garden ()
-  (state-let ((picked nil))
+  (session-let ((picked nil))
     (lambda ()
       (column (:id :page :gap 8 :cross-align :stretch)
         (multiple-value-bind (key changed)
@@ -4140,7 +4140,7 @@ left, left to right."
 ;;; --- the weight of text ---
 
 (defun make-weighted ()
-  (state-let ((bold nil))
+  (session-let ((bold nil))
     (lambda ()
       (column (:gap 8)
         (when (shortcut #\b :command) (setf bold t))
@@ -4166,7 +4166,7 @@ left, left to right."
 ;;; --- an edge round a panel ---
 
 (defun make-outlined ()
-  (state-let ((marked nil))
+  (session-let ((marked nil))
     (lambda ()
       (column (:gap 8)
         (when (shortcut #\m :command) (setf marked t))
@@ -4255,7 +4255,7 @@ left, left to right."
 ;;; --- docked panes ---
 
 (defun make-docked ()
-  (state-let ((layout '(:split :horizontal 150 (:tabs :alpha :alpha :beta) (:tabs :gamma :gamma))))
+  (session-let ((layout '(:split :horizontal 150 (:tabs :alpha :alpha :beta) (:tabs :gamma :gamma))))
     (lambda ()
       (column (:id :page :fill t :cross-align :stretch)
         (setf layout
@@ -4406,7 +4406,7 @@ process.)"
 ;;; --- a sidebar that keeps its width, and a window made smaller and larger ---
 
 (defun make-sidebar-dock ()
-  (state-let ((layout '(:split :horizontal 120 (:tabs :left :left)
+  (session-let ((layout '(:split :horizontal 120 (:tabs :left :left)
                         (:split :horizontal 100 (:tabs :middle :middle) (:tabs :right :right)
                          :second))))
     (lambda ()
@@ -4448,7 +4448,7 @@ process.)"
 ;;; --- an outline that moves to another thing, and nothing else changes ---
 
 (defun make-re-outlined ()
-  (state-let ((picked :first))
+  (session-let ((picked :first))
     (lambda ()
       (column (:id :page :gap 8)
         (when (button "Pick the other" :id :other)
@@ -4484,7 +4484,7 @@ process.)"
 ;;; --- a stage: laid out at its own size, whatever the room ---
 
 (defun make-staged ()
-  (state-let ((room 200) (ends 0))
+  (session-let ((room 200) (ends 0))
     (lambda ()
       (column (:id :page :gap 8)
         (when (button "Wider" :id :wider) (setf room 600))
@@ -4526,7 +4526,7 @@ process.)"
 ;;; --- shortcuts in panes ---
 
 (defun make-two-editors ()
-  (state-let ((left 0) (right 0))
+  (session-let ((left 0) (right 0))
     (lambda ()
       (column (:id :page :fill t :cross-align :stretch)
         (dock (:id :editors :layout '(:split :horizontal 170 (:tabs :left :left) (:tabs :right :right))
@@ -4581,7 +4581,7 @@ process.)"
   :button-font '(:weight 700 :tracking 2))
 
 (defun make-fonts ()
-  (state-let ((heavy nil) (typed ""))
+  (session-let ((heavy nil) (typed ""))
     (lambda ()
       (column (:id :page :gap 4)
         (label "abcd" :id :plain)
@@ -4657,7 +4657,7 @@ process.)"
 ;;; --- text turned a quarter ---
 
 (defun make-turned ()
-  (state-let ((turn :up))
+  (session-let ((turn :up))
     (lambda ()
       (row (:id :page :gap 4 :cross-align :start)
         (label "Rail" :id :up :turn :up)
@@ -4767,7 +4767,7 @@ app pane lays out its app in the frame after the one it first appears in, when i
     screen))
 
 (defun make-inner ()
-  (state-let ((count 0) (words ""))
+  (session-let ((count 0) (words ""))
     (lambda ()
       (column (:id :inner-page :gap 8)
         (when (button "Add one" :id :plus) (incf count))
@@ -4776,7 +4776,7 @@ app pane lays out its app in the frame after the one it first appears in, when i
           (when edited (setf words text)))))))
 
 (defun make-outer ()
-  (state-let ((zoom 1))
+  (session-let ((zoom 1))
     (lambda ()
       (column (:id :page :fill t :cross-align :stretch)
         (when (button "Zoom" :id :zoom) (setf zoom (if (= zoom 1) 2 1)))
@@ -4852,7 +4852,7 @@ app pane lays out its app in the frame after the one it first appears in, when i
 ;;; --- what is in an app in a pane, to a screen reader and an agent ---
 
 (defun make-inner-gauges ()
-  (state-let ((count 0) (words "") (level 3) (size 0))
+  (session-let ((count 0) (words "") (level 3) (size 0))
     (lambda ()
       (column (:id :inner-page :gap 8)
         (when (button "Add one" :id :plus) (incf count))
@@ -4868,7 +4868,7 @@ app pane lays out its app in the frame after the one it first appears in, when i
         (label "Far down" :id :far)))))
 
 (defun make-gauges-outer ()
-  (state-let ((zoom 1))
+  (session-let ((zoom 1))
     (lambda ()
       (column (:id :page :fill t :cross-align :stretch)
         (when (button "Zoom" :id :zoom) (setf zoom (if (= zoom 1) 2 1)))
@@ -4950,7 +4950,7 @@ app pane lays out its app in the frame after the one it first appears in, when i
   (let ((greeting *greeting*))
     (when (eq greeting :fail)
       (error "This app cannot be made."))
-    (state-let ((count 0) (words ""))
+    (session-let ((count 0) (words ""))
       (lambda ()
         (column (:id :inner-page :gap 8)
           (label greeting :id :greeting)
@@ -5019,7 +5019,7 @@ app pane lays out its app in the frame after the one it first appears in, when i
 ;;; --- shadows ---
 
 (defun make-shadowed ()
-  (state-let ((raised t))
+  (session-let ((raised t))
     (lambda ()
       (padding (:id :page :all 40)
         (column (:id :cards :gap 40)
@@ -5498,7 +5498,7 @@ rectangle that is its rectangle."
    (:tree :plants (:items ("Fruit" "  Apple" "    Wild apple" "Vegetables")))))
 
 (defun make-plants ()
-  (state-let ((picked 0))
+  (session-let ((picked 0))
     (lambda ()
       (column (:id :page :gap 8)
         (view t-plants (tree :plants :value picked))
@@ -5520,7 +5520,7 @@ rectangle that is its rectangle."
 ;;; --- dragging ---
 
 (defun make-drag-and-drop ()
-  (state-let ((items (list "a" "b" "c")) (clicks 0))
+  (session-let ((items (list "a" "b" "c")) (clicks 0))
     (lambda ()
       (column (:id :page :gap 20)
         (when (drag-source (:id :new :payload "new" :label "New")
@@ -5555,7 +5555,7 @@ rectangle that is its rectangle."
 ;;; --- two panes and a divider ---
 
 (defun make-split ()
-  (state-let ((presses 0))
+  (session-let ((presses 0))
     (lambda ()
       (column (:id :page :fill t :cross-align :stretch)
         (let ((size (split (:id :sides :size 120 :min 60 :flex 1)
@@ -5619,7 +5619,7 @@ rectangle that is its rectangle."
 ;;; --- the app's own menus ---
 
 (defun make-with-menus ()
-  (state-let ((said "nothing"))
+  (session-let ((said "nothing"))
     (lambda ()
       (let ((file (app-menu "File" '(("New" :key #\n) ("Open…" :key #\o) :separator
                                      ("Save" :key #\s) ("Save As…" :key #\s :shift t))))
@@ -5674,7 +5674,7 @@ rectangle that is its rectangle."
   "What the widgets inside MAKE-INERT-SURFACE's surface did, which should be nothing.")
 
 (defun make-inert-surface ()
-  (state-let ((outside ""))
+  (session-let ((outside ""))
     (lambda ()
       (column (:id :page :gap 8)
         (setf outside (text-field outside :id :outside))
@@ -5723,7 +5723,7 @@ rectangle that is its rectangle."
    (:column :recent nil)))
 
 (defun make-wired-login ()
-  (state-let ((name "") (presses 0))
+  (session-let ((name "") (presses 0))
     (lambda ()
       (column (:id :page :gap 8)
         (view t-login
@@ -5855,7 +5855,7 @@ two values, or NIL."
    (:label :summary (:text "-"))))
 
 (defun make-wired-settings ()
-  (state-let ((volume 20) (mute nil) (device 0) (rating 2))
+  (session-let ((volume 20) (mute nil) (device 0) (rating 2))
     (lambda ()
       (view t-settings
         (slider :volume :value volume)
@@ -5884,7 +5884,7 @@ two values, or NIL."
    (:button :remove (:text "Remove"))))
 
 (defun make-people ()
-  (state-let ((removed "nobody"))
+  (session-let ((removed "nobody"))
     (lambda ()
       (column (:id :people :gap 4)
         (dolist (person '("Ann" "Bo"))
@@ -5991,7 +5991,7 @@ compiler made can stay on its stack, where the garbage collector takes it to be 
 ;;; --- a frame that fails ---
 
 (defun make-breakable ()
-  (state-let ((align :start))
+  (session-let ((align :start))
     (lambda ()
       (column (:id :page :gap 8 :main-align align)
         (label "Still here" :id :still)

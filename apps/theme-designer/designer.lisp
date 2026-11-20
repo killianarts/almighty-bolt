@@ -253,7 +253,7 @@ package: a setting to a line."
 drawn in it, KEYS the shortcuts (Command-Z and Command-Shift-Z), described after the part that has
 the keyboard so that a text field undoes its own typing first. MAKE-DESIGNER puts them in a window;
 the studio puts them in panes."
-  (bolt:state-let ((name "my-theme")
+  (bolt:session-let ((name "my-theme")
                    (base 0)
                    (editors (editors-of :dark))
                    (changed '())

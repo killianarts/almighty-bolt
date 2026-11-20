@@ -12,7 +12,7 @@
 ;;; every frame, and the buttons say whether they were pressed where they are described.
 
 (defun make-crud ()
-  (bolt:state-let ((entries (model:make-entries '("Hans" "Emil") '("Max" "Mustermann") '("Roman" "Tisch")))
+  (bolt:session-let ((entries (model:make-entries '("Hans" "Emil") '("Max" "Mustermann") '("Roman" "Tisch")))
                    (filter "")
                    (picked nil)
                    (name "")

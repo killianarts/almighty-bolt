@@ -13,7 +13,7 @@
 ;;; coming.
 
 (defun make-timer-app ()
-  (bolt:state-let ((elapsed 0d0)
+  (bolt:session-let ((elapsed 0d0)
                    (duration 10d0)
                    (last-time nil))
     (flet ((timer ()

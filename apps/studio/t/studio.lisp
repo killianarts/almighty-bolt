@@ -21,7 +21,7 @@
 
 (defstruct (screen (:constructor %make-screen (app context list kept)))
   app context list
-  ;; What the studio's STATE-LETs keep, so that it can be made again as a reload makes it.
+  ;; What the studio's SESSION-LETs keep, so that it can be made again as a reload makes it.
   kept)
 
 (defun draw (screen)
@@ -204,7 +204,7 @@ inside every clip it is in."
 
 ;; An app for the studio to run.
 (defun make-tiny ()
-  (bolt:state-let ((count 0))
+  (bolt:session-let ((count 0))
     (lambda ()
       (bolt:column (:id :tiny :gap 8)
         (when (bolt:button "Add one" :id :plus) (incf count))
@@ -253,7 +253,7 @@ inside every clip it is in."
   "The view as this file defines it, put back after a test edits it.")
 
 (defun make-viewed ()
-  (bolt:state-let ((count 0))
+  (bolt:session-let ((count 0))
     (lambda ()
       (bolt:view tiny-view
         (button :plus :on-press (incf count))
@@ -1116,7 +1116,7 @@ window): its app, after a few frames."
 its two variables."
   (setf (fdefinition 'make-pinnable)
         (compile nil `(lambda ()
-                        (bolt:state-let ((count ,initial) (other ,initial)
+                        (bolt:session-let ((count ,initial) (other ,initial)
                                          (table (make-hash-table)))
                           (lambda ()
                             (bolt:label (format nil "~d ~d" count other) :id :count)))))))

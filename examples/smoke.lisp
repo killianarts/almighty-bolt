@@ -62,7 +62,7 @@
 (defun edited-counter ()
   "What compiling the example again, with a label added, does."
   (eval '(defun almighty-bolt-examples/counter:make-counter ()
-          (almighty-bolt:state-let ((almighty-bolt-examples/counter::count 0))
+          (almighty-bolt:session-let ((almighty-bolt-examples/counter::count 0))
             (lambda ()
               (almighty-bolt:padding (:all 24)
                 (almighty-bolt:row (:gap 16 :cross-align :center)

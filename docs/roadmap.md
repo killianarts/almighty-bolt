@@ -154,7 +154,7 @@ rest is planned, in the order of the [studio's plan](studio-plan.md).
     compiled and checked against the view as it is typed.
   - The stub of the wiring for every id (0.3 shows it to copy), an id renamed in
     the view and in every wiring of it, and where an id is wired.
-  - The window's `state-let` values, live and editable, kept across a reload.
+  - The window's `session-let` values, live and editable, kept across a reload.
     (0.3 has them at the REPL, with `state`.)
   - The view's file and the code's file in the studio, with line numbers, and
     edited there lightly: a clause written inline with completion, a stub for

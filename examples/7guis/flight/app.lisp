@@ -14,7 +14,7 @@
 (defparameter +first-date+ "27.03.2026")
 
 (defun make-flight ()
-  (bolt:state-let ((kind 0)
+  (bolt:session-let ((kind 0)
                    (start +first-date+)
                    (return +first-date+)
                    (message ""))
