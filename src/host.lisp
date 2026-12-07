@@ -56,7 +56,13 @@
            #:render-frame
            #:wait-for-render
            #:last-render-ns
-           #:end-text-composition))
+           #:end-text-composition
+           #:frame-pixels
+           #:platform-load-image
+           #:platform-load-font-file
+           #:no-platform
+           #:load-image
+           #:load-font-file))
 
 (in-package #:almighty-bolt/host)
 
@@ -157,6 +163,48 @@ does not say."))
 in the frame takes text now.")
   (:method ((host t))
     nil))
+
+(defgeneric frame-pixels (host)
+  (:documentation "What HOST last drew, drawn again into a target that nobody sees, as three values:
+its width and height in pixels, and a vector of four bytes a pixel (blue, green, red, alpha), row by
+row from the top. Safe from any thread."))
+
+(defgeneric platform-load-image (platform path scale)
+  (:documentation "The image in the file at PATH, as MAKE-IMAGE makes one, with SCALE pixels a point
+if SCALE is given; an error if there is no such file (see LOAD-IMAGE)."))
+
+(defgeneric platform-load-font-file (platform path)
+  (:documentation "Make the fonts in the file at PATH ones the process can ask for by name, and
+return the names of their families; an error if there is no such file (see LOAD-FONT-FILE)."))
+
+;;; --- where there is no platform ---
+
+(define-condition no-platform (error)
+  ((operation :initarg :operation :reader no-platform-operation))
+  (:report (lambda (condition stream)
+             (format stream "~(~a~) needs a platform, and almighty-bolt has none for ~a yet: its ~
+                             windows, text and images are macOS's for now."
+                     (no-platform-operation condition) (software-type)))))
+
+(defun platform (operation)
+  "The platform, or an error saying that there is none for OPERATION, a name."
+  (or *platform* (error 'no-platform :operation operation)))
+
+;;; --- images and fonts from files ---
+
+(defun load-image (path &key scale)
+  "The image in the file at PATH, as MAKE-IMAGE makes one. SCALE is how many pixels it has to a
+point; by default 2 if the file's name ends in @2x, 3 if in @3x, and otherwise 1. Read an image
+once, not each frame: each one read is a new image to copy to the GPU."
+  (platform-load-image (platform 'load-image) path scale))
+
+(defun load-font-file (path)
+  "Make the fonts in the file at PATH (a .ttf, .otf or .ttc) ones that this process can ask for by
+name, as if they were installed, until it ends; nothing is installed for the person. Returns the
+names of their families, as a font is asked for by. A file loaded already is loaded again without
+complaint. Load a font before the window first asks for it: a window keeps the fonts it was given,
+and one it asked for by a name it did not have then is the system font."
+  (platform-load-font-file (platform 'load-font-file) path))
 
 ;;; --- the host ---
 
@@ -633,6 +681,7 @@ stopped for a moment (WATCH-REDEFINITIONS), and what it returns takes the place 
 app that runs (RELOAD-HOST). So code that is compiled in a running
 image, from an editor or from a file, changes the window with nothing else done. The new
 app starts from nothing; if its first frame fails the old one is put back."
+  (platform 'run-host)
   (sb-thread:with-mutex (*hosts-lock*)
     (when *loop*
       (error "The application is running already; open another window with OPEN-HOST."))
@@ -670,6 +719,7 @@ print when they fail, goes to the output of the thread that started the loop.
 Signals an error if MAIN and the app's window is open, if the loop cannot be started from this
 thread, if the window could not be made, or if the windows' thread had not made it in TIMEOUT
 seconds."
+  (platform 'open-host)
   (when (and main *running-host*)
     (error "A window is already open. Close it first with CLOSE-HOST."))
   (let ((deadline (+ (get-internal-real-time) (* timeout internal-time-units-per-second)))

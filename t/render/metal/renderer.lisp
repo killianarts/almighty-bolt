@@ -411,7 +411,7 @@ texel at 1, 2 is half transparent."
   (with-metal (device renderer)
     (declare (ignore renderer))
     (let ((small (image-atlas:make-image-atlas device :size 3)))
-      (assert-error 'image-atlas:image-too-large (image-atlas:atlas-image-index small (test-image))))))
+      (assert-error 'image:image-too-large (image-atlas:atlas-image-index small (test-image))))))
 
 ;;; --- a golden image ---
 ;;;

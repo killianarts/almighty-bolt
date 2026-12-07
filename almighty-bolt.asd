@@ -121,17 +121,17 @@
                 ((:file "png")
                  (:file "protocol")
                  (:file "inspector-pane")
-                 (:file "host-session" :if-feature :darwin)))
+                 (:file "host-session")))
                ;; How an app is started, and the face of the library.
-               (:file "app" :if-feature :darwin)
-               (:file "almighty-bolt" :if-feature :darwin))
+               (:file "app")
+               (:file "almighty-bolt"))
   :in-order-to ((test-op (test-op "almighty-bolt/tests"))))
 
 (defsystem "almighty-bolt/mcp"
   :description "An MCP server for an open app, on a local socket: an agent sees the screen as a tree, works the app by what things are called, and waits for it. Opt-in; nothing starts it but a call."
   :depends-on ("almighty-bolt" "com.inuoe.jzon" "sb-bsd-sockets")
   :pathname "src/machine"
-  :components ((:file "mcp" :if-feature :darwin)))
+  :components ((:file "mcp")))
 
 (defsystem "almighty-bolt/emacs"
   :description "The image's side of the bridge to Emacs (emacs/almighty-bolt.el): the studio and a buffer kept in step through the running Lisp, over Sly. Opt-in; nothing happens until Emacs asks."

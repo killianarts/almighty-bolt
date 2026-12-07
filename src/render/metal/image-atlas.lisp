@@ -9,7 +9,6 @@
            #:image-atlas-uv-buffer
            #:image-atlas-count
            #:image-atlas-full
-           #:image-too-large
            #:clear-image-atlas
            #:atlas-image-index))
 
@@ -34,16 +33,6 @@
   ((what :initarg :what :reader image-atlas-full-what))
   (:report (lambda (condition stream)
              (format stream "The image atlas is full (~a)." (image-atlas-full-what condition)))))
-
-(define-condition image-too-large (error)
-  ((width :initarg :width :reader image-too-large-width)
-   (height :initarg :height :reader image-too-large-height)
-   (size :initarg :size :reader image-too-large-size))
-  (:report (lambda (condition stream)
-             (format stream "An image of ~d by ~d pixels cannot be drawn: the image atlas is ~d ~
-                             pixels a side."
-                     (image-too-large-width condition) (image-too-large-height condition)
-                     (image-too-large-size condition)))))
 
 (defstruct (image-atlas (:constructor %make-image-atlas))
   (texture 0 :type (unsigned-byte 64) :read-only t)
@@ -125,7 +114,7 @@ X, Y."
         (height (image:image-pixel-height image))
         (size (image-atlas-size atlas)))
     (when (or (> width size) (> height size))
-      (error 'image-too-large :width width :height height :size size))
+      (error 'image:image-too-large :width width :height height :size size))
     (when (>= index (image-atlas-capacity atlas))
       (error 'image-atlas-full :what "no room for another image's place"))
     (multiple-value-bind (x y) (allocate-space atlas width height)

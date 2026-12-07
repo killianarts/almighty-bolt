@@ -10,7 +10,6 @@
                     (#:inspector #:almighty-bolt/ui/inspector)
                     (#:m #:almighty-bolt/machine)
                     (#:host-session #:almighty-bolt/machine/host-session)
-                    (#:main-queue #:almighty-bolt/platform/macos/main-queue)
                     (#:sources #:almighty-bolt/sources))
   (:export #:make-app-instance
            #:run-app
@@ -165,14 +164,15 @@ app keeps no such variable."
 
 (defun act-on (host)
   "What the inspector of HOST's window does with an action it asks for: do it after the frame, on a
-thread of its own, through a session on the window, and report what went wrong on the main thread."
+thread of its own, through a session on the window, and report what went wrong on the windows'
+thread."
   (lambda (action report)
     (sb-thread:make-thread
      (lambda ()
        (let ((message (handler-case (m:perform-actions (host-session:host-session host) (list action))
                         (error (condition) (princ-to-string condition)))))
          (when message
-           (main-queue:run-on-main (lambda () (funcall report message))))))
+           (host:run-on-ui-thread host:*platform* (lambda () (funcall report message))))))
      :name "inspector action")))
 
 (defun toggle-inspector (instance)

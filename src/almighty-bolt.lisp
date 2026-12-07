@@ -13,9 +13,6 @@
                     (#:catalogue #:almighty-bolt/ui/catalogue)
                     (#:views #:almighty-bolt/ui/views)
                     (#:design-surface #:almighty-bolt/ui/design-surface)
-                    (#:font #:almighty-bolt/text/font)
-                    (#:image-file #:almighty-bolt/render/image-file)
-                    (#:image-atlas #:almighty-bolt/render/metal/image-atlas)
                     (#:theme #:almighty-bolt/ui/theme)
                     (#:immediate #:almighty-bolt/ui/immediate))
   (:import-from #:almighty-bolt/app
@@ -145,11 +142,10 @@
                 #:view)
   (:import-from #:almighty-bolt/ui/design-surface
                 #:design-surface)
-  (:import-from #:almighty-bolt/text/font
-                #:load-font-file)
-  (:import-from #:almighty-bolt/render/image-file
+  (:import-from #:almighty-bolt/host
+                #:load-font-file
                 #:load-image)
-  (:import-from #:almighty-bolt/render/metal/image-atlas
+  (:import-from #:almighty-bolt/image
                 #:image-too-large)
   (:import-from #:almighty-bolt/ui/theme
                 #:theme

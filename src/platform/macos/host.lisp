@@ -17,6 +17,8 @@
                     (#:line #:almighty-bolt/text/line)
                     (#:device #:almighty-bolt/render/metal/device)
                     (#:renderer #:almighty-bolt/render/metal/renderer)
+                    (#:target #:almighty-bolt/render/metal/target)
+                    (#:image-file #:almighty-bolt/render/image-file)
                     (#:draw #:almighty-bolt/render/metal/draw-text)
                     (#:atlas #:almighty-bolt/render/metal/glyph-atlas)
                     (#:image-atlas #:almighty-bolt/render/metal/image-atlas))
@@ -197,6 +199,26 @@ RUN-FRAME."
       (view:request-draw view)
       t)))
 
+(defmethod host:frame-pixels ((host mac-host))
+  ;; The display list of the last frame drawn again, with the host's own renderer (the glyphs it
+  ;; names are in that renderer's atlas), into a texture that nobody sees, between frames, on the
+  ;; main thread.
+  (main-queue:call-on-main
+   (lambda ()
+     (objc:with-masked-float-traps
+       (objc:with-autorelease-pool
+         (let* ((context (host:host-context host))
+                (width (app-instance:context-width context))
+                (height (app-instance:context-height context))
+                (scale (app-instance:context-scale context))
+                (pixel-width (max 1 (round (* width scale))))
+                (pixel-height (max 1 (round (* height scale))))
+                (target (target:make-offscreen-target (device:default-device) pixel-width pixel-height)))
+           (renderer:render-display-list (host:host-renderer host) (host:host-display-list host)
+                                         (target:offscreen-target-descriptor target) 0 width height scale)
+           (renderer:wait-for-last-frame (host:host-renderer host))
+           (values pixel-width pixel-height (target:read-pixels target))))))))
+
 ;;; --- a window ---
 
 (defun view-acquirer (object)
@@ -288,6 +310,12 @@ Grand Central Dispatch's main queue.")
 
 (defmethod host:call-on-ui-thread ((platform macos-platform) thunk)
   (main-queue:call-on-main thunk))
+
+(defmethod host:platform-load-image ((platform macos-platform) path scale)
+  (image-file:load-image path :scale scale))
+
+(defmethod host:platform-load-font-file ((platform macos-platform) path)
+  (font:load-font-file path))
 
 (defmethod host:run-event-loop ((platform macos-platform) setup &key (ends-process t))
   (macos-app:run-application setup :ends-process ends-process))

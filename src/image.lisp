@@ -10,7 +10,8 @@
            #:image-scale
            #:image-width
            #:image-height
-           #:image-pixels))
+           #:image-pixels
+           #:image-too-large))
 
 (in-package #:almighty-bolt/image)
 
@@ -71,3 +72,15 @@ pixels a point (an \"@2x\" image) has 2, and is drawn half as many points across
 (defun image-height (image)
   "How tall IMAGE is drawn at its own size, in points."
   (/ (image-pixel-height image) (image-scale image)))
+
+(define-condition image-too-large (error)
+  ((width :initarg :width :reader image-too-large-width)
+   (height :initarg :height :reader image-too-large-height)
+   (size :initarg :size :reader image-too-large-size))
+  (:report (lambda (condition stream)
+             (format stream "An image of ~d by ~d pixels cannot be drawn: the image atlas is ~d ~
+                             pixels a side."
+                     (image-too-large-width condition) (image-too-large-height condition)
+                     (image-too-large-size condition))))
+  (:documentation "An image is larger than the renderer can hold: WIDTH by HEIGHT pixels, where the
+renderer's image atlas is SIZE pixels a side."))
