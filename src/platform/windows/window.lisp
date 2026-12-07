@@ -1,0 +1,309 @@
+(defpackage #:almighty-bolt/platform/windows/window
+  (:use #:cl)
+  (:local-nicknames (#:win32 #:almighty-bolt/platform/windows/win32)
+                    (#:clock #:almighty-bolt/clock)
+                    (#:event #:almighty-bolt/event))
+  (:export #:window
+           #:make-window
+           #:window-hwnd
+           #:window-scale
+           #:window-pixel-size
+           #:show-window
+           #:close-window
+           #:destroy-window-now))
+
+(in-package #:almighty-bolt/platform/windows/window)
+
+;;; A Win32 window, and its messages turned into the library's events. The window's size is asked
+;;; for in points and kept in pixels, which are points times its scale: its screen's dots per inch
+;;; over 96. The process is aware of each screen's scale (per-monitor, version 2), so Windows does not
+;;; stretch what a window draws, and tells the window when its screen's scale changes.
+;;;
+;;; Each window's procedure is one callback, which finds the window by its handle. A Lisp error must
+;;; not unwind through user32's frames, so the procedure reports it and lets Windows handle the message.
+
+(defstruct (window (:constructor %make-window))
+  (hwnd nil)
+  ;; Called with each event, in order.
+  (event-handler (constantly nil) :type function)
+  ;; Called with no arguments when the window is to be drawn.
+  (on-paint (constantly nil) :type function)
+  ;; Called with no arguments when the window has been destroyed.
+  (on-close (constantly nil) :type function)
+  (scale 1d0 :type double-float)
+  ;; True once WM_MOUSELEAVE has been asked for, after the pointer came in.
+  (tracking nil)
+  ;; Where the pointer was last, in points.
+  (x 0d0 :type double-float)
+  (y 0d0 :type double-float)
+  ;; The last press, to count clicks: when (in milliseconds), where (in pixels), which button and its
+  ;; count.
+  (press-time 0)
+  (press-x 0)
+  (press-y 0)
+  (press-button nil)
+  (clicks 0 :type (unsigned-byte 8)))
+
+(defvar *windows* (make-hash-table)
+  "The windows that are open, by their handle's address.")
+
+(defvar *creating* nil
+  "The window being made, which the messages Windows sends before CreateWindowExW returns are for.")
+
+(defvar *dpi-aware* nil "True once the process has asked to be given real pixels.")
+
+;;; --- events ---
+
+(declaim (inline signed-16))
+(defun signed-16 (bits)
+  (let ((n (ldb (byte 16 0) bits)))
+    (if (logbitp 15 n) (- n #x10000) n)))
+
+(defun modifiers (wparam)
+  "The library's modifier bits for a mouse message whose WPARAM is MK_ flags; Alt and the Windows key
+are not in them and are read from the keyboard's state."
+  (logior (if (logtest wparam win32:+mk-shift+) event:+modifier-shift+ 0)
+          (if (logtest wparam win32:+mk-control+) event:+modifier-control+ 0)
+          (if (win32:key-down-p win32:+vk-menu+) event:+modifier-alt+ 0)
+          (if (or (win32:key-down-p win32:+vk-lwin+) (win32:key-down-p win32:+vk-rwin+))
+              event:+modifier-super+
+              0)))
+
+(defun buttons (wparam)
+  "The buttons down, as the library's bits (1 the primary, 2 the secondary, 4 the middle), from a
+mouse message's MK_ flags."
+  (logior (if (logtest wparam win32:+mk-lbutton+) 1 0)
+          (if (logtest wparam win32:+mk-rbutton+) 2 0)
+          (if (logtest wparam win32:+mk-mbutton+) 4 0)))
+
+(defun deliver (window event)
+  (funcall (window-event-handler window) event))
+
+(defun pointer (window kind lparam wparam &key button (click-count 0))
+  (let* ((scale (window-scale window))
+         (x (/ (signed-16 lparam) scale))
+         (y (/ (signed-16 (ash lparam -16)) scale)))
+    (setf (window-x window) x
+          (window-y window) y)
+    (deliver window (event:make-pointer-event :timestamp (clock:now-ns) :kind kind :x x :y y
+                                              :button button :buttons (buttons wparam)
+                                              :modifiers (modifiers wparam) :click-count click-count))))
+
+(defun count-click (window button lparam)
+  "The click count of a press of BUTTON at LPARAM: one more than the last press's if it was of the
+same button, near enough and soon enough to make a double click, and otherwise 1."
+  (let ((now (get-internal-real-time))
+        (x (signed-16 lparam))
+        (y (signed-16 (ash lparam -16))))
+    (setf (window-clicks window)
+          (if (and (eql button (window-press-button window))
+                   (<= (* (- now (window-press-time window)) 1000)
+                       (* (win32:double-click-time) internal-time-units-per-second))
+                   (<= (* 2 (abs (- x (window-press-x window)))) (win32:system-metric win32:+sm-cxdoubleclk+))
+                   (<= (* 2 (abs (- y (window-press-y window)))) (win32:system-metric win32:+sm-cydoubleclk+)))
+              (min 255 (1+ (window-clicks window)))
+              1)
+          (window-press-time window) now
+          (window-press-x window) x
+          (window-press-y window) y
+          (window-press-button window) button)
+    (window-clicks window)))
+
+(defun press (window hwnd button lparam wparam)
+  ;; The window has the pointer until the last button is let go, so a drag that leaves it goes on.
+  (win32:set-capture hwnd)
+  (pointer window :down lparam wparam :button button :click-count (count-click window button lparam)))
+
+(defun release (window button lparam wparam)
+  (when (zerop (buttons wparam))
+    (win32:release-capture))
+  (pointer window :up lparam wparam :button button :click-count (window-clicks window)))
+
+(defun wheel (window hwnd wparam lparam across)
+  "A wheel event for WM_MOUSEWHEEL (or, ACROSS, WM_MOUSEHWHEEL), in lines. Its position is on the
+screen, not in the window. Turning the wheel away from the person scrolls up, which moves the content
+down, a positive DY; tilting it right moves the content left, a negative DX."
+  (multiple-value-bind (x y) (win32:screen-to-client hwnd (signed-16 lparam) (signed-16 (ash lparam -16)))
+    (let ((lines (/ (signed-16 (ash wparam -16)) (float win32:+wheel-delta+ 1d0)))
+          (scale (window-scale window)))
+      (deliver window (event:make-wheel-event :timestamp (clock:now-ns)
+                                              :x (/ x scale) :y (/ y scale)
+                                              :dx (if across (- lines) 0d0)
+                                              :dy (if across 0d0 lines)
+                                              :precise-p nil
+                                              :modifiers (modifiers wparam))))))
+
+;;; --- the window procedure ---
+
+(defun handle-message (window hwnd message wparam lparam)
+  "Answer MESSAGE for WINDOW, returning the message's result."
+  (macrolet ((default () '(win32:def-window-proc hwnd message wparam lparam)))
+    (cond
+      ((= message win32:+wm-paint+)
+       ;; Painted first, so that a frame asked for while this one is made is not lost.
+       (win32:validate hwnd)
+       (funcall (window-on-paint window))
+       0)
+      ;; The frame covers the window: nothing to erase, which would flicker.
+      ((= message win32:+wm-erasebkgnd+) 1)
+      ((= message win32:+wm-size+)
+       (unless (= wparam 1)              ; SIZE_MINIMIZED
+         (let ((scale (window-scale window)))
+           (deliver window (event:make-resize-event :timestamp (clock:now-ns)
+                                                    :width (/ (ldb (byte 16 0) lparam) scale)
+                                                    :height (/ (ldb (byte 16 16) lparam) scale))))
+         (win32:invalidate hwnd))
+       0)
+      ((= message win32:+wm-dpichanged+)
+       ;; The window moved to a screen of another scale: it takes the size Windows suggests, which
+       ;; keeps its size in points.
+       (setf (window-scale window) (/ (ldb (byte 16 0) wparam) 96d0))
+       (multiple-value-bind (x y width height) (win32:rect-at (cffi:make-pointer (ldb (byte 64 0) lparam)))
+         (win32:set-window-pos hwnd x y width height :activate nil))
+       (deliver window (event:make-scale-event :timestamp (clock:now-ns) :scale (window-scale window)))
+       0)
+      ((= message win32:+wm-setfocus+)
+       (deliver window (event:make-focus-event :timestamp (clock:now-ns) :focused-p t))
+       0)
+      ((= message win32:+wm-killfocus+)
+       (deliver window (event:make-focus-event :timestamp (clock:now-ns) :focused-p nil))
+       0)
+      ((= message win32:+wm-mousemove+)
+       (unless (window-tracking window)
+         (win32:track-mouse-leave hwnd)
+         (setf (window-tracking window) t)
+         (pointer window :enter lparam wparam))
+       (pointer window :move lparam wparam)
+       0)
+      ((= message win32:+wm-mouseleave+)
+       (setf (window-tracking window) nil)
+       (deliver window (event:make-pointer-event :timestamp (clock:now-ns) :kind :leave
+                                                 :x (window-x window) :y (window-y window)))
+       0)
+      ((= message win32:+wm-lbuttondown+) (press window hwnd 0 lparam wparam) 0)
+      ((= message win32:+wm-rbuttondown+) (press window hwnd 1 lparam wparam) 0)
+      ((= message win32:+wm-mbuttondown+) (press window hwnd 2 lparam wparam) 0)
+      ((= message win32:+wm-lbuttonup+) (release window 0 lparam wparam) 0)
+      ((= message win32:+wm-rbuttonup+) (release window 1 lparam wparam) 0)
+      ((= message win32:+wm-mbuttonup+) (release window 2 lparam wparam) 0)
+      ((= message win32:+wm-mousewheel+) (wheel window hwnd wparam lparam nil) 0)
+      ((= message win32:+wm-mousehwheel+) (wheel window hwnd wparam lparam t) 0)
+      ((= message win32:+wm-close+)
+       (win32:destroy-window hwnd)
+       0)
+      ((= message win32:+wm-destroy+)
+       (unwind-protect (funcall (window-on-close window))
+         (remhash (win32:hwnd-key hwnd) *windows*))
+       0)
+      (t (default)))))
+
+(defun report (condition message)
+  (let ((*print-pretty* nil))
+    (format *error-output* "~&Error in a window's message #x~x: ~a~%" message condition))
+  (finish-output *error-output*))
+
+(cffi:defcallback window-procedure :int64 ((hwnd :pointer) (message :uint32) (wparam :uint64) (lparam :int64))
+  (let ((window (or (gethash (win32:hwnd-key hwnd) *windows*)
+                    ;; The first messages come while CreateWindowExW is making the window.
+                    (when *creating*
+                      (setf (window-hwnd *creating*) hwnd
+                            (gethash (win32:hwnd-key hwnd) *windows*) *creating*)))))
+    (if (null window)
+        (win32:def-window-proc hwnd message wparam lparam)
+        (handler-case (handle-message window hwnd message wparam lparam)
+          (error (condition)
+            (report condition message)
+            (win32:def-window-proc hwnd message wparam lparam))))))
+
+;;; --- making, showing and closing a window ---
+
+(defun make-window (&key (title "almighty-bolt") (width 800) (height 600) event-handler on-paint on-close)
+  "A window, not shown yet, whose client area is WIDTH by HEIGHT points, called TITLE. EVENT-HANDLER is
+called with each of its events, ON-PAINT with no arguments when it is to be drawn, and ON-CLOSE when it
+has been destroyed. Call on the windows' thread."
+  (unless *dpi-aware*
+    (win32:set-process-dpi-aware)
+    (setf *dpi-aware* t))
+  (win32:register-class "AlmightyBoltWindow" (cffi:callback window-procedure))
+  (let* ((window (%make-window :event-handler (or event-handler (constantly nil))
+                               :on-paint (or on-paint (constantly nil))
+                               :on-close (or on-close (constantly nil))))
+         (hwnd (let ((*creating* window))
+                 (win32:create-window "AlmightyBoltWindow" title))))
+    (setf (window-hwnd window) hwnd
+          (gethash (win32:hwnd-key hwnd) *windows*) window
+          (window-scale window) (/ (win32:window-dpi hwnd) 96d0))
+    (multiple-value-bind (x y) (win32:window-rect hwnd)
+      (multiple-value-bind (frame-width frame-height)
+          (win32:adjust-window-rect (round (* width (window-scale window)))
+                                    (round (* height (window-scale window)))
+                                    (win32:window-dpi hwnd))
+        (win32:set-window-pos hwnd x y frame-width frame-height :activate nil)))
+    window))
+
+(defun window-pixel-size (window)
+  "The width and height of WINDOW's client area, in pixels, as two values."
+  (win32:client-size (window-hwnd window)))
+
+;;; Where a window opens: as on macOS (src/platform/macos/window.lisp), its PLACEMENT is a property
+;;; list. :TOP, :LEFT, :BOTTOM and :RIGHT are points from that edge of the screen's work area (the
+;;; screen without the taskbar); :BESIDE is a window it opens next to on its :SIDE, :GAP points away, or
+;;; on the other side if there is no room; :CASCADE is a window it opens below and to the right of.
+;;; Wherever it goes, it is kept on the screen. Windows counts down from the top left of the primary
+;;; screen, in pixels.
+
+(defconstant +cascade-step+ 24 "How far down and right of the window before a new one opens, in points.")
+
+(defun place-window (window placement)
+  (destructuring-bind (&key top left bottom right beside (side :right) (gap 12) cascade) placement
+    (let ((hwnd (window-hwnd window))
+          (scale (window-scale window)))
+      (multiple-value-bind (vx vy vw vh) (win32:work-area)
+        (multiple-value-bind (fx fy w h) (win32:window-rect hwnd)
+          (declare (ignore fx fy))
+          (let ((gap (round (* gap scale)))
+                (tx (+ vx (floor (- vw w) 2)))
+                (ty (+ vy (floor (- vh h) 2))))
+            (cond
+              (beside
+               (multiple-value-bind (ox oy ow oh) (win32:window-rect (window-hwnd beside))
+                 (flet ((fits-p (x y) (and (<= vx x) (<= (+ x w) (+ vx vw)) (<= vy y) (<= (+ y h) (+ vy vh)))))
+                   (let ((spots (list :right (list (+ ox ow gap) oy)
+                                      :left (list (- ox gap w) oy)
+                                      :below (list ox (+ oy oh gap))
+                                      :above (list ox (- oy gap h))))
+                         (other-side (ecase side
+                                       (:right :left) (:left :right) (:below :above) (:above :below))))
+                     (destructuring-bind (x y) (cond ((apply #'fits-p (getf spots side)) (getf spots side))
+                                                     ((apply #'fits-p (getf spots other-side))
+                                                      (getf spots other-side))
+                                                     (t (getf spots side)))
+                       (setf tx x ty y))))))
+              (cascade
+               (multiple-value-bind (ox oy) (win32:window-rect (window-hwnd cascade))
+                 (let ((step (round (* +cascade-step+ scale))))
+                   (setf tx (+ ox step) ty (+ oy step)))))
+              (t
+               (cond (left (setf tx (+ vx (round (* left scale)))))
+                     (right (setf tx (- (+ vx vw) (round (* right scale)) w))))
+               (cond (top (setf ty (+ vy (round (* top scale)))))
+                     (bottom (setf ty (- (+ vy vh) (round (* bottom scale)) h))))))
+            (setf tx (max vx (min tx (- (+ vx vw) w)))
+                  ty (max vy (min ty (- (+ vy vh) h))))
+            (win32:set-window-pos hwnd tx ty w h :activate nil)))))))
+
+(defun show-window (window &optional placement)
+  "Put WINDOW where PLACEMENT says and show it in front. Call on the windows' thread."
+  (place-window window placement)
+  (win32:show-window (window-hwnd window))
+  (win32:set-foreground-window (window-hwnd window)))
+
+(defun close-window (window)
+  "Close WINDOW as its close button would. Safe from any thread."
+  (win32:post-message (window-hwnd window) win32:+wm-close+))
+
+(defun destroy-window-now (window)
+  "Destroy WINDOW now, if it has not been. Call on the windows' thread."
+  (let ((hwnd (window-hwnd window)))
+    (when (and hwnd (win32:window-p hwnd))
+      (win32:destroy-window hwnd))))

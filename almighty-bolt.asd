@@ -45,10 +45,10 @@
                  (:file "flex")))
                (:module "platform"
                 :serial t
-                :if-feature :darwin
                 :components
                 ((:module "macos"
                   :serial t
+                  :if-feature :darwin
                   :components
                   ((:file "objc")
                    (:file "main-queue")
@@ -58,7 +58,15 @@
                    (:file "accessibility")
                    (:file "view")
                    (:file "pasteboard")
-                   (:file "file-panel")))))
+                   (:file "file-panel")))
+                 (:module "windows"
+                  :serial t
+                  :if-feature :win32
+                  :components
+                  ((:file "win32")
+                   (:file "com")
+                   (:file "ui-queue")
+                   (:file "window")))))
                (:module "text"
                 :serial t
                 :if-feature :darwin
@@ -69,11 +77,16 @@
                  (:file "glyph-raster")))
                (:module "render"
                 :serial t
-                :if-feature :darwin
                 :components
-                ((:file "image-file")
+                ((:file "image-file" :if-feature :darwin)
+                 (:module "d3d11"
+                  :serial t
+                  :if-feature :win32
+                  :components
+                  ((:file "device")))
                  (:module "metal"
                   :serial t
+                  :if-feature :darwin
                   :components
                   ((:file "device")
                    (:file "target")
@@ -87,6 +100,11 @@
                (:module "macos-host"
                 :pathname "platform/macos"
                 :if-feature :darwin
+                :components
+                ((:file "host")))
+               (:module "windows-host"
+                :pathname "platform/windows"
+                :if-feature :win32
                 :components
                 ((:file "host")))
                (:file "package")

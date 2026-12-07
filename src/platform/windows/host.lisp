@@ -1,0 +1,220 @@
+(defpackage #:almighty-bolt/platform/windows/host
+  (:use #:cl)
+  (:local-nicknames (#:dl #:almighty-bolt/display-list)
+                    (#:ring #:almighty-bolt/ring)
+                    (#:kept #:almighty-bolt/kept)
+                    (#:app-instance #:almighty-bolt/app-instance)
+                    (#:host #:almighty-bolt/host)
+                    (#:win32 #:almighty-bolt/platform/windows/win32)
+                    (#:ui-queue #:almighty-bolt/platform/windows/ui-queue)
+                    (#:window #:almighty-bolt/platform/windows/window)
+                    (#:device #:almighty-bolt/render/d3d11/device))
+  (:export #:win-host
+           #:make-host
+           #:win-host-window
+           #:win-host-swap-chain
+           #:*clear-color*))
+
+(in-package #:almighty-bolt/platform/windows/host)
+
+;;; The Windows host: what the host (src/host.lisp) needs of a platform, from Win32 and Direct3D 11.
+;;; Its window is a Win32 window, whose thread runs the message loop (a thread of its own, made for
+;;; it, when a REPL opens the window); its frames are drawn into a flip-model swap chain.
+;;;
+;;; Not here yet: drawing the display list (a frame clears the window to *CLEAR-COLOR*), text
+;;; (DirectWrite), the keyboard and input methods, images, the clipboard, file dialogs, menus and
+;;; screen readers. The context is the plain one, which has no text.
+
+(defvar *clear-color* '(0 0 0 1)
+  "The colour a window is cleared to before its frame is drawn: red, green, blue and alpha, 0 to 1.")
+
+;;; --- the host ---
+
+(defstruct (win-host (:include host:host)
+                     (:constructor %make-win-host)
+                     (:conc-name win-host-))
+  (window nil)
+  (swap-chain nil))
+
+(defun make-host (instance device &key (capacity 65536) (ring-capacity 4096) phases
+                                    (kept-state (kept:make-kept-state)))
+  "A host for INSTANCE drawing with the Direct3D DEVICE, with no window yet (see the macOS MAKE-HOST,
+whose arguments these are)."
+  (let* ((context (let ((context (app-instance:make-context :width 0f0 :height 0f0 :scale 1f0)))
+                    (setf (app-instance:context-phases-p context) (and phases t))
+                    context))
+         (host (%make-win-host :app instance
+                               :kept-state kept-state
+                               :context context
+                               :renderer device
+                               :display-list (dl:make-display-list :capacity capacity)
+                               :ring (ring:make-frame-ring :capacity ring-capacity))))
+    (setf (app-instance:context-requester context)
+          (lambda (context)
+            (declare (ignore context))
+            (host:request-host-frame host))
+          (app-instance:context-window context) host)
+    host))
+
+;;; --- drawing a frame ---
+
+(defmethod host:acquire-target ((host win-host))
+  (let ((swap-chain (win-host-swap-chain host)))
+    (if swap-chain
+        (values (device:swap-chain-view swap-chain) swap-chain)
+        (values 0 0))))
+
+(defun clear (device view width height)
+  (destructuring-bind (red green blue alpha) *clear-color*
+    (device:begin-pass device view width height red green blue alpha)))
+
+(defmethod host:render-frame ((host win-host) view swap-chain width height scale)
+  (declare (ignore width height scale))
+  (let ((device (host:host-renderer host)))
+    (clear device view (device:swap-chain-width swap-chain) (device:swap-chain-height swap-chain))
+    (device:present swap-chain)))
+
+(defmethod host:wait-for-render ((host win-host))
+  ;; Present waits for the frame before to be shown.
+  nil)
+
+(defmethod host:last-render-ns ((host win-host))
+  0)
+
+(defmethod host:request-draw ((host win-host))
+  (let ((window (win-host-window host)))
+    (when window
+      (win32:invalidate (window:window-hwnd window))
+      t)))
+
+(defmethod host:frame-pixels ((host win-host))
+  ;; The last frame drawn again into a texture nobody sees, on the windows' thread (the device's
+  ;; context is that thread's), or on this one if no loop is running.
+  (flet ((draw ()
+           (let* ((device (host:host-renderer host))
+                  (context (host:host-context host))
+                  (scale (app-instance:context-scale context))
+                  (width (max 1 (round (* (app-instance:context-width context) scale))))
+                  (height (max 1 (round (* (app-instance:context-height context) scale))))
+                  (target (device:make-offscreen-target device width height)))
+             (unwind-protect
+                  (progn (clear device (device:offscreen-target-view target) width height)
+                         (values width height (device:read-pixels device target)))
+               (device:release-offscreen-target target)))))
+    (if (ui-queue:queue-running-p)
+        (ui-queue:call-on-ui-thread #'draw)
+        (draw))))
+
+(defun draw-window (host)
+  "The window's WM_PAINT: the swap chain takes the window's size, and a frame is made. A frame that
+took input asks the other windows for one (see REQUEST-OTHER-FRAMES)."
+  (let* ((window (win-host-window host))
+         (device (host:host-renderer host))
+         (scale (window:window-scale window)))
+    (multiple-value-bind (width height) (window:window-pixel-size window)
+      (when (and (plusp width) (plusp height))
+        (device:resize-swap-chain device (win-host-swap-chain host) width height)
+        (let ((builds (host:run-frame host (float (/ width scale) 1f0) (float (/ height scale) 1f0)
+                                      (float scale 1f0))))
+          (device:report-debug-messages device)
+          (when (> builds 1)
+            (host:request-other-frames host)))))))
+
+;;; --- a window ---
+
+(defun window-closed (host)
+  "HOST's window has been destroyed: the host forgets it, and the loop stops if it was the last."
+  (unwind-protect (host:window-closing host)
+    (let ((swap-chain (win-host-swap-chain host)))
+      (setf (win-host-swap-chain host) nil
+            (host:host-wake host) nil)
+      (when swap-chain
+        (device:release-swap-chain swap-chain)))
+    (when (and (null (host:open-hosts)) (host:may-stop-p))
+      (win32:post-quit-message))))
+
+(defmethod host:close-host-window ((host win-host))
+  (window:close-window (win-host-window host)))
+
+(defmethod host:close-host-window-at-once ((host win-host))
+  (window:destroy-window-now (win-host-window host)))
+
+(defmethod host:show-host-window ((host win-host) placement)
+  (window:show-window (win-host-window host)
+                      (loop :for (key value) :on placement :by #'cddr
+                            :append (list key (if (member key '(:beside :cascade))
+                                                  (win-host-window value)
+                                                  value))))
+  (win32:invalidate (window:window-hwnd (win-host-window host))))
+
+;;; --- the platform ---
+
+(defstruct windows-platform
+  "Win32's: the windows' thread is the one that runs the message loop, and work is handed to it
+through a message-only window (see ui-queue).")
+
+(defmethod host:ui-thread-p ((platform windows-platform))
+  (ui-queue:ui-thread-p))
+
+(defmethod host:run-on-ui-thread ((platform windows-platform) thunk)
+  (ui-queue:run-on-ui-thread thunk))
+
+(defmethod host:run-on-ui-thread-later ((platform windows-platform) thunk)
+  (ui-queue:run-on-ui-thread-later thunk))
+
+(defmethod host:call-on-ui-thread ((platform windows-platform) thunk)
+  (ui-queue:call-on-ui-thread thunk))
+
+(defmethod host:platform-load-image ((platform windows-platform) path scale)
+  (declare (ignore scale))
+  (error "Images cannot be loaded on Windows yet (~a)." path))
+
+(defmethod host:platform-load-font-file ((platform windows-platform) path)
+  (error "Font files cannot be loaded on Windows yet (~a)." path))
+
+(defun message-loop ()
+  "Dispatch the thread's messages until WM_QUIT."
+  (cffi:with-foreign-object (msg '(:struct win32:msg))
+    (loop
+      (let ((result (win32:get-message msg)))
+        (cond ((zerop result) (return))
+              ((minusp result) (error "GetMessageW failed: Windows error ~d." (win32:last-error)))
+              (t (win32:translate-message msg)
+                 (win32:dispatch-message msg)))))))
+
+(defmethod host:run-event-loop ((platform windows-platform) setup &key (ends-process t))
+  (ui-queue:start-queue)
+  (unwind-protect
+       (progn (funcall setup)
+              (message-loop))
+    ;; A window is destroyed by the thread that made it, which is this one, and is about to stop
+    ;; taking messages.
+    (dolist (host (host:open-hosts))
+      (when (typep host 'win-host)
+        (window:destroy-window-now (win-host-window host))))
+    (ui-queue:stop-queue))
+  (when ends-process
+    (sb-ext:exit :code 0)))
+
+(defmethod host:start-event-loop ((platform windows-platform) body)
+  ;; Any thread can run a message loop, so the windows get a thread of their own.
+  (sb-thread:make-thread body :name "windows")
+  nil)
+
+(defmethod host:make-host-window ((platform windows-platform) instance &key title width height capacity
+                                                                           kept-state)
+  (let* ((device (device:default-device))
+         (host (make-host instance device :capacity capacity :kept-state kept-state))
+         (window (window:make-window :title title :width width :height height
+                                     :event-handler (lambda (event) (host:host-deliver-event host event))
+                                     :on-paint (lambda () (draw-window host))
+                                     :on-close (lambda () (window-closed host))))
+         (hwnd (window:window-hwnd window)))
+    (setf (win-host-window host) window)
+    (multiple-value-bind (pixel-width pixel-height) (window:window-pixel-size window)
+      (setf (win-host-swap-chain host) (device:make-swap-chain device hwnd pixel-width pixel-height)))
+    (device:report-debug-messages device)
+    (setf (host:host-wake host) (lambda () (win32:invalidate hwnd)))
+    host))
+
+(setf host:*platform* (make-windows-platform))

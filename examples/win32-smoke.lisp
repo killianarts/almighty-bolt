@@ -1,0 +1,229 @@
+;;;; Check, in a real window on Windows, what the Win32 platform gives the host: a window of the size
+;;;; asked for, in points at the screen's scale; a frame drawn into its swap chain, read back; no frames
+;;;; while nothing is asked for, and one when another thread asks; the mouse's presses, clicks and
+;;;; wheel at the right points; a resize; the app made again when code is compiled; work handed to the
+;;;; windows' thread; and the loop stopping when the window closes, and starting again. From the
+;;;; repository root, on the desktop of a person who is signed in (a session over SSH has no desktop):
+;;;;   sbcl --non-interactive --no-sysinit --no-userinit --load examples/win32-smoke.lisp
+;;;; It says "The Win32 check passed" when every check holds, and exits with 1 when one does not.
+
+(require :asdf)
+(asdf:initialize-source-registry
+ (list :source-registry (list :tree (uiop:getcwd)) :ignore-inherited-configuration))
+(asdf:load-system "almighty-bolt")
+
+(defpackage #:almighty-bolt-examples/win32-smoke
+  (:use #:cl)
+  (:local-nicknames (#:host #:almighty-bolt/host)
+                    (#:app-instance #:almighty-bolt/app-instance)
+                    (#:event #:almighty-bolt/event)
+                    (#:ring #:almighty-bolt/ring)
+                    (#:win32 #:almighty-bolt/platform/windows/win32)
+                    (#:window #:almighty-bolt/platform/windows/window)
+                    (#:device #:almighty-bolt/render/d3d11/device)
+                    (#:windows-host #:almighty-bolt/platform/windows/host)))
+
+(in-package #:almighty-bolt-examples/win32-smoke)
+
+(defvar *failures* 0)
+
+(defun check (what ok &optional detail)
+  (unless ok (incf *failures*))
+  (format t "~&~:[FAIL~;ok  ~] ~a~@[ (~a)~]~%" ok what detail)
+  (finish-output)
+  ok)
+
+(defun wait-for (predicate &optional (seconds 5))
+  (let ((end (+ (get-internal-real-time) (* seconds internal-time-units-per-second))))
+    (loop
+      (when (funcall predicate) (return t))
+      (when (> (get-internal-real-time) end) (return nil))
+      (sleep 0.01))))
+
+;;; The app: it draws nothing (the window is cleared to *CLEAR-COLOR*) and keeps the events it is
+;;; given.
+
+(defclass probe (app-instance:app-instance)
+  ((generation :initarg :generation :reader generation)
+   (events :initform '() :accessor events)))
+
+(defmethod app-instance:handle-event ((probe probe) event)
+  (push event (events probe))
+  nil)
+
+(defmethod app-instance:frame ((probe probe) context display-list)
+  (declare (ignore context display-list))
+  nil)
+
+(defun frames (host)
+  (ring:frame-ring-total (host:host-ring host)))
+
+(defun latest (host type &optional (test (constantly t)))
+  (find-if (lambda (event) (and (typep event type) (funcall test event)))
+           (events (host:host-app host))))
+
+(defun hwnd (host)
+  (window:window-hwnd (windows-host:win-host-window host)))
+
+(defun lparam (x y)
+  (logior (ldb (byte 16 0) x) (ash (ldb (byte 16 0) y) 16)))
+
+(defun at-rest-p (host)
+  "True if HOST makes no frame for a second and a half with nothing asked of it."
+  (host:wait-for-idle host)
+  (let ((before (frames host)))
+    (sleep 1.5)
+    (= before (frames host))))
+
+(defun redefined ()
+  "Compiled again by the check of hot reload."
+  1)
+
+(defun run ()
+  (setf device:*debug-layer* t
+        windows-host:*clear-color* '(0.2 0.4 0.6 1))
+  (let* ((generation 1)
+         (host (host:open-host (make-instance 'probe :generation 1)
+                               :title "Win32 check" :width 400 :height 300
+                               :rebuild (lambda () (make-instance 'probe :generation (incf generation)))))
+         (device (host:host-renderer host)))
+    (check "the window draws a frame" (host:wait-for-first-frame host))
+    (format t "~&     Direct3D: ~(~a~), feature level #x~x, debug layer ~:[off~;on~]~%"
+            (device:device-driver device) (device:device-feature-level device) (device:device-debug-p device))
+    ;; The size and the scale.
+    (let* ((context (host:host-context host))
+           (scale (app-instance:context-scale context)))
+      (multiple-value-bind (pixel-width pixel-height) (win32:client-size (hwnd host))
+        (check "the window has the screen's scale (2 at 200%)" (= scale (/ (win32:window-dpi (hwnd host)) 96))
+               (format nil "~a" scale))
+        (check "the scale is not 1 on this screen, so points and pixels differ" (/= scale 1))
+        (check "the client area is the size asked for, in points" (and (= pixel-width (round (* 400 scale)))
+                                                                       (= pixel-height (round (* 300 scale))))
+               (format nil "~dx~d pixels at ~a" pixel-width pixel-height scale))
+        (check "the frame has the window's size in points" (and (= (app-instance:context-width context) 400)
+                                                                (= (app-instance:context-height context) 300)))))
+    ;; What it drew, read back.
+    (multiple-value-bind (width height pixels) (host:frame-pixels host)
+      (check "frame-pixels gives the window's pixels" (and (= width 800) (= height 600)
+                                                           (= (length pixels) (* width height 4)))
+             (format nil "~dx~d" width height))
+      (check "the frame is the clear colour, in blue, green, red, alpha"
+             (and (equalp (subseq pixels 0 4) #(153 102 51 255))
+                  (equalp (subseq pixels (- (length pixels) 4)) #(153 102 51 255)))
+             (format nil "~a" (subseq pixels 0 4))))
+    ;; Frames only when asked.
+    (check "the window makes no frames when nothing is asked" (at-rest-p host))
+    (let ((before (frames host)))
+      (host:request-host-frame host)
+      (check "a frame asked for from another thread is made" (wait-for (lambda () (> (frames host) before))))
+      (check "and then the window rests again" (at-rest-p host)))
+    ;; What the screen shows: the swap chain's frame, presented, and not only drawn offscreen.
+    (let ((hwnd (hwnd host)))
+      (multiple-value-bind (origin-x origin-y) (win32:screen-to-client hwnd 0 0)
+        (multiple-value-bind (pixel-width pixel-height) (win32:client-size hwnd)
+          (multiple-value-bind (red green blue)
+              (win32:screen-pixel (- (floor pixel-width 2) origin-x) (- (floor pixel-height 2) origin-y))
+            (check "the screen shows the frame in the window" (and (= red 51) (= green 102) (= blue 153))
+                   (format nil "~d ~d ~d" red green blue))))))
+    ;; Work handed to the windows' thread.
+    (check "call-on-ui-thread runs on the windows' thread and returns its values"
+           (equal (multiple-value-list
+                   (host:call-on-ui-thread host:*platform*
+                                           (lambda () (values (host:ui-thread-p host:*platform*) 42))))
+                  '(t 42)))
+    (check "an error there is signalled in the caller"
+           (handler-case (progn (host:call-on-ui-thread host:*platform* (lambda () (error "inside"))) nil)
+             (error (condition) (search "inside" (princ-to-string condition)))))
+    ;; The mouse.
+    (let ((hwnd (hwnd host)))
+      (win32:post-message hwnd win32:+wm-lbuttondown+ win32:+mk-lbutton+ (lparam 100 60))
+      (win32:post-message hwnd win32:+wm-lbuttonup+ 0 (lparam 100 60))
+      (win32:post-message hwnd win32:+wm-lbuttondown+ win32:+mk-lbutton+ (lparam 101 61))
+      (win32:post-message hwnd win32:+wm-lbuttonup+ 0 (lparam 101 61))
+      (check "a press arrives at its point in points"
+             (wait-for (lambda () (latest host 'event:pointer-event
+                                          (lambda (e) (and (eq (event:pointer-event-kind e) :down)
+                                                           (= (event:pointer-event-x e) 50)
+                                                           (= (event:pointer-event-y e) 30)
+                                                           (= (event:pointer-event-buttons e) 1)
+                                                           (eql (event:pointer-event-button e) 0)
+                                                           (= (event:pointer-event-click-count e) 1)))))))
+      (check "a second press soon after is a double click"
+             (wait-for (lambda () (latest host 'event:pointer-event
+                                          (lambda (e) (and (eq (event:pointer-event-kind e) :down)
+                                                           (= (event:pointer-event-click-count e) 2)))))))
+      (multiple-value-bind (origin-x origin-y) (win32:screen-to-client hwnd 0 0)
+        (win32:post-message hwnd win32:+wm-mousewheel+ (ash win32:+wheel-delta+ 16)
+                            (lparam (- 200 origin-x) (- 100 origin-y))))
+      (check "a notch of the wheel arrives as a line, where the pointer is in the window"
+             (wait-for (lambda () (latest host 'event:wheel-event
+                                          (lambda (e) (and (= (event:wheel-event-x e) 100)
+                                                           (= (event:wheel-event-y e) 50)
+                                                           (= (event:wheel-event-dy e) 1)))))))
+      ;; A resize.
+      (multiple-value-bind (frame-width frame-height)
+          (win32:adjust-window-rect 1200 800 (win32:window-dpi hwnd))
+        (multiple-value-bind (x y) (win32:window-rect hwnd)
+          (win32:set-window-pos hwnd x y frame-width frame-height)))
+      (check "a resize is an event with the size in points"
+             (wait-for (lambda () (latest host 'event:resize-event
+                                          (lambda (e) (= (event:resize-event-width e) 600))))))
+      (check "and the next frame has the new size"
+             (wait-for (lambda () (and (host:host-idle-p host)
+                                       (= (app-instance:context-width (host:host-context host)) 600)
+                                       (= (app-instance:context-height (host:host-context host)) 400))))))
+    ;; More windows, opened from this thread while the loop runs: where they open, and closing.
+    (multiple-value-bind (fx fy fw) (win32:window-rect (hwnd host))
+      (let* ((step (round (* 24 (app-instance:context-scale (host:host-context host)))))
+             (gap (round (* 12 (app-instance:context-scale (host:host-context host)))))
+             (second (host:open-host (make-instance 'probe :generation 1) :title "Second" :width 200
+                                                                          :height 150 :main nil)))
+        (check "a second window opens while the first is open" (host:wait-for-first-frame second))
+        (multiple-value-bind (x y) (win32:window-rect (hwnd second))
+          (check "with no placement, it opens below and to the right of the last" (and (= x (+ fx step))
+                                                                                      (= y (+ fy step)))
+                 (format nil "at ~d,~d; the first at ~d,~d" x y fx fy)))
+        (let ((beside (host:open-host (make-instance 'probe :generation 1) :title "Beside" :width 200
+                                                                           :height 150 :main nil
+                                                                           :placement (list :beside host))))
+          (check "a window opens beside another" (host:wait-for-first-frame beside))
+          (multiple-value-bind (x y w) (win32:window-rect (hwnd beside))
+            (check "on its right, or its left if there is no room, the gap apart, the tops lined up"
+                   (and (= y fy) (or (= x (+ fx fw gap)) (= (+ x w) (- fx gap))))
+                   (format nil "at ~d,~d, ~d wide; the first at ~d,~d, ~d wide" x y w fx fy fw)))
+          (let ((owned (host:open-host (make-instance 'probe :generation 1) :title "Owned" :width 160
+                                                                            :height 100 :main nil
+                                                                            :owner second)))
+            (check "a window that belongs to another opens" (host:wait-for-first-frame owned))
+            (host:close-host :host second)
+            (check "closing a window closes the windows that belong to it"
+                   (wait-for (lambda () (not (host:host-open-p owned)))))
+            (check "and leaves the loop running while a window is open"
+                   (and (eq (host:event-loop-state) :running) (host:host-open-p host)
+                        (host:host-open-p beside))))
+          (host:close-host :host beside)
+          (check "closing another leaves the loop running too" (eq (host:event-loop-state) :running)))))
+    ;; Hot reload, through the windows' queue.
+    (compile 'redefined '(lambda () 2))
+    (check "compiling a definition makes the app again"
+           (wait-for (lambda () (= (generation (host:host-app host)) 2)) 10))
+    (check "and the window rests after it" (at-rest-p host))
+    (device:report-debug-messages device)
+    (check "the debug layer found nothing in any frame" (zerop (device:device-debug-count device))
+           (format nil "~d" (device:device-debug-count device)))
+    ;; Closing, and opening again.
+    (host:close-host :host host)
+    (check "the window closes" (not (host:host-open-p host)))
+    (check "and the loop stops" (wait-for (lambda () (null (host:event-loop-state)))))
+    (let ((again (host:open-host (make-instance 'probe :generation 1) :title "Win32 check, again"
+                                                                       :width 300 :height 200)))
+      (check "a window opened after the loop stopped starts it again" (host:wait-for-first-frame again))
+      (host:close-host :host again)
+      (check "and it closes too" (wait-for (lambda () (null (host:event-loop-state))))))))
+
+(handler-case (run)
+  (error (condition)
+    (check "the check ran to the end" nil (princ-to-string condition))))
+(format t "~&~:[The Win32 check FAILED (~d)~;The Win32 check passed~]~%" (zerop *failures*) *failures*)
+(finish-output)
+(uiop:quit (if (zerop *failures*) 0 1))
