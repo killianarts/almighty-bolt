@@ -371,14 +371,17 @@ result that says why and that an agent can read and go on from."
   (loop
     (let ((connection (handler-case (sockets:socket-accept (mcp-server-socket server))
                         (error () (return)))))
-      (let ((stream (sockets:socket-make-stream connection :input t :output t
-                                                           :element-type 'character
-                                                           :external-format :utf-8
-                                                           :buffering :line)))
-        (sb-thread:with-mutex ((mcp-server-lock server))
-          (push connection (mcp-server-connections server)))
-        (sb-thread:make-thread (lambda () (serve-connection server stream))
-                               :name "mcp connection")))))
+      ;; No connection is waiting (SOCKET-ACCEPT answers NIL, as it does on Windows): look again.
+      (if (null connection)
+          (sleep 0.01)
+          (let ((stream (sockets:socket-make-stream connection :input t :output t
+                                                               :element-type 'character
+                                                               :external-format :utf-8
+                                                               :buffering :line)))
+            (sb-thread:with-mutex ((mcp-server-lock server))
+              (push connection (mcp-server-connections server)))
+            (sb-thread:make-thread (lambda () (serve-connection server stream))
+                                   :name "mcp connection"))))))
 
 (defvar *server* nil "The server that START-MCP-SERVER started and STOP-MCP-SERVER has not stopped.")
 

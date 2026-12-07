@@ -14,7 +14,8 @@
         (*error-output* (make-broadcast-stream)))
     (asdf:load-system name)))
 
-(defvar *cache* (format nil "/tmp/almighty-bolt-compile-clean-~d/" (get-universal-time)))
+(defvar *cache* (namestring (merge-pathnames (format nil "almighty-bolt-compile-clean-~d/" (get-universal-time))
+                                             (uiop:temporary-directory))))
 
 (let ((root (namestring (uiop:getcwd))))
   (asdf:initialize-output-translations

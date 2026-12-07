@@ -9,11 +9,11 @@
                     (#:studio #:almighty-bolt-studio)
                     (#:emacs #:almighty-bolt/emacs)
                     (#:views #:almighty-bolt/ui/views)
-                    (#:objc #:almighty-bolt/platform/macos/objc)
+                    #+darwin (#:objc #:almighty-bolt/platform/macos/objc)
                     (#:host #:almighty-bolt/host)
-                    (#:macos-host #:almighty-bolt/platform/macos/host)
-                    (#:device #:almighty-bolt/render/metal/device)
-                    (#:target #:almighty-bolt/render/metal/target)))
+                    #+darwin (#:macos-host #:almighty-bolt/platform/macos/host)
+                    #+darwin (#:device #:almighty-bolt/render/metal/device)
+                    #+darwin (#:target #:almighty-bolt/render/metal/target)))
 
 (in-package #:almighty-bolt-studio/t/studio)
 
@@ -880,6 +880,8 @@ ACROSS of the way along it."
       (emacs-gone)
       (views:set-view 'tiny-view *tiny-view*))))
 
+;; In the system's fonts, with the real text engine, which only macOS has a host for yet.
+#+darwin
 (defun real-layout (width height &optional (appearance :light))
   "The studio laid out, WIDTH by HEIGHT points, in the system's own fonts (a host's context, with no
 window): its app, after a few frames."
@@ -896,6 +898,7 @@ window): its app, after a few frames."
       (core:settle-frame app context (host:host-display-list host)))
     app))
 
+#+darwin
 (define-test the-title-bar-fits-the-window-the-studio-opens-in ()
   ;; In the system's fonts, as the window draws them: its last button inside the window's 1240
   ;; points, in every mode, with nothing laid over anything else.

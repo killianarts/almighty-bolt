@@ -16,15 +16,11 @@ deps:
 
 # Integration and end-to-end tests, the only kind for now: the
 # real operating system, text engine and GPU, and the apps driven by events and replay scripts. No
-# window is opened; make smoke does that.
-test: compile-clean
-	$(SBCL) $(REGISTRY) --eval '(asdf:test-system "almighty-bolt")'
-	$(SBCL) $(REGISTRY) --eval '(asdf:test-system "almighty-bolt-7guis/acceptance")'
-	$(SBCL) $(REGISTRY) --eval '(asdf:test-system "almighty-bolt-stress/acceptance")'
-	$(SBCL) $(REGISTRY) --eval '(asdf:test-system "almighty-bolt-theme-designer")'
-	$(SBCL) $(REGISTRY) --eval '(asdf:test-system "almighty-bolt-gui-designer")'
-	$(SBCL) $(REGISTRY) --eval '(asdf:test-system "almighty-bolt-studio")'
-	$(MAKE) emacs-test
+# window is opened; make smoke does that. scripts/test.lisp runs them (compile-clean first, each
+# system in a Lisp of its own, then emacs-test's ERT tests), so that Windows, which has no make, runs
+# the same with sbcl --load scripts/test.lisp.
+test:
+	$(SBCL) --load scripts/test.lisp
 
 # The project compiled from nothing, into a directory that is thrown away, without a warning of any
 # kind (scripts/compile-clean.lisp). make test starts with it.
