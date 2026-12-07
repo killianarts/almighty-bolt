@@ -1,7 +1,7 @@
 (defpackage #:almighty-bolt/app
   (:use #:cl)
   (:local-nicknames (#:kept #:almighty-bolt/kept)
-                    (#:host #:almighty-bolt/platform/macos/host)
+                    (#:host #:almighty-bolt/host)
                     (#:theme #:almighty-bolt/ui/theme)
                     (#:views #:almighty-bolt/ui/views)
                     (#:immediate #:almighty-bolt/ui/immediate)

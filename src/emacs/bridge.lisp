@@ -1,6 +1,7 @@
 (defpackage #:almighty-bolt/emacs
   (:use #:cl)
-  (:local-nicknames (#:views #:almighty-bolt/ui/views))
+  (:local-nicknames (#:views #:almighty-bolt/ui/views)
+                    (#:host #:almighty-bolt/host))
   (:export #:next-request
            #:emacs-connected-p
            #:view-typed
@@ -138,7 +139,7 @@ package named PACKAGE): the studio selects it. True if there is such a view."
       (sb-thread:with-mutex (*lock*)
         (setf *selection* (cons symbol id)))
       ;; The studio sees it at its next frame.
-      #+darwin (almighty-bolt/platform/macos/host:request-all-frames)
+      (host:request-all-frames)
       t)))
 
 (defun take-selection ()

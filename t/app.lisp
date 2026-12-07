@@ -11,7 +11,8 @@
                     (#:todo #:almighty-bolt-examples/todo)
                     (#:gallery #:almighty-bolt-examples/gallery)
                     (#:theme #:almighty-bolt/ui/theme)
-                    (#:host #:almighty-bolt/platform/macos/host)
+                    (#:host #:almighty-bolt/host)
+                    (#:macos-host #:almighty-bolt/platform/macos/host)
                     (#:device #:almighty-bolt/render/metal/device)
                     (#:target #:almighty-bolt/render/metal/target)
                     (#:renderer #:almighty-bolt/render/metal/renderer)
@@ -2557,7 +2558,7 @@ and another live label that comes with the first press."
   (define-theme :test-courier () :font-name "Courier")
   (objc:with-masked-float-traps
     (objc:with-autorelease-pool
-      (let* ((host (host:make-host (make-instance 'core:app-instance) (device:default-device)
+      (let* ((host (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
                                    target:+pixel-format-bgra8-unorm+ :capacity 1024 :scale 2))
              (context (host:host-context host))
              (instance (core:with-kept-state ((core:make-kept-state))
@@ -2951,7 +2952,7 @@ the theme's.")
                (core:with-kept-state ((core:make-kept-state))
                  (app:make-app-instance 'make-many-sizes)))
              (host (atlas-size)
-               (host:make-host (make-instance 'core:app-instance) (device:default-device)
+               (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
                                target:+pixel-format-bgra8-unorm+ :capacity 8192 :scale 2
                                                                  :atlas-size atlas-size)))
         (let* ((small (host 384))
@@ -5292,7 +5293,7 @@ rectangle that is its rectangle."
   ;; the GPU once.
   (objc:with-masked-float-traps
     (objc:with-autorelease-pool
-      (let* ((host (host:make-host (make-instance 'core:app-instance) (device:default-device)
+      (let* ((host (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
                                    target:+pixel-format-bgra8-unorm+ :capacity 16 :scale 2))
              (list (core:make-display-list :capacity 4)))
         (core:context-push-image (host:host-context host) list *photo* 10.3 7.2 4 2)
@@ -5369,7 +5370,7 @@ rectangle that is its rectangle."
                (core:with-kept-state ((core:make-kept-state))
                  (app:make-app-instance 'make-many-images)))
              (host (image-atlas-size)
-               (host:make-host (make-instance 'core:app-instance) (device:default-device)
+               (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
                                target:+pixel-format-bgra8-unorm+ :capacity 8192 :scale 2
                                                                  :image-atlas-size image-atlas-size)))
         (let* ((small (host 48))
@@ -6052,14 +6053,14 @@ compiler made can stay on its stack, where the garbage collector takes it to be 
   ;; real windows). With no host, in a test's context, and outside a frame, there is none.
   (objc:with-masked-float-traps
     (objc:with-autorelease-pool
-      (let ((host (host:make-host (make-instance 'core:app-instance) (device:default-device)
+      (let ((host (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
                                   target:+pixel-format-bgra8-unorm+ :capacity 1024 :scale 2))
             (instance (core:with-kept-state ((core:make-kept-state))
                         (app:make-app-instance 'make-sees-its-window))))
         (setf *seen-window* :unset)
         (draw-on-host host instance)
         (assert-eq host *seen-window*)
-        (let ((other (host:make-host (make-instance 'core:app-instance) (device:default-device)
+        (let ((other (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
                                      target:+pixel-format-bgra8-unorm+ :capacity 1024 :scale 2)))
           (draw-on-host other instance)
           (assert-eq other *seen-window*))

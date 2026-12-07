@@ -5,7 +5,8 @@
   (:local-nicknames (#:core #:almighty-bolt/internals)
                     (#:registry #:almighty-bolt-7guis/common/registry)
                     (#:objc #:almighty-bolt/platform/macos/objc)
-                    (#:host #:almighty-bolt/platform/macos/host)
+                    (#:host #:almighty-bolt/host)
+                    (#:macos-host #:almighty-bolt/platform/macos/host)
                     (#:device #:almighty-bolt/render/metal/device)
                     (#:target #:almighty-bolt/render/metal/target)))
 
@@ -23,7 +24,7 @@
   (let ((object (registry:make-app-object (registry:find-app task))))
     (objc:with-masked-float-traps
       (objc:with-autorelease-pool
-        (let* ((host (host:make-host (make-instance 'core:app-instance) (device:default-device)
+        (let* ((host (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
                                      target:+pixel-format-bgra8-unorm+ :capacity 1024 :scale 2))
                (context (host:host-context host)))
           (core:replay script object context))))))

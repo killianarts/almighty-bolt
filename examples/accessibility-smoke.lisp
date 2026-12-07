@@ -20,7 +20,8 @@
                     (#:bolt #:almighty-bolt)
                     (#:host-session #:almighty-bolt/machine/host-session)
                     (#:core #:almighty-bolt/internals)
-                    (#:host #:almighty-bolt/platform/macos/host)))
+                    (#:host #:almighty-bolt/host)
+                    (#:macos-host #:almighty-bolt/platform/macos/host)))
 
 (in-package #:almighty-bolt-examples/accessibility-smoke)
 
@@ -265,7 +266,7 @@ them, and what pressing and adjusting them does."
       (check "and the field has the keyboard"
              (s:node-property (m:find-node session :id :draft) :focused))
       ;; From now on a screen reader is on: what changes is told to the system, for real.
-      (setf (a11y:bridge-assistive (view:metal-view-bridge (host:host-view host))) (constantly t))
+      (setf (a11y:bridge-assistive (view:metal-view-bridge (macos-host:mac-host-view host))) (constantly t))
       (m:press-key session #\H)
       (m:press-key session #\i)
       (check "what is typed is what the system reads in the field"

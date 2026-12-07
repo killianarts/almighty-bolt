@@ -19,7 +19,8 @@
                     (#:core #:almighty-bolt/internals)
                     (#:main-queue #:almighty-bolt/platform/macos/main-queue)
                     (#:objc #:almighty-bolt/platform/macos/objc)
-                    (#:host #:almighty-bolt/platform/macos/host)))
+                    (#:host #:almighty-bolt/host)
+                    (#:macos-host #:almighty-bolt/platform/macos/host)))
 
 (in-package #:almighty-bolt-examples/windows-smoke)
 
@@ -98,7 +99,7 @@
   (main-queue:call-on-main (lambda ()
                              (multiple-value-list
                               (almighty-bolt/platform/macos/window:window-frame
-                               (almighty-bolt/platform/macos/host:host-window host))))))
+                               (macos-host:mac-host-window host))))))
 
 (defun usable-width ()
   "The width and the left of the main screen's usable area."
@@ -247,7 +248,7 @@ there reaches it."
   (let ((window (bolt:open-window 'make-with-file-menu :title "Menus" :width 240 :height 80)))
     (wait-for (lambda () (plusp (frames window))))
     (main-queue:call-on-main (lambda () (objc:msg-send :void (almighty-bolt/platform/macos/window:window-object
-                                                               (host:host-window window))
+                                                               (macos-host:mac-host-window window))
                                                        "makeKeyAndOrderFront:" (:id 0))))
     (host:request-host-frame window)
     (check "the menu bar has the app's File menu, between the application's and Edit"
@@ -364,7 +365,7 @@ there reaches it."
     (quit)
     (check "Quit closes every window" (wait-for (lambda () (null (host:open-hosts)))))
     (check "and the loop stops, with the Lisp still here"
-           (wait-for (lambda () (null almighty-bolt/platform/macos/host::*loop*))))
+           (wait-for (lambda () (null (host:event-loop-state)))))
     ;; The loop starts again, for a window that is not the app's too.
     (let ((alone (bolt:open-window 'make-third :title "Alone" :width 200 :height 80)))
       (check "open-window with nothing open starts the loop"
@@ -378,7 +379,7 @@ there reaches it."
                (and (not (host:host-open-p again)) (host:host-open-p alone))))
       (bolt:close-window alone)
       (check "and closing the last window stops the loop"
-             (wait-for (lambda () (null almighty-bolt/platform/macos/host::*loop*)))))))
+             (wait-for (lambda () (null (host:event-loop-state))))))))
 
 (let* ((output *standard-output*)
        (editor (sb-thread:make-thread

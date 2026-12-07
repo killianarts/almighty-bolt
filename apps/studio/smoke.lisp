@@ -20,7 +20,7 @@
                     (#:bolt #:almighty-bolt)
                     (#:host-session #:almighty-bolt/machine/host-session)
                     (#:core #:almighty-bolt/internals)
-                    (#:host #:almighty-bolt/platform/macos/host)))
+                    (#:host #:almighty-bolt/host)))
 
 (in-package #:almighty-bolt-studio/smoke)
 

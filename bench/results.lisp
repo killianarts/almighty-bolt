@@ -3,7 +3,8 @@
   (:local-nicknames (#:core #:almighty-bolt/internals)
                     (#:registry #:almighty-bolt-7guis/common/registry)
                     (#:objc #:almighty-bolt/platform/macos/objc)
-                    (#:host #:almighty-bolt/platform/macos/host)
+                    (#:host #:almighty-bolt/host)
+                    (#:macos-host #:almighty-bolt/platform/macos/host)
                     (#:device #:almighty-bolt/render/metal/device)
                     (#:target #:almighty-bolt/render/metal/target)
                     (#:bench-null #:almighty-bolt-bench-null/null))
@@ -164,7 +165,7 @@ ring, one for each frame (see +RING-COLUMNS+)."
          (ring (host:host-ring host))
          (object (registry:make-app-object (registry:find-app task))))
     (setf (host:host-app host) object
-          (host:host-acquire host) (lambda () (values pass 0))
+          (macos-host:mac-host-acquire host) (lambda () (values pass 0))
           (core:context-scale context) (float scale 1f0))
     (core:clear-frame-ring ring)
     (let ((result (core:replay script object context
@@ -272,7 +273,7 @@ is not set, those of the 7GUIs tasks and of the stress apps."
   "The build of every app on its scripts, with the real text engine and no renderer."
   (objc:with-masked-float-traps
     (objc:with-autorelease-pool
-      (let* ((host (host:make-host (make-instance 'core:app-instance) (device:default-device)
+      (let* ((host (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
                                    target:+pixel-format-bgra8-unorm+ :capacity 1024 :scale 2))
              (context (host:host-context host)))
         (format t "~&Headless: ~d repetitions after ~d warm-ups; the time is of the app's build of a frame~%"
@@ -298,7 +299,7 @@ is not set, those of the 7GUIs tasks and of the stress apps."
 instrumentation on."
   (objc:with-masked-float-traps
     (objc:with-autorelease-pool
-      (let ((host (host:make-host (make-instance 'core:app-instance) (device:default-device)
+      (let ((host (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
                                   target:+pixel-format-bgra8-unorm+ :capacity 65536 :ring-capacity 65536
                                                                     :scale 2 :phases t)))
         (format t "~&Host: ~d repetitions after ~d warm-ups; frames through the host into an off-screen texture (no vsync, no drawable): not a window's numbers~%"
@@ -373,7 +374,7 @@ on, in rounds that do one and then the other (the other first in every second ro
   "The null app through the host, off-screen, with the instrumentation off and on: the
 median over repetitions of a run's median frame time and build time. The null app does
 nothing in a build, so the difference is the instrumentation's own."
-  (let* ((host (host:make-host (bench-null:make-null-app)
+  (let* ((host (macos-host:make-host (bench-null:make-null-app)
                                (device:default-device) target:+pixel-format-bgra8-unorm+
                                :capacity 4096 :ring-capacity (+ frames 16) :scale 2))
          (context (host:host-context host))
@@ -382,7 +383,7 @@ nothing in a build, so the difference is the instrumentation's own."
          (target (target:make-offscreen-target device 1200 800))
          (pass (target:offscreen-target-descriptor target))
          (off '()) (on '()))
-    (setf (host:host-acquire host) (lambda () (values pass 0)))
+    (setf (macos-host:mac-host-acquire host) (lambda () (values pass 0)))
     (flet ((run (phases)
              (setf (core:context-phases-p context) phases)
              (core:clear-frame-ring ring)
@@ -409,7 +410,7 @@ nothing in a build, so the difference is the instrumentation's own."
          (date (timestamp)) (source (source-state)) (machine (machine-profile)))
     (objc:with-masked-float-traps
       (objc:with-autorelease-pool
-        (let* ((context (host:host-context (host:make-host (make-instance 'core:app-instance) (device:default-device)
+        (let* ((context (host:host-context (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
                                                            target:+pixel-format-bgra8-unorm+ :capacity 1024 :scale 2)))
                (headless (overhead-headless (script-paths) repetitions context))
                (null (overhead-null repetitions 1000)))

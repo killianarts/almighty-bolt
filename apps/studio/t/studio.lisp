@@ -10,7 +10,8 @@
                     (#:emacs #:almighty-bolt/emacs)
                     (#:views #:almighty-bolt/ui/views)
                     (#:objc #:almighty-bolt/platform/macos/objc)
-                    (#:host #:almighty-bolt/platform/macos/host)
+                    (#:host #:almighty-bolt/host)
+                    (#:macos-host #:almighty-bolt/platform/macos/host)
                     (#:device #:almighty-bolt/render/metal/device)
                     (#:target #:almighty-bolt/render/metal/target)))
 
@@ -882,7 +883,7 @@ ACROSS of the way along it."
 (defun real-layout (width height &optional (appearance :light))
   "The studio laid out, WIDTH by HEIGHT points, in the system's own fonts (a host's context, with no
 window): its app, after a few frames."
-  (let* ((host (host:make-host (make-instance 'core:app-instance) (device:default-device)
+  (let* ((host (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
                                target:+pixel-format-bgra8-unorm+ :capacity 65536 :scale 2))
          (context (host:host-context host))
          (app (core:with-kept-state ((core:make-kept-state))

@@ -2,7 +2,7 @@
   (:use #:cl)
   (:local-nicknames (#:bench-null #:almighty-bolt-bench-null/null)
                     (#:core #:almighty-bolt/internals)
-                    (#:host #:almighty-bolt/platform/macos/host)
+                    (#:host #:almighty-bolt/host)
                     (#:renderer #:almighty-bolt/render/metal/renderer))
   (:export #:main
            #:report))

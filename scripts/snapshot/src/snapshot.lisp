@@ -3,7 +3,8 @@
   (:local-nicknames (#:png #:almighty-bolt/machine/png)
                     (#:objc #:almighty-bolt/platform/macos/objc)
                     (#:core #:almighty-bolt/internals)
-                    (#:host #:almighty-bolt/platform/macos/host)
+                    (#:host #:almighty-bolt/host)
+                    (#:macos-host #:almighty-bolt/platform/macos/host)
                     (#:device #:almighty-bolt/render/metal/device)
                     (#:target #:almighty-bolt/render/metal/target)
                     (#:renderer #:almighty-bolt/render/metal/renderer))
@@ -33,11 +34,11 @@ WIDTH by HEIGHT points at SCALE pixels a point."
   `(objc:with-masked-float-traps
      (objc:with-autorelease-pool
        (let* ((device (device:default-device))
-              (,host (host:make-host ,instance device target:+pixel-format-bgra8-unorm+
+              (,host (macos-host:make-host ,instance device target:+pixel-format-bgra8-unorm+
                                      :capacity ,capacity :scale ,scale))
               (,target (target:make-offscreen-target device (* ,width ,scale) (* ,height ,scale))))
          (let ((pass (target:offscreen-target-descriptor ,target)))
-           (setf (host:host-acquire ,host) (lambda () (values pass 0))))
+           (setf (macos-host:mac-host-acquire ,host) (lambda () (values pass 0))))
          (let ((*size* (list ,width ,height ,scale)))
            ,@body)))))
 

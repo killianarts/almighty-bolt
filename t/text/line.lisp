@@ -4,7 +4,7 @@
                     (#:font #:almighty-bolt/text/font)
                     (#:line #:almighty-bolt/text/line)
                     (#:core #:almighty-bolt/internals)
-                    (#:host #:almighty-bolt/platform/macos/host)))
+                    (#:macos-host #:almighty-bolt/platform/macos/host)))
 
 (in-package #:almighty-bolt/t/text/line)
 
@@ -366,7 +366,7 @@
 
 (define-test a-window-s-fonts-are-kept-by-name-size-weight-and-tracking ()
   (objc:with-masked-float-traps
-    (let ((context (host::make-mac-context :width 100f0 :height 100f0 :scale 1f0)))
+    (let ((context (macos-host:make-mac-context :width 100f0 :height 100f0 :scale 1f0)))
       (flet ((font (&rest arguments) (apply #'core:context-font context "Helvetica Neue" 16
                                             arguments)))
         ;; The same object for the same arguments, so that asking again each frame makes nothing.

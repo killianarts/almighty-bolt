@@ -18,7 +18,7 @@
                     (#:host-session #:almighty-bolt/machine/host-session)
                     (#:core #:almighty-bolt/internals)
                     (#:main-queue #:almighty-bolt/platform/macos/main-queue)
-                    (#:host #:almighty-bolt/platform/macos/host)))
+                    (#:host #:almighty-bolt/host)))
 
 (in-package #:almighty-bolt-examples/smoke)
 

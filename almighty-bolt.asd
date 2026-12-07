@@ -29,6 +29,8 @@
                (:file "redefinition")
                (:file "kept")
                (:file "sources")
+               ;; The host, which runs an app in a window; the platform supplies the window.
+               (:file "host")
                (:module "replay"
                 :serial t
                 :components
@@ -82,7 +84,7 @@
                    (:file "draw-text")))))
                ;; The host joins the platform, the text engine and the renderer,
                ;; so it loads after all three.
-               (:module "host"
+               (:module "macos-host"
                 :pathname "platform/macos"
                 :if-feature :darwin
                 :components

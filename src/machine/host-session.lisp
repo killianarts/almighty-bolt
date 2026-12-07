@@ -5,7 +5,7 @@
                     (#:core #:almighty-bolt/internals)
                     (#:objc #:almighty-bolt/platform/macos/objc)
                     (#:main-queue #:almighty-bolt/platform/macos/main-queue)
-                    (#:host #:almighty-bolt/platform/macos/host)
+                    (#:host #:almighty-bolt/host)
                     (#:device #:almighty-bolt/render/metal/device)
                     (#:target #:almighty-bolt/render/metal/target)
                     (#:renderer #:almighty-bolt/render/metal/renderer))

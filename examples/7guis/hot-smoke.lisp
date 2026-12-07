@@ -18,13 +18,13 @@
   (:use #:cl)
   (:local-nicknames (#:core #:almighty-bolt/internals)
                     (#:main-queue #:almighty-bolt/platform/macos/main-queue)
-                    (#:host #:almighty-bolt/platform/macos/host)))
+                    (#:host #:almighty-bolt/host)))
 
 (in-package #:almighty-bolt-7guis/hot-smoke)
 
 (defparameter *file* (merge-pathnames "examples/7guis/crud/app.lisp" (uiop:getcwd)))
-(defparameter *label* "(label \"Filter prefix:\" :id :filter-label)")
-(defparameter *labelled* "(label \"Filter prefix:\" :id :probe)")
+(defparameter *label* "(bolt:label \"Filter prefix:\" :id :filter-label)")
+(defparameter *labelled* "(bolt:label \"Filter prefix:\" :id :probe)")
 (defparameter *original* (uiop:read-file-string *file*))
 
 (defvar *failures* 0)
@@ -146,13 +146,13 @@ and the text of its field, as a list, or (NIL) if no field has the keyboard."
   (let ((instance (host:host-app host))
         (entries (entries host)))
     ;; A file that does not read: the parenthesis is not closed.
-    (save-with "(label \"Filter prefix:\" :id :filter-label")
+    (save-with "(bolt:label \"Filter prefix:\" :id :filter-label")
     (sleep 3)
     (check "a file that does not read changes nothing"
            (and (eq instance (host:host-app host)) (present-p host :name)))
     ;; Code that compiles and fails when the app runs: the new app is made, fails in its first
     ;; frame, and the old one is put back.
-    (save-with "(label (error \"broken on purpose\") :id :filter-label)")
+    (save-with "(bolt:label (error \"broken on purpose\") :id :filter-label)")
     (sleep 4)
     (check "an edit that fails when the app runs leaves the old app"
            (and (eq instance (host:host-app host)) (present-p host :name)))
