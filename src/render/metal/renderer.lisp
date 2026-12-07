@@ -5,6 +5,7 @@
                     (#:rect-pipeline #:almighty-bolt/render/metal/rect-pipeline)
                     (#:atlas #:almighty-bolt/render/metal/glyph-atlas)
                     (#:image-atlas #:almighty-bolt/render/metal/image-atlas)
+                    (#:instances #:almighty-bolt/render/instances)
                     (#:dl #:almighty-bolt/display-list))
   (:export #:renderer
            #:make-renderer
@@ -30,11 +31,6 @@
 ;;; block, is the usual way; waiting on the command buffer that last used each
 ;;; buffer should also work. Neither is built or tried yet.)
 
-(defconstant +max-runs+ 4096
-  "The most stretches of commands with one clip that a frame may have.")
-(defconstant +max-clip-depth+ 32
-  "The most clips that may be on at once.")
-
 (defstruct (renderer (:constructor %make-renderer))
   (device 0 :type (unsigned-byte 64))
   (queue 0 :type (unsigned-byte 64))
@@ -47,21 +43,8 @@
   (last-command-buffer 0 :type (unsigned-byte 64))
   (shader-compile-ns 0 :type fixnum :read-only t)
   (pipeline-ns 0 :type fixnum :read-only t)
-  ;; The stretches of commands that share a clip, from the last frame copied: the
-  ;; index of the first instance, how many, and the scissor rectangle in pixels (x, y,
-  ;; width, height), and how many stretches there are.
-  (run-firsts (make-array +max-runs+ :element-type 'fixnum :initial-element 0)
-   :type (simple-array fixnum (*)) :read-only t)
-  (run-counts (make-array +max-runs+ :element-type 'fixnum :initial-element 0)
-   :type (simple-array fixnum (*)) :read-only t)
-  (run-scissors (make-array (* 4 +max-runs+) :element-type 'fixnum :initial-element 0)
-   :type (simple-array fixnum (*)) :read-only t)
-  (run-count 0 :type fixnum)
-  ;; Whether the last frame copied had a clip in it.
-  (clipped nil :type boolean)
-  ;; The clips that are on, outermost first, as pixel rectangles (x0 y0 x1 y1).
-  (clip-stack (make-array (* 4 +max-clip-depth+) :element-type 'fixnum :initial-element 0)
-   :type (simple-array fixnum (*)) :read-only t))
+  ;; The stretches of instances that share a clip, from the last frame copied.
+  (runs (instances:make-runs) :read-only t))
 
 (defun make-renderer (device pixel-format &key (capacity 65536) (scale 2) (atlas-size 1024)
                                               (image-atlas-size 2048))
@@ -72,7 +55,7 @@ text must be drawn at; its image atlas is IMAGE-ATLAS-SIZE pixels square."
   (multiple-value-bind (pipeline compile-ns pipeline-ns)
       (rect-pipeline:make-rect-pipeline device pixel-format)
     (let ((buffer (objc:msg-send :id device "newBufferWithLength:options:"
-                                 (:ulong (* capacity rect-pipeline:+instance-bytes+)) (:ulong 0))))
+                                 (:ulong (* capacity instances:+instance-bytes+)) (:ulong 0))))
       (%make-renderer :device device
                       :queue (device:make-command-queue device)
                       :pipeline pipeline
@@ -98,89 +81,6 @@ text must be drawn at; its image atlas is IMAGE-ATLAS-SIZE pixels square."
         (values (round (* 1d9 (- (the double-float (objc:msg-send :double buffer "GPUEndTime"))
                                  (the double-float (objc:msg-send :double buffer "GPUStartTime")))))))))
 
-(defun copy-commands (renderer display-list width height scale)
-  "Write the drawing commands of DISPLAY-LIST into the renderer's instance buffer, and
-note the stretches of them that share a clip. Returns how many instances there are."
-  (declare (type renderer renderer) (type dl:display-list display-list)
-           (type single-float width height scale)
-           (optimize (speed 1) (safety 1)))
-  (let* ((count (dl:display-list-count display-list))
-         (sap (sb-sys:int-sap (renderer-contents renderer)))
-         (firsts (renderer-run-firsts renderer))
-         (counts (renderer-run-counts renderer))
-         (scissors (renderer-run-scissors renderer))
-         (stack (renderer-clip-stack renderer))
-         (instances 0)
-         (runs 0)
-         (depth 0)
-         (run-first 0)
-         (clipped nil)
-         ;; The clip that is on now, in pixels: from x0, y0 up to x1, y1.
-         (x0 0) (y0 0)
-         (x1 (round (* width scale))) (y1 (round (* height scale))))
-    (declare (type fixnum instances runs depth run-first x0 y0 x1 y1))
-    (when (> count (renderer-capacity renderer))
-      (error "The display list has ~d commands but the renderer holds ~d."
-             count (renderer-capacity renderer)))
-    (flet ((end-run ()
-             ;; Note the instances since the last stretch ended as a stretch with the
-             ;; clip that is on.
-             (when (> instances run-first)
-               (when (>= runs +max-runs+)
-                 (error "A frame has more than ~d stretches with one clip." +max-runs+))
-               (setf (aref firsts runs) run-first
-                     (aref counts runs) (- instances run-first)
-                     (aref scissors (* 4 runs)) x0
-                     (aref scissors (+ (* 4 runs) 1)) y0
-                     (aref scissors (+ (* 4 runs) 2)) (max 0 (- x1 x0))
-                     (aref scissors (+ (* 4 runs) 3)) (max 0 (- y1 y0)))
-               (incf runs))
-             (setf run-first instances)))
-      (dotimes (i count)
-        (let ((kind (dl:display-list-kind display-list i)))
-          (cond
-            ((= kind dl:+command-clip+)
-             (end-run)
-             (setf clipped t)
-             (when (>= depth +max-clip-depth+)
-               (error "More than ~d clips are on at once." +max-clip-depth+))
-             (setf (aref stack (* 4 depth)) x0
-                   (aref stack (+ (* 4 depth) 1)) y0
-                   (aref stack (+ (* 4 depth) 2)) x1
-                   (aref stack (+ (* 4 depth) 3)) y1)
-             (incf depth)
-             (let ((left (floor (* scale (dl:display-list-x display-list i))))
-                   (top (floor (* scale (dl:display-list-y display-list i))))
-                   (right (ceiling (* scale (+ (dl:display-list-x display-list i)
-                                               (dl:display-list-width display-list i)))))
-                   (bottom (ceiling (* scale (+ (dl:display-list-y display-list i)
-                                                (dl:display-list-height display-list i))))))
-               (setf x0 (max x0 left) y0 (max y0 top)
-                     x1 (min x1 right) y1 (min y1 bottom))))
-            ((= kind dl:+command-unclip+)
-             (end-run)
-             (when (plusp depth)
-               (decf depth)
-               (setf x0 (aref stack (* 4 depth))
-                     y0 (aref stack (+ (* 4 depth) 1))
-                     x1 (aref stack (+ (* 4 depth) 2))
-                     y1 (aref stack (+ (* 4 depth) 3)))))
-            (t
-             (let ((offset (* instances rect-pipeline:+instance-bytes+)))
-               (setf (sb-sys:sap-ref-single sap offset) (dl:display-list-x display-list i)
-                     (sb-sys:sap-ref-single sap (+ offset 4)) (dl:display-list-y display-list i)
-                     (sb-sys:sap-ref-single sap (+ offset 8)) (dl:display-list-width display-list i)
-                     (sb-sys:sap-ref-single sap (+ offset 12)) (dl:display-list-height display-list i)
-                     (sb-sys:sap-ref-single sap (+ offset 16)) (dl:display-list-parameter display-list i)
-                     (sb-sys:sap-ref-32 sap (+ offset 20)) (dl:display-list-color display-list i)
-                     (sb-sys:sap-ref-32 sap (+ offset 24)) kind
-                     (sb-sys:sap-ref-single sap (+ offset 28)) (dl:display-list-extra display-list i)))
-             (incf instances)))))
-      (end-run))
-    (setf (renderer-run-count renderer) runs
-          (renderer-clipped renderer) clipped)
-    instances))
-
 (defun set-scissor (encoder x y width height)
   "Clip what ENCODER draws next to the pixels from X, Y, WIDTH by HEIGHT. The rectangle is
 four words and so is passed by address, as the region of the pixel read-back is."
@@ -199,8 +99,10 @@ HEIGHT are the size of the drawing area in points and SCALE the pixels per point
 Returns the command buffer. Must run inside an autorelease pool."
   (declare (type renderer renderer))
   (wait-for-last-frame renderer)
-  (let* ((count (copy-commands renderer display-list (float width 1f0) (float height 1f0)
-                               (float scale 1f0)))
+  (let* ((count (instances:copy-commands (renderer-runs renderer) display-list
+                                         (sb-sys:int-sap (renderer-contents renderer))
+                                         (renderer-capacity renderer)
+                                         (float width 1f0) (float height 1f0) (float scale 1f0)))
          (buffer (objc:msg-send :id (renderer-queue renderer) "commandBuffer"))
          (encoder (objc:msg-send :id buffer "renderCommandEncoderWithDescriptor:" (:id pass))))
     (objc:msg-send :void encoder "setRenderPipelineState:" (:id (renderer-pipeline renderer)))
@@ -228,27 +130,23 @@ Returns the command buffer. Must run inside an autorelease pool."
                      (:ulong 16) (:ulong 1)))
     (cond
       ((zerop count))
-      ((not (renderer-clipped renderer))
+      ((not (instances:runs-clipped (renderer-runs renderer)))
        ;; A strip of four vertices (a quad) for each of COUNT instances.
        (objc:msg-send :void encoder "drawPrimitives:vertexStart:vertexCount:instanceCount:"
                       (:ulong 4) (:ulong 0) (:ulong 4) (:ulong count)))
       (t
        ;; The same, a stretch at a time, each clipped to its scissor rectangle. A stretch
        ;; that is clipped to nothing is not drawn.
-       (let ((firsts (renderer-run-firsts renderer))
-             (counts (renderer-run-counts renderer))
-             (scissors (renderer-run-scissors renderer)))
-         (dotimes (run (renderer-run-count renderer))
-           (let ((x (aref scissors (* 4 run)))
-                 (y (aref scissors (+ (* 4 run) 1)))
-                 (w (aref scissors (+ (* 4 run) 2)))
-                 (h (aref scissors (+ (* 4 run) 3))))
+       (let ((runs (renderer-runs renderer)))
+         (dotimes (run (instances:runs-count runs))
+           (multiple-value-bind (x y w h) (instances:run-scissor runs run)
              (when (and (plusp w) (plusp h))
                (set-scissor encoder x y w h)
                (objc:msg-send :void encoder
                               "drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"
                               (:ulong 4) (:ulong 0) (:ulong 4)
-                              (:ulong (aref counts run)) (:ulong (aref firsts run)))))))))
+                              (:ulong (instances:run-length runs run))
+                              (:ulong (instances:run-first runs run)))))))))
     (objc:msg-send :void encoder "endEncoding")
     (unless (zerop drawable)
       (objc:msg-send :void buffer "presentDrawable:" (:id drawable)))

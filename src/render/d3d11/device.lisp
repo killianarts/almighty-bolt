@@ -26,7 +26,17 @@
            #:make-offscreen-target
            #:offscreen-target-view
            #:read-pixels
-           #:release-offscreen-target))
+           #:release-offscreen-target
+           ;; for the renderer and its atlases
+           #:+format-r8-unorm+
+           #:+format-r8g8b8a8-unorm+
+           #:+format-r32g32b32a32-float+
+           #:make-buffer
+           #:make-texture
+           #:buffer-view
+           #:texture-view
+           #:update-texture
+           #:update-buffer))
 
 (in-package #:almighty-bolt/render/d3d11/device)
 
@@ -43,7 +53,9 @@
 
 ;;; --- the methods used, by their slot in the interface's table (from d3d11.h, dxgi.h and dxgi1_2.h) ---
 
+(defconstant +device-create-buffer+ 3)
 (defconstant +device-create-texture-2d+ 5)
+(defconstant +device-create-shader-resource-view+ 7)
 (defconstant +device-create-render-target-view+ 9)
 (defconstant +device-get-feature-level+ 37)
 (defconstant +device-get-creation-flags+ 38)
@@ -53,6 +65,7 @@
 (defconstant +context-om-set-render-targets+ 33)
 (defconstant +context-rs-set-viewports+ 44)
 (defconstant +context-copy-resource+ 47)
+(defconstant +context-update-subresource+ 48)
 (defconstant +context-clear-render-target-view+ 50)
 
 (defconstant +dxgi-device-get-adapter+ 7)
@@ -77,6 +90,11 @@
 (defconstant +create-device-bgra-support+ #x20)
 (defconstant +sdk-version+ 7)
 (defconstant +format-b8g8r8a8-unorm+ #x57)
+(defconstant +format-r8-unorm+ #x3d)
+(defconstant +format-r8g8b8a8-unorm+ #x1c)
+(defconstant +format-r32g32b32a32-float+ #x2)
+(defconstant +bind-shader-resource+ #x8)
+(defconstant +srv-dimension-buffer+ 1)
 (defconstant +usage-render-target-output+ #x20)
 (defconstant +scaling-none+ 1)
 (defconstant +swap-effect-flip-discard+ 4)
@@ -116,6 +134,32 @@
   (bind-flags :uint32)
   (cpu-access-flags :uint32)
   (misc-flags :uint32))
+
+(cffi:defcstruct buffer-desc
+  (byte-width :uint32)
+  (usage :uint32)
+  (bind-flags :uint32)
+  (cpu-access-flags :uint32)
+  (misc-flags :uint32)
+  (structure-byte-stride :uint32))
+
+;;; D3D11_SHADER_RESOURCE_VIEW_DESC with the union as a buffer's: the first element and how many.
+;;; The union is 16 bytes, its largest member's size.
+(cffi:defcstruct buffer-view-desc
+  (format :uint32)
+  (view-dimension :uint32)
+  (first-element :uint32)
+  (element-count :uint32)
+  (unused-1 :uint32)
+  (unused-2 :uint32))
+
+(cffi:defcstruct box
+  (left :uint32)
+  (top :uint32)
+  (front :uint32)
+  (right :uint32)
+  (bottom :uint32)
+  (back :uint32))
 
 (cffi:defcstruct mapped-subresource
   (data :pointer)
@@ -398,14 +442,15 @@ RED, GREEN, BLUE, ALPHA (0 to 1)."
   (width 0 :type fixnum :read-only t)
   (height 0 :type fixnum :read-only t))
 
-(defun make-texture (device width height usage bind-flags cpu-access)
+(defun make-texture (device width height usage bind-flags cpu-access &key (format +format-b8g8r8a8-unorm+))
+  "A WIDTH by HEIGHT texture of FORMAT, with one mip level."
   (cffi:with-foreign-object (desc '(:struct texture-2d-desc))
     (flet ((field (name value) (setf (cffi:foreign-slot-value desc '(:struct texture-2d-desc) name) value)))
       (field 'width width)
       (field 'height height)
       (field 'mip-levels 1)
       (field 'array-size 1)
-      (field 'format +format-b8g8r8a8-unorm+)
+      (field 'format format)
       (field 'sample-count 1)
       (field 'sample-quality 0)
       (field 'usage usage)
@@ -417,6 +462,68 @@ RED, GREEN, BLUE, ALPHA (0 to 1)."
                                        :pointer desc :pointer (cffi:null-pointer) :pointer out)
                          "ID3D11Device::CreateTexture2D")
       (cffi:mem-ref out :pointer))))
+
+(defun make-buffer (device size usage bind-flags &key (cpu-access 0))
+  "A buffer of SIZE bytes."
+  (cffi:with-foreign-object (desc '(:struct buffer-desc))
+    (flet ((field (name value) (setf (cffi:foreign-slot-value desc '(:struct buffer-desc) name) value)))
+      (field 'byte-width size)
+      (field 'usage usage)
+      (field 'bind-flags bind-flags)
+      (field 'cpu-access-flags cpu-access)
+      (field 'misc-flags 0)
+      (field 'structure-byte-stride 0))
+    (com:with-out-pointer (out)
+      (com:check-hresult (com:com-call (device-object device) +device-create-buffer+ :int32
+                                       :pointer desc :pointer (cffi:null-pointer) :pointer out)
+                         "ID3D11Device::CreateBuffer")
+      (cffi:mem-ref out :pointer))))
+
+(defun texture-view (device texture)
+  "A view of all of TEXTURE that a shader reads."
+  (com:with-out-pointer (out)
+    (com:check-hresult (com:com-call (device-object device) +device-create-shader-resource-view+ :int32
+                                     :pointer texture :pointer (cffi:null-pointer) :pointer out)
+                       "ID3D11Device::CreateShaderResourceView")
+    (cffi:mem-ref out :pointer)))
+
+(defun buffer-view (device buffer format count)
+  "A view of the first COUNT elements of BUFFER, each of FORMAT, that a shader reads as a Buffer."
+  (cffi:with-foreign-object (desc '(:struct buffer-view-desc))
+    (flet ((field (name value) (setf (cffi:foreign-slot-value desc '(:struct buffer-view-desc) name) value)))
+      (field 'format format)
+      (field 'view-dimension +srv-dimension-buffer+)
+      (field 'first-element 0)
+      (field 'element-count count)
+      (field 'unused-1 0)
+      (field 'unused-2 0))
+    (com:with-out-pointer (out)
+      (com:check-hresult (com:com-call (device-object device) +device-create-shader-resource-view+ :int32
+                                       :pointer buffer :pointer desc :pointer out)
+                         "ID3D11Device::CreateShaderResourceView")
+      (cffi:mem-ref out :pointer))))
+
+(defun update-box (device resource left top right bottom data row-pitch)
+  (cffi:with-foreign-object (box '(:struct box))
+    (setf (cffi:foreign-slot-value box '(:struct box) 'left) left
+          (cffi:foreign-slot-value box '(:struct box) 'top) top
+          (cffi:foreign-slot-value box '(:struct box) 'front) 0
+          (cffi:foreign-slot-value box '(:struct box) 'right) right
+          (cffi:foreign-slot-value box '(:struct box) 'bottom) bottom
+          (cffi:foreign-slot-value box '(:struct box) 'back) 1)
+    (com:com-call (device-context device) +context-update-subresource+ :void
+                  :pointer resource :uint32 0 :pointer box :pointer data :uint32 row-pitch :uint32 0)))
+
+(defun update-texture (device texture x y width height bytes-per-pixel pixels)
+  "Copy the WIDTH by HEIGHT pixels in the octet vector PIXELS, BYTES-PER-PIXEL each, row by row, into
+TEXTURE with their top left at X, Y."
+  (sb-sys:with-pinned-objects (pixels)
+    (update-box device texture x y (+ x width) (+ y height) (sb-sys:vector-sap pixels)
+                (* width bytes-per-pixel))))
+
+(defun update-buffer (device buffer offset data size)
+  "Copy SIZE bytes from the foreign memory DATA into BUFFER at OFFSET bytes."
+  (update-box device buffer offset 0 (+ offset size) 1 data size))
 
 (defun make-offscreen-target (device width height)
   "A WIDTH by HEIGHT pixel BGRA texture to draw into, whose pixels READ-PIXELS gives back."

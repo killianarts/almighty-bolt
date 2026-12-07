@@ -1,42 +1,91 @@
-(defpackage #:almighty-bolt/t/render/metal/renderer
+(defpackage #:almighty-bolt/t/render/renderer
   (:use #:cl #:lisp-unit2)
-  (:local-nicknames (#:objc #:almighty-bolt/platform/macos/objc)
-                    (#:device #:almighty-bolt/render/metal/device)
-                    (#:target #:almighty-bolt/render/metal/target)
-                    (#:renderer #:almighty-bolt/render/metal/renderer)
+  (:local-nicknames #+darwin (#:objc #:almighty-bolt/platform/macos/objc)
+                    #+darwin (#:device #:almighty-bolt/render/metal/device)
+                    #+darwin (#:target #:almighty-bolt/render/metal/target)
+                    #+darwin (#:renderer #:almighty-bolt/render/metal/renderer)
+                    #+darwin (#:image-atlas #:almighty-bolt/render/metal/image-atlas)
+                    #+darwin (#:image-file #:almighty-bolt/render/image-file)
+                    #+win32 (#:device #:almighty-bolt/render/d3d11/device)
+                    #+win32 (#:renderer #:almighty-bolt/render/d3d11/renderer)
+                    #+win32 (#:image-atlas #:almighty-bolt/render/d3d11/image-atlas)
                     (#:dl #:almighty-bolt/display-list)
                     (#:image #:almighty-bolt/image)
-                    (#:image-atlas #:almighty-bolt/render/metal/image-atlas)
-                    (#:image-file #:almighty-bolt/render/image-file)
                     (#:png #:almighty-bolt/machine/png)))
 
-(in-package #:almighty-bolt/t/render/metal/renderer)
+(in-package #:almighty-bolt/t/render/renderer)
 
-;;; These draw with the GPU into an off-screen texture and read the pixels back,
-;;; so they need a Mac with a GPU but no window. Most check exact pixels worked
-;;; out by hand; one compares with a golden image.
-
-(defmacro with-metal ((device renderer &key (capacity 1024)) &body body)
-  `(objc:with-masked-float-traps
-     (objc:with-autorelease-pool
-       (let* ((,device (device:default-device))
-              (,renderer (renderer:make-renderer ,device target:+pixel-format-bgra8-unorm+
-                                                 :capacity ,capacity)))
-         ,@body))))
+;;; These draw with the GPU into an off-screen texture and read the pixels back, so they need a
+;;; GPU but no window: Metal's on macOS, and Direct3D 11's WARP on Windows (its renderer in software,
+;;; which every Windows has and which draws the same pixels on every machine). The same tests run on
+;;; both, so the two renderers draw the same pixels. Most check exact pixels worked out by hand; one
+;;; compares with a golden image.
 
 (defparameter *clear* '(0.1d0 0.1d0 0.15d0 1d0)
   "The background: 26, 26, 38 as bytes.")
 
+;;; --- what differs between the renderers: making one, and drawing into a target that is read back ---
+
+#+darwin
+(progn
+  (defmacro with-renderer ((device renderer &key (capacity 1024)) &body body)
+    `(objc:with-masked-float-traps
+       (objc:with-autorelease-pool
+         (let* ((,device (device:default-device))
+                (,renderer (renderer:make-renderer ,device target:+pixel-format-bgra8-unorm+
+                                                   :capacity ,capacity)))
+           ,@body))))
+
+  (defun make-target (device width height)
+    (target:make-offscreen-target device width height :clear-color *clear*))
+
+  (defun draw (renderer display-list target width height scale)
+    (renderer:render-display-list renderer display-list (target:offscreen-target-descriptor target)
+                                  0 width height scale))
+
+  (defun target-pixels (device target)
+    (declare (ignore device))
+    (target:read-pixels target))
+
+  (defun release-target (target)
+    (declare (ignore target))
+    nil))
+
+#+win32
+(progn
+  (defvar *device* nil "The WARP device the tests draw with, with the debug layer if it is installed.")
+
+  (defmacro with-renderer ((device renderer &key (capacity 1024)) &body body)
+    ;; Every call the renderer makes is checked by the debug layer, which must find nothing.
+    `(let* ((,device (or *device* (setf *device* (device:make-device :driver :warp :debug t))))
+            (,renderer (renderer:make-renderer ,device :capacity ,capacity)))
+       ;; Bound again inside, so that a test's body can start with declarations.
+       (unwind-protect (let ((,device ,device) (,renderer ,renderer)) ,@body)
+         (renderer:release-renderer ,renderer)
+         (assert-eql 0 (device:report-debug-messages ,device)))))
+
+  (defun make-target (device width height)
+    (device:make-offscreen-target device width height))
+
+  (defun draw (renderer display-list target width height scale)
+    (renderer:render-display-list renderer display-list (device:offscreen-target-view target)
+                                  (round (* width scale)) (round (* height scale)) width height scale
+                                  :clear-color *clear*))
+
+  (defun target-pixels (device target)
+    (device:read-pixels device target))
+
+  (defun release-target (target)
+    (device:release-offscreen-target target)))
+
 (defun render-scene (device renderer display-list width height scale)
-  "Draw DISPLAY-LIST at SCALE pixels per point into a fresh target and return
-its pixels."
-  (let ((target (target:make-offscreen-target device (* width scale) (* height scale)
-                                              :clear-color *clear*)))
-    (renderer:render-display-list renderer display-list
-                                  (target:offscreen-target-descriptor target)
-                                  0 width height scale)
-    (renderer:wait-for-last-frame renderer)
-    (target:read-pixels target)))
+  "Draw DISPLAY-LIST at SCALE pixels per point into a fresh target and return its pixels."
+  (let ((target (make-target device (* width scale) (* height scale))))
+    (unwind-protect
+         (progn (draw renderer display-list target width height scale)
+                (renderer:wait-for-last-frame renderer)
+                (target-pixels device target))
+      (release-target target))))
 
 (defun pixel (pixels width x y)
   "The (red green blue alpha) of the pixel at X, Y."
@@ -53,7 +102,7 @@ its pixels."
 ;;; --- exact pixels ---
 
 (define-test an-empty-display-list-draws-only-the-background ()
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((pixels (render-scene device renderer (dl:make-display-list :capacity 4) 16 8 1)))
       (assert-equal +background+ (pixel pixels 16 0 0))
       (assert-equal +background+ (pixel pixels 16 15 7)))))
@@ -62,7 +111,7 @@ its pixels."
   ;; A rectangle at 10, 10 of 40 by 30 points. At one pixel a point its left
   ;; pixel is 10 and its right is 49; at two pixels a point they are 20 and 99.
   ;; This checks both the geometry and the scale.
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 4)))
       (dl:push-rect list 10 10 40 30 (dl:pack-color 255 0 0))
       (let ((pixels (render-scene device renderer list 128 96 1)))
@@ -85,7 +134,7 @@ its pixels."
 (define-test a-rounded-corner-is-cut-away ()
   ;; 50 by 40 points at 60, 10 with a radius of 12: the very corner is not
   ;; covered, the middle of each straight edge and the centre are.
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 4)))
       (dl:push-rounded-rect list 60 10 50 40 12 (dl:pack-color 0 0 255))
       (let ((pixels (render-scene device renderer list 128 96 1)))
@@ -100,7 +149,7 @@ its pixels."
 (define-test a-stroke-is-the-edge-of-a-rounded-rectangle-inside-it ()
   ;; 50 by 40 points at 60, 10, a stroke 2 points wide: the two rows and columns at each edge are
   ;; covered, what is inside them is not, and nothing outside.
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 4)))
       (dl:push-rounded-stroke list 60 10 50 40 6 2 (dl:pack-color 255 0 0))
       (let ((pixels (render-scene device renderer list 128 96 1)))
@@ -116,7 +165,7 @@ its pixels."
 
 (define-test a-radius-larger-than-the-shape-is-limited-to-the-shape ()
   ;; A 20 by 20 square with a radius of 100 becomes a circle, not nothing.
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 4)))
       (dl:push-rounded-rect list 10 10 20 20 100 (dl:pack-color 255 0 0))
       (let ((pixels (render-scene device renderer list 64 48 1)))
@@ -145,7 +194,7 @@ its pixels."
   ;; half the blur, 8. Across the middle of a side, far from the corners, the coverage a point d
   ;; outside the edge is the normal distribution's share below -d/8: a half at the edge, and about
   ;; 0.16 a deviation out. It reaches no further than a blur and a half, and every side is alike.
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 4)))
       (dl:push-shadow list 40 40 120 120 0 16 (dl:pack-color 255 255 255))
       (let ((pixels (render-scene device renderer list 200 200 1)))
@@ -167,7 +216,7 @@ its pixels."
           (assert-equal +background+ (pixel pixels 200 100 185)))))))
 
 (define-test a-shadow-has-its-rectangles-round-corners-and-unblurred-is-the-rectangle ()
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     ;; With corners of 40, little reaches the corner of the square.
     (let ((list (dl:make-display-list :capacity 4)))
       (dl:push-shadow list 40 40 120 120 40 4 (dl:pack-color 255 255 255))
@@ -192,7 +241,7 @@ its pixels."
 (define-test a-dashed-stroke-is-on-for-its-dash-and-off-for-its-gap-clockwise-round-the-edge ()
   ;; The square 40, 40 of 120, a stroke 2 wide dashed 10 on and 10 off from the left end of its top
   ;; side, clockwise. Without corners each side is 120, so every side starts on a dash.
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 4)))
       (dl:push-rounded-stroke list 40 40 120 120 0 2 (dl:pack-color 255 0 0) 10 10)
       (assert-equal '(10f0 10f0) (multiple-value-list
@@ -210,7 +259,7 @@ its pixels."
           (assert-true (off 45 43))))))
   ;; With corners of 20 each side is 80 and each corner a quarter circle, 31.4: the dashes carry on
   ;; round them, so where a later side is on is where the arcs' lengths put it.
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 4)))
       (dl:push-rounded-stroke list 40 40 120 120 20 2 (dl:pack-color 255 0 0) 10 10)
       (let ((pixels (render-scene device renderer list 200 200 1)))
@@ -221,7 +270,7 @@ its pixels."
           (assert-true (and (off 40 100) (on 40 105) (off 40 96) (on 40 108)))))))
   ;; A gap of its own, 10.75 after a dash of 10: the second dash starts at 20.75, a quarter of the
   ;; way into the pixel whose middle is at 20.5, which is a quarter covered.
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 4)))
       (dl:push-rounded-stroke list 40 40 120 120 0 2 (dl:pack-color 255 0 0) 10 10.75)
       (let ((pixels (render-scene device renderer list 200 200 1)))
@@ -237,7 +286,7 @@ its pixels."
 (define-test an-edge-in-the-middle-of-a-pixel-is-half-covered ()
   ;; The rectangle starts half way through pixel 10, so that pixel is half red
   ;; over the background: 0.5 * 255 + 0.5 * 26 = 140 red, 13 green, 19 blue.
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 4)))
       (dl:push-rect list 10.5 10 40 30 (dl:pack-color 255 0 0))
       (let ((pixels (render-scene device renderer list 128 96 1)))
@@ -247,7 +296,7 @@ its pixels."
 
 (define-test translucent-colours-blend-with-what-is-under-them ()
   ;; Green at half alpha over the background, and over solid blue.
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 4)))
       (dl:push-rect list 0 0 32 16 (dl:pack-color 0 0 255))
       (dl:push-rect list 16 0 32 16 (dl:pack-color 0 255 0 128))
@@ -256,7 +305,7 @@ its pixels."
         (assert-true (near '(13 141 19 255) (pixel pixels 64 40 8)) (pixel pixels 64 40 8))))))
 
 (define-test later-commands-draw-over-earlier-ones ()
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 4)))
       (dl:push-rect list 0 0 16 16 (dl:pack-color 255 0 0))
       (dl:push-rect list 8 0 16 16 (dl:pack-color 0 0 255))
@@ -268,19 +317,20 @@ its pixels."
 ;;; --- the renderer ---
 
 (define-test commands-beyond-the-renderers-capacity-are-an-error ()
-  (with-metal (device renderer :capacity 2)
+  (with-renderer (device renderer :capacity 2)
     (let ((list (dl:make-display-list :capacity 4)))
       (dotimes (i 3) (dl:push-rect list 0 0 4 4 (dl:pack-color 255 0 0)))
       (assert-error 'error (render-scene device renderer list 16 16 1)))))
 
 (define-test the-renderer-times-itself ()
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (assert-true (plusp (renderer:renderer-shader-compile-ns renderer)))
     (assert-true (plusp (renderer:renderer-pipeline-ns renderer)))
     (let ((list (dl:make-display-list :capacity 4)))
       (dl:push-rect list 0 0 4 4 (dl:pack-color 255 0 0))
       (render-scene device renderer list 16 16 1)
-      (assert-true (plusp (renderer:last-frame-gpu-ns renderer))))))
+      ;; Only Metal's renderer measures the GPU's time yet.
+      #+darwin (assert-true (plusp (renderer:last-frame-gpu-ns renderer))))))
 
 ;;; --- images ---
 
@@ -310,7 +360,7 @@ texel at 1, 2 is half transparent."
   ;; two pixels a point, each pixel is a texel's centre, so the filter gives each texel exactly:
   ;; the picture the right way round, its channels in place, and the half transparent texel
   ;; premultiplied once, not twice. Round it, the background is untouched.
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 4))
           (image (test-image)))
       (drawn-image renderer list image 1 1 2 2)
@@ -328,7 +378,7 @@ texel at 1, 2 is half transparent."
   ;; drawn at four times its own size, two pixels to a texel at one pixel a point. A pixel at the
   ;; image's edge is a quarter texel from the texel's centre, towards the edge: kept inside the
   ;; image's box, it is that texel. Inside, between two texels' centres, the filter mixes them.
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 4))
           (white (image:make-image 4 4 (make-array 64 :element-type '(unsigned-byte 8)
                                                       :initial-element 255)))
@@ -348,7 +398,7 @@ texel at 1, 2 is half transparent."
 (define-test a-tinted-image-is-its-alpha-in-the-tint ()
   ;; Tinted, as an icon is, the image's own colours are gone: each texel is the tint, as opaque as
   ;; the texel.
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 4)))
       (drawn-image renderer list (test-image) 1 1 2 2 (dl:pack-color 0 0 255))
       (let ((pixels (render-scene device renderer list 4 4 2)))
@@ -360,7 +410,7 @@ texel at 1, 2 is half transparent."
 (define-test an-images-colour-is-the-same-as-a-rectangles ()
   ;; An image's pixel and a rectangle given the same colour read back the same: the image is not
   ;; put through a colour space the rest is not.
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 4))
           (image (image:make-image 1 1 (coerce '(200 120 40 255) '(vector (unsigned-byte 8))))))
       (drawn-image renderer list image 0 0 2 2)
@@ -369,6 +419,7 @@ texel at 1, 2 is half transparent."
         (assert-equal '(200 120 40 255) (pixel pixels 4 0 0))
         (assert-equal (pixel pixels 4 3 1) (pixel pixels 4 0 0))))))
 
+#+darwin                                ; image files are read by Core Graphics; WIC is to come
 (define-test an-image-file-reads-as-its-pixels-and-its-name-gives-its-scale ()
   ;; The test image written as a PNG (blue, green, red and alpha, as the writer takes them) and
   ;; read back is the same image: the same size and, premultiplied, the same pixels, within the
@@ -400,6 +451,7 @@ texel at 1, 2 is half transparent."
            (assert-equal 3f0 (image:image-scale (image-file:load-image plain :scale 3))))
       (uiop:delete-directory-tree directory :validate t :if-does-not-exist :ignore))))
 
+#+darwin
 (define-test a-file-that-is-not-an-image-says-so ()
   (let ((source (asdf:system-relative-pathname "almighty-bolt" "almighty-bolt.asd")))
     (assert-error 'error (image-file:load-image source))
@@ -408,7 +460,7 @@ texel at 1, 2 is half transparent."
       (error (e) (assert-true (search "is not an image" (princ-to-string e)))))))
 
 (define-test an-atlas-too-small-for-an-image-says-so ()
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (declare (ignore renderer))
     (let ((small (image-atlas:make-image-atlas device :size 3)))
       (assert-error 'image:image-too-large (image-atlas:atlas-image-index small (test-image))))))
@@ -460,14 +512,14 @@ texel at 1, 2 is half transparent."
 
 (defun regenerate-golden ()
   "Draw the shapes scene and store it as the golden image. Look at it first."
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (write-ppm (golden-path) 128 96 (render-scene device renderer (shapes-scene) 128 96 1))))
 
 (define-test the-shapes-scene-matches-the-golden-image ()
   (assert-true (probe-file (golden-path))
                "The golden image is missing. Run REGENERATE-GOLDEN in this package.")
   (when (probe-file (golden-path))
-    (with-metal (device renderer)
+    (with-renderer (device renderer)
       (multiple-value-bind (width height expected) (read-ppm (golden-path))
         (let ((pixels (render-scene device renderer (shapes-scene) width height 1))
               (worst 0))
@@ -487,36 +539,38 @@ texel at 1, 2 is half transparent."
 ;;; where compiled code does not.
 
 (defun draw-frames (renderer display-list target count)
-  (let ((pass (target:offscreen-target-descriptor target)))
-    (dotimes (frame count)
-      (objc:with-autorelease-pool
-        (dl:clear-display-list display-list)
-        (dotimes (i 200)
-          (dl:push-rounded-rect display-list
-                                (float (* 2 (mod i 50)) 1f0) (float (* 3 (floor i 50)) 1f0)
-                                8f0 8f0 3f0 #xFF8000FF))
-        (renderer:render-display-list renderer display-list pass 0 128 96 1)))
-    (renderer:wait-for-last-frame renderer)))
+  (dotimes (frame count)
+    (#+darwin objc:with-autorelease-pool #-darwin progn
+      (dl:clear-display-list display-list)
+      (dotimes (i 200)
+        (dl:push-rounded-rect display-list
+                              (float (* 2 (mod i 50)) 1f0) (float (* 3 (floor i 50)) 1f0)
+                              8f0 8f0 3f0 #xFF8000FF))
+      (draw renderer display-list target 128 96 1)))
+  (renderer:wait-for-last-frame renderer))
 
 (define-test building-and-drawing-frames-allocates-nothing ()
-  (with-metal (device renderer :capacity 256)
-    (let* ((target (target:make-offscreen-target device 128 96))
-           (list (dl:make-display-list :capacity 256)))
-      ;; Warm up, so that one-time work does not count.
-      (draw-frames renderer list target 20)
-      (let ((before (sb-ext:get-bytes-consed)))
-        (draw-frames renderer list target 10000)
-        (let ((delta (- (sb-ext:get-bytes-consed) before)))
-          ;; 10,000 frames of 200 commands. Allocating 32 bytes a frame would be
-          ;; 320 KB, and a region is about 64 KB, so allow 300 KB.
-          (assert-true (< delta 300000) delta))))))
+  (with-renderer (device renderer :capacity 256)
+    (let ((target (make-target device 128 96))
+          (list (dl:make-display-list :capacity 256)))
+      (unwind-protect
+           (progn
+             ;; Warm up, so that one-time work does not count.
+             (draw-frames renderer list target 20)
+             (let ((before (sb-ext:get-bytes-consed)))
+               (draw-frames renderer list target 10000)
+               (let ((delta (- (sb-ext:get-bytes-consed) before)))
+                 ;; 10,000 frames of 200 commands. Allocating 32 bytes a frame would be
+                 ;; 320 KB, and a region is about 64 KB, so allow 300 KB.
+                 (assert-true (< delta 300000) delta))))
+        (release-target target)))))
 
 ;;; --- clipping ---
 
 (define-test a-clip-keeps-what-is-drawn-inside-it-and-stretches-after-it-are-drawn-in-order ()
   ;; A red rectangle across the top is drawn first; then, clipped to a box, a blue one
   ;; that is larger than the box; then, after the clip, a green one.
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 16)))
       (dl:push-rect list 0 0 100 10 (dl:pack-color 255 0 0))
       (dl:push-clip list 20 20 30 30)
@@ -537,7 +591,7 @@ texel at 1, 2 is half transparent."
         (assert-equal '(0 255 0 255) (pixel pixels 100 70 70))))))
 
 (define-test clips-inside-clips-are-the-overlap-and-an-end-restores-the-outer-one ()
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 16)))
       (dl:push-clip list 10 10 40 40)
       (dl:push-clip list 30 30 40 40)
@@ -554,7 +608,7 @@ texel at 1, 2 is half transparent."
         (assert-equal +background+ (pixel pixels 100 5 5))))))
 
 (define-test a-clip-is-in-points-and-scales-with-the-display ()
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 8)))
       (dl:push-clip list 10 10 20 20)
       (dl:push-rect list 0 0 100 100 (dl:pack-color 255 0 0))
@@ -566,7 +620,7 @@ texel at 1, 2 is half transparent."
         (assert-equal +background+ (pixel pixels 100 60 30))))))
 
 (define-test a-clip-outside-the-target-or-of-no-area-draws-nothing ()
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 16)))
       (dl:push-clip list 200 200 50 50)
       (dl:push-rect list 0 0 100 100 (dl:pack-color 255 0 0))
@@ -580,7 +634,7 @@ texel at 1, 2 is half transparent."
         (assert-equal +blue+ (pixel pixels 100 92 92))))))
 
 (define-test an-unmatched-end-of-clip-is-ignored ()
-  (with-metal (device renderer)
+  (with-renderer (device renderer)
     (let ((list (dl:make-display-list :capacity 8)))
       (dl:push-unclip list)
       (dl:push-rect list 10 10 20 20 (dl:pack-color 255 0 0))

@@ -8,7 +8,9 @@
                     (#:win32 #:almighty-bolt/platform/windows/win32)
                     (#:ui-queue #:almighty-bolt/platform/windows/ui-queue)
                     (#:window #:almighty-bolt/platform/windows/window)
-                    (#:device #:almighty-bolt/render/d3d11/device))
+                    (#:device #:almighty-bolt/render/d3d11/device)
+                    (#:renderer #:almighty-bolt/render/d3d11/renderer)
+                    (#:image-atlas #:almighty-bolt/render/d3d11/image-atlas))
   (:export #:win-host
            #:make-host
            #:win-host-window
@@ -19,14 +21,36 @@
 
 ;;; The Windows host: what the host (src/host.lisp) needs of a platform, from Win32 and Direct3D 11.
 ;;; Its window is a Win32 window, whose thread runs the message loop (a thread of its own, made for
-;;; it, when a REPL opens the window); its frames are drawn into a flip-model swap chain.
+;;; it, when a REPL opens the window); its frames are drawn by the Direct3D 11 renderer into a
+;;; flip-model swap chain.
 ;;;
-;;; Not here yet: drawing the display list (a frame clears the window to *CLEAR-COLOR*), text
-;;; (DirectWrite), the keyboard and input methods, images, the clipboard, file dialogs, menus and
-;;; screen readers. The context is the plain one, which has no text.
+;;; Not here yet: text (DirectWrite, and the glyph atlas with it), the keyboard and input methods,
+;;; image files, the clipboard, file dialogs, menus and screen readers. The context draws images, and
+;;; has no text.
 
 (defvar *clear-color* '(0 0 0 1)
   "The colour a window is cleared to before its frame is drawn: red, green, blue and alpha, 0 to 1.")
+
+;;; --- the context, with images from the renderer's atlas ---
+
+(defstruct (win-context (:include app-instance:context)
+                        (:constructor make-win-context (&key width height scale requester renderer)))
+  "A context whose images go into the Direct3D renderer's image atlas."
+  (renderer nil :read-only t))
+
+(defmethod app-instance:context-forget-glyphs ((context win-context))
+  (image-atlas:clear-image-atlas (renderer:renderer-images (win-context-renderer context))))
+
+(defmethod app-instance:context-push-image ((context win-context) display-list image x y width height
+                                            &key tint (opacity 1))
+  ;; The image's top left is put on a whole pixel, so that one drawn at its own size is its pixels
+  ;; one for one and not filtered soft.
+  (let ((renderer (win-context-renderer context))
+        (scale (app-instance:context-scale context)))
+    (dl:push-image display-list (/ (fround (* x scale)) scale) (/ (fround (* y scale)) scale)
+                   width height (image-atlas:atlas-image-index (renderer:renderer-images renderer) image)
+                   (or tint (dl:pack-color 255 255 255 (round (* 255 (max 0 (min 1 opacity))))))
+                   (and tint t))))
 
 ;;; --- the host ---
 
@@ -36,17 +60,18 @@
   (window nil)
   (swap-chain nil))
 
-(defun make-host (instance device &key (capacity 65536) (ring-capacity 4096) phases
-                                    (kept-state (kept:make-kept-state)))
+(defun make-host (instance device &key (capacity 65536) (ring-capacity 4096) (image-atlas-size 2048)
+                                    phases (kept-state (kept:make-kept-state)))
   "A host for INSTANCE drawing with the Direct3D DEVICE, with no window yet (see the macOS MAKE-HOST,
 whose arguments these are)."
-  (let* ((context (let ((context (app-instance:make-context :width 0f0 :height 0f0 :scale 1f0)))
+  (let* ((renderer (renderer:make-renderer device :capacity capacity :image-atlas-size image-atlas-size))
+         (context (let ((context (make-win-context :width 0f0 :height 0f0 :scale 1f0 :renderer renderer)))
                     (setf (app-instance:context-phases-p context) (and phases t))
                     context))
          (host (%make-win-host :app instance
                                :kept-state kept-state
                                :context context
-                               :renderer device
+                               :renderer renderer
                                :display-list (dl:make-display-list :capacity capacity)
                                :ring (ring:make-frame-ring :capacity ring-capacity))))
     (setf (app-instance:context-requester context)
@@ -56,6 +81,9 @@ whose arguments these are)."
           (app-instance:context-window context) host)
     host))
 
+(defun host-device (host)
+  (renderer:renderer-device (host:host-renderer host)))
+
 ;;; --- drawing a frame ---
 
 (defmethod host:acquire-target ((host win-host))
@@ -64,15 +92,11 @@ whose arguments these are)."
         (values (device:swap-chain-view swap-chain) swap-chain)
         (values 0 0))))
 
-(defun clear (device view width height)
-  (destructuring-bind (red green blue alpha) *clear-color*
-    (device:begin-pass device view width height red green blue alpha)))
-
 (defmethod host:render-frame ((host win-host) view swap-chain width height scale)
-  (declare (ignore width height scale))
-  (let ((device (host:host-renderer host)))
-    (clear device view (device:swap-chain-width swap-chain) (device:swap-chain-height swap-chain))
-    (device:present swap-chain)))
+  (renderer:render-display-list (host:host-renderer host) (host:host-display-list host) view
+                                (device:swap-chain-width swap-chain) (device:swap-chain-height swap-chain)
+                                width height scale :clear-color *clear-color*)
+  (device:present swap-chain))
 
 (defmethod host:wait-for-render ((host win-host))
   ;; Present waits for the frame before to be shown.
@@ -91,14 +115,18 @@ whose arguments these are)."
   ;; The last frame drawn again into a texture nobody sees, on the windows' thread (the device's
   ;; context is that thread's), or on this one if no loop is running.
   (flet ((draw ()
-           (let* ((device (host:host-renderer host))
+           (let* ((device (host-device host))
                   (context (host:host-context host))
                   (scale (app-instance:context-scale context))
                   (width (max 1 (round (* (app-instance:context-width context) scale))))
                   (height (max 1 (round (* (app-instance:context-height context) scale))))
                   (target (device:make-offscreen-target device width height)))
              (unwind-protect
-                  (progn (clear device (device:offscreen-target-view target) width height)
+                  (progn (renderer:render-display-list (host:host-renderer host) (host:host-display-list host)
+                                                       (device:offscreen-target-view target) width height
+                                                       (app-instance:context-width context)
+                                                       (app-instance:context-height context) scale
+                                                       :clear-color *clear-color*)
                          (values width height (device:read-pixels device target)))
                (device:release-offscreen-target target)))))
     (if (ui-queue:queue-running-p)
@@ -109,7 +137,7 @@ whose arguments these are)."
   "The window's WM_PAINT: the swap chain takes the window's size, and a frame is made. A frame that
 took input asks the other windows for one (see REQUEST-OTHER-FRAMES)."
   (let* ((window (win-host-window host))
-         (device (host:host-renderer host))
+         (device (host-device host))
          (scale (window:window-scale window)))
     (multiple-value-bind (width height) (window:window-pixel-size window)
       (when (and (plusp width) (plusp height))
@@ -129,7 +157,8 @@ took input asks the other windows for one (see REQUEST-OTHER-FRAMES)."
       (setf (win-host-swap-chain host) nil
             (host:host-wake host) nil)
       (when swap-chain
-        (device:release-swap-chain swap-chain)))
+        (device:release-swap-chain swap-chain))
+      (renderer:release-renderer (host:host-renderer host)))
     (when (and (null (host:open-hosts)) (host:may-stop-p))
       (win32:post-quit-message))))
 

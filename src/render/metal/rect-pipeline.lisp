@@ -3,8 +3,7 @@
   (:local-nicknames (#:objc #:almighty-bolt/platform/macos/objc)
                     (#:device #:almighty-bolt/render/metal/device)
                     (#:clock #:almighty-bolt/clock))
-  (:export #:+instance-bytes+
-           #:+shader-source+
+  (:export #:+shader-source+
            #:make-rect-pipeline))
 
 (in-package #:almighty-bolt/render/metal/rect-pipeline)
@@ -17,11 +16,7 @@
 ;;; glyph the quad is its bitmap, and the fragment shader reads the coverage from
 ;;; the glyph atlas; for an image the quad is where it is drawn, and the colour is
 ;;; read from the image atlas. Colours are premultiplied by coverage and blended with
-;;; "source over".
-
-(defconstant +instance-bytes+ 32
-  "The size of one instance: four floats for the rectangle, a float parameter, then
-the colour and the kind, as unsigned 32-bit words, and the extra, a float (a shadow's blur).")
+;;; "source over". The instances are as src/render/instances.lisp writes them.
 
 (defparameter +shader-source+
   "#include <metal_stdlib>

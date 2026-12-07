@@ -18,9 +18,12 @@
                     (#:app-instance #:almighty-bolt/app-instance)
                     (#:event #:almighty-bolt/event)
                     (#:ring #:almighty-bolt/ring)
+                    (#:dl #:almighty-bolt/display-list)
+                    (#:image #:almighty-bolt/image)
                     (#:win32 #:almighty-bolt/platform/windows/win32)
                     (#:window #:almighty-bolt/platform/windows/window)
                     (#:device #:almighty-bolt/render/d3d11/device)
+                    (#:renderer #:almighty-bolt/render/d3d11/renderer)
                     (#:windows-host #:almighty-bolt/platform/windows/host)))
 
 (in-package #:almighty-bolt-examples/win32-smoke)
@@ -51,9 +54,22 @@
   (push event (events probe))
   nil)
 
+(defvar *green* (image:make-image 4 4 (let ((pixels (make-array 64 :element-type '(unsigned-byte 8))))
+                                         (dotimes (i 16 pixels)
+                                           (replace pixels '(0 200 0 255) :start1 (* 4 i)))))
+  "An image of four by four green pixels, at one pixel a point.")
+
 (defmethod app-instance:frame ((probe probe) context display-list)
-  (declare (ignore context display-list))
+  ;; A rectangle from 10, 10 to 50, 30 and the image from 60, 10 to 80, 30, in points, on the clear
+  ;; colour.
+  (dl:push-rect display-list 10 10 40 20 (dl:pack-color 200 40 90))
+  (app-instance:context-push-image context display-list *green* 60 10 20 20)
   nil)
+
+(defun rgb-at (pixels width x y)
+  "The red, green and blue of the pixel at X, Y of PIXELS (blue, green, red, alpha), as a list."
+  (let ((i (* 4 (+ x (* y width)))))
+    (list (aref pixels (+ i 2)) (aref pixels (+ i 1)) (aref pixels i))))
 
 (defun frames (host)
   (ring:frame-ring-total (host:host-ring host)))
@@ -86,7 +102,7 @@
          (host (host:open-host (make-instance 'probe :generation 1)
                                :title "Win32 check" :width 400 :height 300
                                :rebuild (lambda () (make-instance 'probe :generation (incf generation)))))
-         (device (host:host-renderer host)))
+         (device (renderer:renderer-device (host:host-renderer host))))
     (check "the window draws a frame" (host:wait-for-first-frame host))
     (format t "~&     Direct3D: ~(~a~), feature level #x~x, debug layer ~:[off~;on~]~%"
             (device:device-driver device) (device:device-feature-level device) (device:device-debug-p device))
@@ -110,7 +126,17 @@
       (check "the frame is the clear colour, in blue, green, red, alpha"
              (and (equalp (subseq pixels 0 4) #(153 102 51 255))
                   (equalp (subseq pixels (- (length pixels) 4)) #(153 102 51 255)))
-             (format nil "~a" (subseq pixels 0 4))))
+             (format nil "~a" (subseq pixels 0 4)))
+      (check "with the app's rectangle drawn on it, in pixels at the scale"
+             (and (equal (rgb-at pixels width 40 40) '(200 40 90))
+                  (equal (rgb-at pixels width 19 40) '(51 102 153))
+                  (equal (rgb-at pixels width 20 40) '(200 40 90))
+                  (equal (rgb-at pixels width 99 59) '(200 40 90))
+                  (equal (rgb-at pixels width 100 59) '(51 102 153)))
+             (format nil "~a" (rgb-at pixels width 40 40)))
+      (check "and the app's image, through the context's atlas"
+             (equal (rgb-at pixels width 140 40) '(0 200 0))
+             (format nil "~a" (rgb-at pixels width 140 40))))
     ;; Frames only when asked.
     (check "the window makes no frames when nothing is asked" (at-rest-p host))
     (let ((before (frames host)))
@@ -124,7 +150,12 @@
           (multiple-value-bind (red green blue)
               (win32:screen-pixel (- (floor pixel-width 2) origin-x) (- (floor pixel-height 2) origin-y))
             (check "the screen shows the frame in the window" (and (= red 51) (= green 102) (= blue 153))
-                   (format nil "~d ~d ~d" red green blue))))))
+                   (format nil "~d ~d ~d" red green blue)))
+          (let ((rect (multiple-value-list (win32:screen-pixel (- 40 origin-x) (- 40 origin-y))))
+                (green (multiple-value-list (win32:screen-pixel (- 140 origin-x) (- 40 origin-y)))))
+            (check "and the app's rectangle and image in it" (and (equal rect '(200 40 90))
+                                                                 (equal green '(0 200 0)))
+                   (format nil "~a ~a" rect green))))))
     ;; Work handed to the windows' thread.
     (check "call-on-ui-thread runs on the windows' thread and returns its values"
            (equal (multiple-value-list

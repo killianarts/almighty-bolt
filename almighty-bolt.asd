@@ -78,12 +78,16 @@
                (:module "render"
                 :serial t
                 :components
-                ((:file "image-file" :if-feature :darwin)
+                ((:file "instances")
+                 (:file "image-file" :if-feature :darwin)
                  (:module "d3d11"
                   :serial t
                   :if-feature :win32
                   :components
-                  ((:file "device")))
+                  ((:file "device")
+                   (:file "rect-pipeline")
+                   (:file "image-atlas")
+                   (:file "renderer")))
                  (:module "metal"
                   :serial t
                   :if-feature :darwin
@@ -200,13 +204,13 @@
                    (:file "glyph-raster")))
                  (:module "render"
                   :serial t
-                  :if-feature :darwin
                   :components
-                  ((:module "metal"
+                  ((:file "renderer")
+                   (:module "metal"
                     :serial t
+                    :if-feature :darwin
                     :components
-                    ((:file "renderer")
-                     (:file "draw-text"))))))))
+                    ((:file "draw-text"))))))))
   :perform (test-op (o s)
                     ;; Run every test package, then fail the build (and so
                     ;; `make test`) if any test failed or signalled an error.
@@ -222,7 +226,7 @@
                                                       #+darwin :almighty-bolt/t/platform/macos/file-panel
                                                       #+darwin :almighty-bolt/t/text/line
                                                       #+darwin :almighty-bolt/t/text/glyph-raster
-                                                      #+darwin :almighty-bolt/t/render/metal/renderer
+                                                      :almighty-bolt/t/render/renderer
                                                       #+darwin :almighty-bolt/t/render/metal/draw-text)
                                    :collect (uiop:symbol-call :lisp-unit2 :run-tests
                                                               :package package)))
