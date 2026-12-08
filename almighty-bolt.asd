@@ -31,6 +31,7 @@
                (:file "sources")
                ;; The host, which runs an app in a window; the platform supplies the window.
                (:file "host")
+               (:file "screen-reader")
                (:module "replay"
                 :serial t
                 :components

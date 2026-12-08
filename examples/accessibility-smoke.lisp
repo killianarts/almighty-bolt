@@ -15,7 +15,7 @@
   (:local-nicknames (#:m #:almighty-bolt/machine)
                     (#:s #:almighty-bolt/ui/semantics)
                     (#:objc #:almighty-bolt/platform/macos/objc)
-                    (#:a11y #:almighty-bolt/platform/macos/accessibility)
+                    (#:screen-reader #:almighty-bolt/screen-reader)
                     (#:view #:almighty-bolt/platform/macos/view)
                     (#:bolt #:almighty-bolt)
                     (#:host-session #:almighty-bolt/machine/host-session)
@@ -266,7 +266,7 @@ them, and what pressing and adjusting them does."
       (check "and the field has the keyboard"
              (s:node-property (m:find-node session :id :draft) :focused))
       ;; From now on a screen reader is on: what changes is told to the system, for real.
-      (setf (a11y:bridge-assistive (view:metal-view-bridge (macos-host:mac-host-view host))) (constantly t))
+      (setf (screen-reader:bridge-assistive (view:metal-view-bridge (macos-host:mac-host-view host))) (constantly t))
       (m:press-key session #\H)
       (m:press-key session #\i)
       (check "what is typed is what the system reads in the field"

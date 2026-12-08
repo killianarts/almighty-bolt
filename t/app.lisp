@@ -23,7 +23,8 @@
                     #+darwin (#:objc #:almighty-bolt/platform/macos/objc)
                     #+darwin (#:window #:almighty-bolt/platform/macos/window)
                     #+darwin (#:view #:almighty-bolt/platform/macos/view)
-                    #+darwin (#:a11y #:almighty-bolt/platform/macos/accessibility)))
+                    #+darwin (#:a11y #:almighty-bolt/platform/macos/accessibility)
+                    (#:screen-reader #:almighty-bolt/screen-reader)))
 
 (in-package #:almighty-bolt/t/app)
 
@@ -1669,20 +1670,20 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
              (reader (make-reader (view:metal-view-object view) (window:window-object window) nil screen)))
         (setf bridge (view:metal-view-bridge view)
               (reader-bridge reader) bridge
-              (a11y:bridge-assistive bridge) (constantly t)
-              (a11y:bridge-poster bridge) (lambda (element kind &optional elements)
+              (screen-reader:bridge-assistive bridge) (constantly t)
+              (screen-reader:bridge-poster bridge) (lambda (element kind &optional elements)
                                             (push (if elements
                                                       (list element kind elements)
                                                       (list element kind))
                                                   (reader-told reader)))
-              (a11y:bridge-announcer bridge) (lambda (view text)
+              (screen-reader:bridge-announcer bridge) (lambda (view text)
                                                (declare (ignore view))
                                                (push text (reader-spoken reader)))
-              (screen-after-draw screen) (lambda () (a11y:frame-presented bridge)))
+              (screen-after-draw screen) (lambda () (screen-reader:frame-presented bridge)))
         (window:set-content-view window (reader-view reader))
         (unwind-protect (funcall function reader)
           (setf (screen-after-draw screen) nil)
-          (a11y:release-bridge bridge))))))
+          (screen-reader:release-bridge bridge))))))
 
 #+darwin
 (defmacro with-reader ((reader screen) &body body)
@@ -1926,8 +1927,8 @@ screen reader was given are taken away and their places are used again."
           (assert-true (member (list count :value-changed) told :test #'equal))
           (assert-false (member :layout-changed told :key #'second)))
         ;; With no screen reader running, and nothing having asked, nothing is told.
-        (setf (a11y:bridge-assistive (reader-bridge reader)) (constantly nil)
-              (a11y:bridge-watched (reader-bridge reader)) nil)
+        (setf (screen-reader:bridge-assistive (reader-bridge reader)) (constantly nil)
+              (screen-reader:bridge-watched (reader-bridge reader)) nil)
         (press button)
         (assert-equal '() (told reader))
         (assert-equal "2" (says (element-named reader :count) :value))))))
@@ -2067,7 +2068,7 @@ screen reader was given are taken away and their places are used again."
         (objc:retain button)
         (unwind-protect
              (progn
-               (a11y:release-bridge (reader-bridge reader))
+               (screen-reader:release-bridge (reader-bridge reader))
                (assert-equal '() (elements reader))
                ;; A frame that is presented after that does not bring them back.
                (draw screen)
@@ -2081,13 +2082,13 @@ screen reader was given are taken away and their places are used again."
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
       (element-named reader :count)
-      (setf (a11y:bridge-tree (reader-bridge reader)) (lambda () (error "the tree is broken")))
+      (setf (screen-reader:bridge-tree (reader-bridge reader)) (lambda () (error "the tree is broken")))
       (let ((complaint (with-output-to-string (*error-output*)
                          (click screen :count-button))))
         ;; The click was counted and drawn, and the complaint was made.
         (assert-equal "1" (text-in screen :count))
         (assert-true (search "the tree is broken" complaint)))
-      (setf (a11y:bridge-tree (reader-bridge reader))
+      (setf (screen-reader:bridge-tree (reader-bridge reader))
             (lambda () (core:accessibility-tree (screen-app screen))))
       (click screen :count-button)
       (assert-equal "2" (says (element-named reader :count) :value)))))
@@ -2376,13 +2377,13 @@ screen reader was given are taken away and their places are used again."
       (let ((bridge (reader-bridge reader)))
         ;; The system does not say that a screen reader runs (it was found to say so wrongly), and
         ;; nothing has asked what the window shows: nothing is worked out or told.
-        (setf (a11y:bridge-assistive bridge) (constantly nil))
+        (setf (screen-reader:bridge-assistive bridge) (constantly nil))
         (click screen :count-button)
-        (assert-false (a11y:bridge-watched bridge))
+        (assert-false (screen-reader:bridge-watched bridge))
         (assert-equal '() (told reader))
         ;; Something asks, and from then on what changes is told.
         (let ((count (element-named reader :count)))
-          (assert-true (a11y:bridge-watched bridge))
+          (assert-true (screen-reader:bridge-watched bridge))
           (told reader)
           (click screen :count-button)
           (assert-true (member (list count :value-changed) (told reader) :test #'equal))
@@ -2440,7 +2441,7 @@ and another live label that comes with the first press."
     (with-reader (reader screen)
       ;; The way the bridge tells the system when no test stands in for it: each kind is made into the
       ;; system's own notification, which fails here if the system has no such thing.
-      (let ((post (a11y:bridge-poster (a11y:make-bridge)))
+      (let ((post (screen-reader:bridge-poster (a11y:make-bridge)))
             (count (element-named reader :count)))
         (dolist (kind '(:layout-changed :value-changed :selection-changed :focused-changed
                         :moved :resized))
@@ -2457,7 +2458,7 @@ and another live label that comes with the first press."
       ;; The way the bridge has text read out when no test stands in for it. The system has no
       ;; screen reader here to hear it, so what is checked is that asking goes through, for a view
       ;; in a window, for words that are none, and for no view at all, and that the app goes on.
-      (let ((speak (a11y:bridge-announcer (a11y:make-bridge))))
+      (let ((speak (screen-reader:bridge-announcer (a11y:make-bridge))))
         (funcall speak (reader-view reader) "Counted")
         (funcall speak (reader-view reader) "")
         (funcall speak 0 "Nowhere")

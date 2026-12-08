@@ -9,7 +9,7 @@
                     (#:main-queue #:almighty-bolt/platform/macos/main-queue)
                     (#:macos-app #:almighty-bolt/platform/macos/app)
                     (#:window #:almighty-bolt/platform/macos/window)
-                    (#:a11y #:almighty-bolt/platform/macos/accessibility)
+                    (#:screen-reader #:almighty-bolt/screen-reader)
                     (#:view #:almighty-bolt/platform/macos/view)
                     (#:panel #:almighty-bolt/platform/macos/file-panel)
                     (#:pb #:almighty-bolt/platform/macos/pasteboard)
@@ -249,7 +249,7 @@ the other windows for one (see REQUEST-OTHER-FRAMES)."
           ;; What a screen reader reads is out of date now, and is made when it is asked for.
           (let ((bridge (view:metal-view-bridge view)))
             (when bridge
-              (a11y:frame-presented bridge)))
+              (screen-reader:frame-presented bridge)))
           (when (> builds 1)
             (host:request-other-frames host)))))))
 
@@ -265,7 +265,7 @@ the other windows for one (see REQUEST-OTHER-FRAMES)."
          (bridge (and view (view:metal-view-bridge view))))
     (when bridge
       (setf (view:metal-view-bridge view) nil)
-      (a11y:release-bridge bridge))))
+      (screen-reader:release-bridge bridge))))
 
 (defun host-keyboard-state (host)
   "Where a key would go, as three values that are true or false: whether the host's view is the
