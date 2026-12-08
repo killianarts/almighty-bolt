@@ -223,6 +223,8 @@ took input asks the other windows for one (see REQUEST-OTHER-FRAMES)."
                                       (float scale 1f0))))
           ;; The pointer takes the shape the frame said, for what is under it.
           (window:set-window-cursor window (app-instance:context-cursor (host:host-context host)))
+          ;; The window's menu bar has the app's menus (each window has its own on Windows).
+          (window:set-window-menus window (app-instance:app-menus (host:host-app host)))
           (device:report-debug-messages device)
           (when (> builds 1)
             (host:request-other-frames host)))))))

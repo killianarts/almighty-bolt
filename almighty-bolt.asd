@@ -66,6 +66,7 @@
                   ((:file "win32")
                    (:file "com")
                    (:file "ui-queue")
+                   (:file "menu")
                    (:file "window")
                    (:file "clipboard")
                    (:file "wic")

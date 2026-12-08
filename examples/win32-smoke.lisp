@@ -4,7 +4,8 @@
 ;;;; wheel at the right points; a resize; keys pressed (through SendInput, as a keyboard would) in a
 ;;;; text field, with Control as the key of shortcuts and of moving by a word, and AltGr typing; copy
 ;;;; and paste through the system's clipboard; the pointer's shape over a field and off it; an image
-;;;; file read; the Save and Open dialogs, answered with keys; the app
+;;;; file read; the Save and Open dialogs, answered with keys; the app's menus in the window's menu
+;;;; bar, chosen by their shortcuts, the mouse's message and the keyboard; the app
 ;;;; made again when code is compiled; work handed to the windows' thread; and the loop stopping when
 ;;;; the window closes, and starting again. From the
 ;;;; repository root, on the desktop of a person who is signed in (a session over SSH has no desktop):
@@ -257,6 +258,63 @@ input, so a press of Alt comes first."
              (and (wait-for (lambda () (cffi:pointer-eq (cffi:foreign-funcall "GetForegroundWindow" :pointer) hwnd)) 10)
                   (progn (sleep 0.3) (eq *chosen* :none)))
              *chosen*))
+    (bolt:close-window host)))
+
+(defvar *menu-chosen* nil "The item of the menus app's File menu last chosen.")
+(defvar *menu-key-heard* 0 "How many times the menus app saw Control-S as a shortcut of its own.")
+
+(defun make-menus-app ()
+  (lambda ()
+    (let ((chosen (bolt:app-menu "File" '(("Save" :key #\s) :separator ("Close & Quit")))))
+      (when chosen
+        (setf *menu-chosen* chosen))
+      (when (bolt:shortcut #\s :shortcut)
+        (incf *menu-key-heard*))
+      (bolt:label "Menus" :id :menus))))
+
+(defun menu-string (menu position)
+  (cffi:with-foreign-object (text :uint16 64)
+    (let ((count (cffi:foreign-funcall "GetMenuStringW" :pointer menu :uint32 position :pointer text
+                                                        :int32 64 :uint32 #x400 :int32)))
+      (cffi:foreign-string-to-lisp text :count (* 2 count) :encoding :utf-16le))))
+
+(defun check-menus ()
+  (let* ((host (bolt:open-window #'make-menus-app :title "Win32 menus" :width 300 :height 100))
+         (hwnd (hwnd host))
+         (scale (window:window-scale (windows-host:win-host-window host))))
+    (flet ((bar () (cffi:foreign-funcall "GetMenu" :pointer hwnd :pointer))
+           (chosen (item) (wait-for (lambda () (equal *menu-chosen* item)) 5)))
+      (check "the menus window opens, in front" (and (host:wait-for-first-frame host) (bring-to-front hwnd)))
+      (check "its menu bar has the app's menu, after the first frame"
+             (wait-for (lambda () (not (cffi:null-pointer-p (bar))))))
+      (let ((popup (cffi:foreign-funcall "GetSubMenu" :pointer (bar) :int32 0 :pointer)))
+        (check "called File, with its items, the shortcut written as Windows writes it"
+               (equal (list (menu-string (bar) 0) (menu-string popup 0) (menu-string popup 2))
+                      (list "File" (format nil "Save~cCtrl+S" #\Tab) "Close && Quit"))
+               (list (menu-string (bar) 0) (menu-string popup 0) (menu-string popup 2)))
+        (check "the window grew by the menu bar: the app has the size asked for"
+               (wait-for (lambda () (multiple-value-bind (width height) (window:window-pixel-size
+                                                                         (windows-host:win-host-window host))
+                                      (and (= width (round (* 300 scale))) (= height (round (* 100 scale)))))))
+               (multiple-value-list (window:window-pixel-size (windows-host:win-host-window host))))
+        ;; BRING-TO-FRONT pressed Alt, and Alt let go of in a window with a menu bar goes to the
+        ;; menu bar, as in any Windows program: Escape leaves it.
+        (send-keys #x1B)
+        (sleep 0.2)
+        (send-keys '(#x11 #x53))
+        (check "Control-S chooses Save, and is not a key for the app"
+               (and (chosen "Save") (progn (sleep 0.3) (zerop *menu-key-heard*)))
+               (list *menu-chosen* *menu-key-heard*))
+        (win32:post-message hwnd win32:+wm-command+
+                            (cffi:foreign-funcall "GetMenuItemID" :pointer popup :int32 2 :uint32) 0)
+        (check "an item chosen from the menu reaches the app by its name" (chosen "Close & Quit") *menu-chosen*))
+      (setf *menu-chosen* nil)
+      (send-keys #x79)
+      (sleep 0.3)
+      (send-keys #x28)
+      (sleep 0.3)
+      (send-keys #x0D)
+      (check "F10, Down and Return choose the first item from the keyboard" (chosen "Save") *menu-chosen*))
     (bolt:close-window host)))
 
 (defun check-keyboard ()
@@ -517,6 +575,7 @@ input, so a press of Alt comes first."
           (check "closing another leaves the loop running too" (eq (host:event-loop-state) :running)))))
     (check-keyboard)
     (check-file-dialogs)
+    (check-menus)
     (let ((read (bolt:load-image (asdf:system-relative-pathname "almighty-bolt"
                                                                 "t/fixtures/images/test-image@2x.png"))))
       (check "load-image reads a PNG, at the scale its name gives"

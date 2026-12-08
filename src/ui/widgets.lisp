@@ -2694,9 +2694,11 @@ after the app's function, with the build's boxes made."
 
 (defun app-menu (title items)
   "A menu of the app's own in the menu bar, called TITLE, of ITEMS: each a string, :SEPARATOR, or
-(string &key key shift option) for one with a shortcut, Command and KEY (a character), with Shift
-and Option if they are true. Described in every frame, as a widget is; the menu bar has the menus
-of the window that has the keyboard, after the application's menu and before Edit and Window.
+(string &key key shift option) for one with a shortcut, the shortcut key (Command on a Mac, Control
+on Windows) and KEY (a character), with Shift and Option (Alt) if they are true. Described in every
+frame, as a widget is. On a Mac the menu bar has the menus of the window that has the keyboard,
+after the application's menu and before Edit and Window; on Windows each window has its own menu
+bar, under its title.
 Returns the item chosen (its string), on the frame it is chosen by the menu or its shortcut, and
 otherwise NIL."
   (let ((ui ui:*ui*))

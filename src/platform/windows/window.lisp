@@ -1,6 +1,7 @@
 (defpackage #:almighty-bolt/platform/windows/window
   (:use #:cl)
   (:local-nicknames (#:win32 #:almighty-bolt/platform/windows/win32)
+                    (#:menu #:almighty-bolt/platform/windows/menu)
                     (#:clock #:almighty-bolt/clock)
                     (#:event #:almighty-bolt/event))
   (:export #:window
@@ -9,6 +10,7 @@
            #:window-scale
            #:window-pixel-size
            #:set-window-cursor
+           #:set-window-menus
            #:show-window
            #:close-window
            #:destroy-window-now))
@@ -41,6 +43,10 @@
   (high-surrogate nil)
   ;; The pointer's shape over the window, one of the context's +CURSORS+.
   (cursor :arrow :type keyword)
+  ;; The app's menus as they are in the menu bar (see SET-WINDOW-MENUS), and the menu bar made of
+  ;; them, or NIL when it has none.
+  (menus nil :type list)
+  (menu-bar nil)
   (scale 1d0 :type double-float)
   ;; True once WM_MOUSELEAVE has been asked for, after the pointer came in.
   (tracking nil)
@@ -177,15 +183,58 @@ arrow, Return, a shortcut) goes as a key, and what it types after, if anything, 
                       (typed-character (win32:key-text wparam scan))))
          (typing (and (eq kind :down) (null named) logical
                       (funcall (window-text-input window))
-                      (or alt-gr (not (event:command-modifiers-p modifiers))))))
+                      (or alt-gr (not (event:command-modifiers-p modifiers)))))
+         (shortcut (and (eq kind :down) (not typing) (menu-shortcut window logical modifiers))))
     (when (eq kind :down)
       (setf (window-drop-char window) (and logical (null named) (not typing))))
-    (unless typing
+    (when shortcut
+      ;; A menu's shortcut is its item, chosen, and not a key for the app, as a Mac's menu bar takes
+      ;; it before the view.
+      (deliver window (event:make-menu-event :timestamp (clock:now-ns)
+                                             :menu (first shortcut) :item (second shortcut))))
+    (unless (or typing shortcut)
       (deliver window (event:make-key-event :timestamp (clock:now-ns) :kind kind
                                             :physical-key (logior scan (if (logbitp 24 lparam) #x100 0))
                                             :logical-key logical
                                             :modifiers modifiers
                                             :repeat-p (and (eq kind :down) (logbitp 30 lparam)))))))
+
+(defun menu-shortcut (window logical modifiers)
+  "The menu title and item, as a list, whose shortcut is the key LOGICAL with MODIFIERS: Control and
+the key, with Shift and Alt as the item says, and nothing else."
+  (when (and (characterp logical)
+             (event:modifier-down-p modifiers event:+modifier-control+)
+             (not (event:modifier-down-p modifiers event:+modifier-super+)))
+    (let ((bar (window-menu-bar window)))
+      (when bar
+        (loop :for (key shift option menu item) :in (menu:menu-bar-shortcuts bar)
+              :when (and (char-equal key logical)
+                         (eq (and shift t) (event:modifier-down-p modifiers event:+modifier-shift+))
+                         (eq (and option t) (event:modifier-down-p modifiers event:+modifier-alt+)))
+                :return (list menu item))))))
+
+(defun set-window-menus (window menus)
+  "Give WINDOW a menu bar of the app's own MENUS (a vector of each menu's title then its items, see
+APP-MENU), or none if there are none, if they are not the ones it has. The window grows or shrinks by
+the menu bar's height, so that the app keeps the size it had."
+  (let ((menus (coerce (or menus #()) 'list))
+        (hwnd (window-hwnd window)))
+    (unless (equal menus (window-menus window))
+      (multiple-value-bind (client-width client-height) (win32:client-size hwnd)
+        (declare (ignore client-width))
+        (let ((old (window-menu-bar window))
+              (new (and menus (menu:make-menu-bar menus))))
+          (cffi:foreign-funcall "SetMenu" :pointer hwnd :pointer (if new (menu:menu-bar-handle new) (cffi:null-pointer))
+                                          :int32)
+          (menu:destroy-menu old)
+          (setf (window-menus window) (copy-tree menus)
+                (window-menu-bar window) new)
+          (multiple-value-bind (width height) (win32:client-size hwnd)
+            (declare (ignore width))
+            (unless (= height client-height)
+              (multiple-value-bind (x y frame-width frame-height) (win32:window-rect hwnd)
+                (win32:set-window-pos hwnd x y frame-width (+ frame-height (- client-height height))
+                                      :activate nil)))))))))
 
 (defun typed (window unit)
   "WM_CHAR's UNIT of UTF-16: text for the app if it takes text and the key was not given to it as a
@@ -312,15 +361,28 @@ over it after (WM_SETCURSOR)."
       ;; go of by itself is not Windows's: it would enter the menu, which a window with no menu bar
       ;; does not show, and the next key would go to it and not to the app.
       ((= message win32:+wm-syskeydown+) (key window :down wparam lparam) (default))
-      ((= message win32:+wm-syskeyup+) (key window :up wparam lparam) 0)
+      ;; With a menu bar, Alt let go of and F10 go to it, as in any Windows program.
+      ((= message win32:+wm-syskeyup+) (key window :up wparam lparam) (if (window-menu-bar window) (default) 0))
       ((= message win32:+wm-char+) (typed window (ldb (byte 16 0) wparam)) 0)
       ;; What Alt and a key type: the window has no menu for it to choose in, so Windows would beep,
       ;; except Alt-Space, its window menu.
-      ((= message win32:+wm-syschar+) (if (= wparam win32:+vk-space+) (default) 0))
+      ;; With a menu bar, Alt and a letter open the menu whose title it begins.
+      ((= message win32:+wm-syschar+) (if (or (= wparam win32:+vk-space+) (window-menu-bar window)) (default) 0))
+      ;; An item of the menu bar was chosen.
+      ((and (= message win32:+wm-command+) (zerop (ldb (byte 16 16) wparam)) (window-menu-bar window))
+       (let ((items (menu:menu-bar-items (window-menu-bar window)))
+             (index (- (ldb (byte 16 0) wparam) menu:+first-command+)))
+         (when (< -1 index (length items))
+           (deliver window (event:make-menu-event :timestamp (clock:now-ns)
+                                                  :menu (car (svref items index))
+                                                  :item (cdr (svref items index))))))
+       0)
       ((= message win32:+wm-close+)
        (win32:destroy-window hwnd)
        0)
       ((= message win32:+wm-destroy+)
+       ;; DestroyWindow destroyed its menu bar too.
+       (setf (window-menu-bar window) nil)
        (unwind-protect (funcall (window-on-close window))
          (remhash (win32:hwnd-key hwnd) *windows*))
        0)

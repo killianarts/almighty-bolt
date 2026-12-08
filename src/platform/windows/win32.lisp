@@ -92,6 +92,7 @@
            #:+vk-down+
            #:+vk-delete+
            #:+wm-setcursor+
+           #:+wm-command+
            #:+htclient+
            #:+wm-keydown+
            #:+wm-keyup+
@@ -212,6 +213,7 @@
 (defconstant +vk-delete+ #x2E)
 
 (defconstant +wm-setcursor+ #x0020)
+(defconstant +wm-command+ #x0111)
 (defconstant +htclient+ 1)
 (defconstant +wm-keydown+ #x0100)
 (defconstant +wm-keyup+ #x0101)
