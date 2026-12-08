@@ -9,6 +9,7 @@
                     (#:ui-queue #:almighty-bolt/platform/windows/ui-queue)
                     (#:window #:almighty-bolt/platform/windows/window)
                     (#:clipboard #:almighty-bolt/platform/windows/clipboard)
+                    (#:wic #:almighty-bolt/platform/windows/wic)
                     (#:device #:almighty-bolt/render/d3d11/device)
                     (#:renderer #:almighty-bolt/render/d3d11/renderer)
                     (#:image-atlas #:almighty-bolt/render/d3d11/image-atlas)
@@ -262,8 +263,7 @@ through a message-only window (see ui-queue).")
   (ui-queue:call-on-ui-thread thunk))
 
 (defmethod host:platform-load-image ((platform windows-platform) path scale)
-  (declare (ignore scale))
-  (error "Images cannot be loaded on Windows yet (~a)." path))
+  (wic:load-image path :scale scale))
 
 (defmethod host:platform-load-font-file ((platform windows-platform) path)
   (font:load-font-file path))

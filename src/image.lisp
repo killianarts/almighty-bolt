@@ -4,6 +4,7 @@
            #:image-p
            #:make-image
            #:make-premultiplied-image
+           #:scale-from-name
            #:image-id
            #:image-pixel-width
            #:image-pixel-height
@@ -39,6 +40,14 @@
   (print-unreadable-object (image stream :type t)
     (format stream "~d by ~d pixels at ~a a point" (image-pixel-width image)
             (image-pixel-height image) (image-scale image))))
+
+(defun scale-from-name (file)
+  "The pixels a point that FILE's name says: 2 for one whose name ends in @2x (as in
+\"icon@2x.png\"), 3 for @3x, and otherwise 1."
+  (let ((name (pathname-name file)))
+    (cond ((and name (>= (length name) 3) (string-equal "@2x" name :start2 (- (length name) 3))) 2)
+          ((and name (>= (length name) 3) (string-equal "@3x" name :start2 (- (length name) 3))) 3)
+          (t 1))))
 
 (defun make-image (width height pixels &key (scale 1))
   "An image WIDTH by HEIGHT pixels, from PIXELS: a vector of WIDTH times HEIGHT times four bytes,

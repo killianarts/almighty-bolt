@@ -9,6 +9,7 @@
                     #+win32 (#:device #:almighty-bolt/render/d3d11/device)
                     #+win32 (#:renderer #:almighty-bolt/render/d3d11/renderer)
                     #+win32 (#:image-atlas #:almighty-bolt/render/d3d11/image-atlas)
+                    #+win32 (#:image-file #:almighty-bolt/platform/windows/wic)
                     (#:dl #:almighty-bolt/display-list)
                     (#:image #:almighty-bolt/image)
                     (#:png #:almighty-bolt/machine/png)))
@@ -419,7 +420,18 @@ texel at 1, 2 is half transparent."
         (assert-equal '(200 120 40 255) (pixel pixels 4 0 0))
         (assert-equal (pixel pixels 4 3 1) (pixel pixels 4 0 0))))))
 
-#+darwin                                ; image files are read by Core Graphics; WIC is to come
+(define-test a-png-file-reads-as-its-pixels-on-every-platform ()
+  ;; t/fixtures/images/test-image@2x.png is the test image, written once by the PNG writer of macOS
+  ;; (zlib's): read by Core Graphics or by WIC it is the same image, premultiplied, within the
+  ;; rounding of the half transparent texel, so the reading does not lean on the writing.
+  (let ((read (image-file:load-image (asdf:system-relative-pathname
+                                      "almighty-bolt" "t/fixtures/images/test-image@2x.png"))))
+    (assert-equal '(4 4 2f0) (list (image:image-pixel-width read) (image:image-pixel-height read)
+                                   (image:image-scale read)))
+    (assert-true (every (lambda (a b) (<= (abs (- a b)) 1))
+                        (image:image-pixels (test-image)) (image:image-pixels read))
+                 (image:image-pixels read))))
+
 (define-test an-image-file-reads-as-its-pixels-and-its-name-gives-its-scale ()
   ;; The test image written as a PNG (blue, green, red and alpha, as the writer takes them) and
   ;; read back is the same image: the same size and, premultiplied, the same pixels, within the
@@ -451,7 +463,6 @@ texel at 1, 2 is half transparent."
            (assert-equal 3f0 (image:image-scale (image-file:load-image plain :scale 3))))
       (uiop:delete-directory-tree directory :validate t :if-does-not-exist :ignore))))
 
-#+darwin
 (define-test a-file-that-is-not-an-image-says-so ()
   (let ((source (asdf:system-relative-pathname "almighty-bolt" "almighty-bolt.asd")))
     (assert-error 'error (image-file:load-image source))

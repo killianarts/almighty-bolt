@@ -1,5 +1,6 @@
 (defpackage #:almighty-bolt/machine/png
   (:use #:cl)
+  #+win32 (:local-nicknames (#:wic #:almighty-bolt/platform/windows/wic))
   (:export #:png-octets
            #:write-png))
 
@@ -7,12 +8,15 @@
 
 ;;; A PNG writer, for looking at what was drawn: a screenshot goes to a person or to an agent, over a
 ;;; socket, and a window's pixels uncompressed are megabytes. The deflating is the system's zlib, which
-;;; is part of macOS, so that no Lisp library is needed.
+;;; is part of macOS, so that no Lisp library is needed. Windows has no zlib of its own, and its
+;;; imaging component writes the PNG there.
 
+#-win32
 (cffi:define-foreign-library libz
   (:darwin "libz.dylib")
   (:unix (:or "libz.so.1" "libz.so")))
 
+#-win32
 (cffi:use-foreign-library libz)
 
 (defvar *crc-table*
@@ -48,6 +52,7 @@
                  data
                  (u32-bytes (logxor #xFFFFFFFF (crc32 data (crc32 type-bytes)))))))
 
+#-win32
 (defun zlib-compress (raw)
   "RAW as a zlib stream, deflated by the system's zlib."
   (declare (type (simple-array (unsigned-byte 8) (*)) raw))
@@ -68,6 +73,8 @@
 (defun png-octets (width height bgra)
   "A PNG of WIDTH by HEIGHT pixels, as a vector of bytes, from BGRA, a vector of four bytes a
 pixel (blue, green, red, alpha), row by row from the top."
+  #+win32 (wic:png-octets width height bgra)
+  #-win32
   (let* ((row (* 4 width))
          (raw (make-array (* height (1+ row)) :element-type '(unsigned-byte 8)
                                               :initial-element 0)))

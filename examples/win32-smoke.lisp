@@ -3,7 +3,8 @@
 ;;;; while nothing is asked for, and one when another thread asks; the mouse's presses, clicks and
 ;;;; wheel at the right points; a resize; keys pressed (through SendInput, as a keyboard would) in a
 ;;;; text field, with Control as the key of shortcuts and of moving by a word, and AltGr typing; copy
-;;;; and paste through the system's clipboard; the pointer's shape over a field and off it; the app
+;;;; and paste through the system's clipboard; the pointer's shape over a field and off it; an image
+;;;; file read; the app
 ;;;; made again when code is compiled; work handed to the windows' thread; and the loop stopping when
 ;;;; the window closes, and starting again. From the
 ;;;; repository root, on the desktop of a person who is signed in (a session over SSH has no desktop):
@@ -448,6 +449,11 @@ input, so a press of Alt comes first."
           (host:close-host :host beside)
           (check "closing another leaves the loop running too" (eq (host:event-loop-state) :running)))))
     (check-keyboard)
+    (let ((read (bolt:load-image (asdf:system-relative-pathname "almighty-bolt"
+                                                                "t/fixtures/images/test-image@2x.png"))))
+      (check "load-image reads a PNG, at the scale its name gives"
+             (and (= (image:image-pixel-width read) 4) (= (image:image-scale read) 2))
+             read))
     ;; Hot reload, through the windows' queue.
     (compile 'redefined '(lambda () 2))
     (check "compiling a definition makes the app again"

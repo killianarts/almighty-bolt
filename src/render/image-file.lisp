@@ -17,14 +17,6 @@
   "kCGImageAlphaPremultipliedLast with kCGBitmapByteOrder32Big: the bytes red, green, blue and
 alpha, in that order.")
 
-(defun scale-from-name (file)
-  "The pixels a point that FILE's name says: 2 for one whose name ends in @2x (as in
-\"icon@2x.png\"), 3 for @3x, and otherwise 1."
-  (let ((name (pathname-name file)))
-    (cond ((and name (>= (length name) 3) (string-equal "@2x" name :start2 (- (length name) 3))) 2)
-          ((and name (>= (length name) 3) (string-equal "@3x" name :start2 (- (length name) 3))) 3)
-          (t 1))))
-
 (defun load-image (path &key scale)
   "The image in the file at PATH, as MAKE-IMAGE makes one. SCALE is how many pixels it has to a
 point; by default 2 if the file's name ends in @2x, 3 if in @3x, and otherwise 1. Read an image
@@ -67,5 +59,5 @@ once, not each frame: each one read is a new image to copy to the GPU."
                            (:double (float width 1d0)) (:double (float height 1d0))
                            (:ulong picture))
                  (cf:ccall "CGContextRelease" :void (:ulong context))))
-             (image:make-premultiplied-image width height pixels (or scale (scale-from-name file))))
+             (image:make-premultiplied-image width height pixels (or scale (image:scale-from-name file))))
         (cf:cf-release picture)))))
