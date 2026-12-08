@@ -71,7 +71,8 @@
                    (:file "window")
                    (:file "clipboard")
                    (:file "wic")
-                   (:file "file-dialog")))))
+                   (:file "file-dialog")
+                   (:file "uia")))))
                (:module "text"
                 :serial t
                 :components

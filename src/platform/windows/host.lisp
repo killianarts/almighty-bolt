@@ -11,6 +11,8 @@
                     (#:clipboard #:almighty-bolt/platform/windows/clipboard)
                     (#:wic #:almighty-bolt/platform/windows/wic)
                     (#:file-dialog #:almighty-bolt/platform/windows/file-dialog)
+                    (#:uia #:almighty-bolt/platform/windows/uia)
+                    (#:screen-reader #:almighty-bolt/screen-reader)
                     (#:device #:almighty-bolt/render/d3d11/device)
                     (#:renderer #:almighty-bolt/render/d3d11/renderer)
                     (#:image-atlas #:almighty-bolt/render/d3d11/image-atlas)
@@ -123,7 +125,9 @@ Direct3D renderer's image atlas. FONTS keeps the fonts made, by name and then by
                      (:constructor %make-win-host)
                      (:conc-name win-host-))
   (window nil)
-  (swap-chain nil))
+  (swap-chain nil)
+  ;; What a screen reader reads of the window (src/platform/windows/uia.lisp).
+  (bridge nil))
 
 (defun make-host (instance device &key (capacity 65536) (ring-capacity 4096) (scale 2) (atlas-size 1024)
                                     (image-atlas-size 2048) phases (kept-state (kept:make-kept-state)))
@@ -225,6 +229,9 @@ took input asks the other windows for one (see REQUEST-OTHER-FRAMES)."
           (window:set-window-cursor window (app-instance:context-cursor (host:host-context host)))
           ;; The window's menu bar has the app's menus (each window has its own on Windows).
           (window:set-window-menus window (app-instance:app-menus (host:host-app host)))
+          ;; What a screen reader reads may have changed.
+          (when (win-host-bridge host)
+            (screen-reader:frame-presented (win-host-bridge host)))
           (device:report-debug-messages device)
           (when (> builds 1)
             (host:request-other-frames host)))))))
@@ -233,7 +240,9 @@ took input asks the other windows for one (see REQUEST-OTHER-FRAMES)."
 
 (defun window-closed (host)
   "HOST's window has been destroyed: the host forgets it, and the loop stops if it was the last."
-  (unwind-protect (host:window-closing host)
+  (unwind-protect (progn (when (win-host-bridge host)
+                           (uia:release-bridge (win-host-bridge host)))
+                         (host:window-closing host))
     (let ((swap-chain (win-host-swap-chain host)))
       (setf (win-host-swap-chain host) nil
             (host:host-wake host) nil)
@@ -310,6 +319,22 @@ through a message-only window (see ui-queue).")
   (sb-thread:make-thread body :name "windows")
   nil)
 
+(defun make-bridge (host window)
+  "The bridge that shows a screen reader what HOST's WINDOW shows: the tree of the app the host has
+when it is asked (the app may have been made again), and a press that is a click there, posted so
+that UI Automation's call returns first."
+  (flet ((later (click)
+           (lambda (x y)
+             (let ((thunk (lambda () (funcall click host x y))))
+               (if (ui-queue:queue-running-p)
+                   (ui-queue:run-on-ui-thread-later thunk)
+                   (funcall thunk))))))
+    (uia:make-bridge (window:window-hwnd window)
+                     :tree (lambda () (app-instance:accessibility-tree (host:host-app host)))
+                     :press (later #'host:click-at)
+                     :secondary-press (later #'host:secondary-click-at)
+                     :scale (lambda () (window:window-scale window)))))
+
 (defmethod host:make-host-window ((platform windows-platform) instance &key title width height capacity
                                                                            kept-state)
   ;; The window first, whose scale the glyph atlas is rasterized at (as on macOS, the scale it has
@@ -323,11 +348,16 @@ through a message-only window (see ui-queue).")
                                      :on-close (lambda () (when host (window-closed host)))
                                      :text-input (lambda ()
                                                    (and host (app-instance:context-text-input-p
-                                                              (host:host-context host))))))
+                                                              (host:host-context host))))
+                                     :get-object (lambda (wparam lparam)
+                                                   (and host (win-host-bridge host)
+                                                        (uia:answer-get-object (win-host-bridge host)
+                                                                               wparam lparam)))))
          (hwnd (window:window-hwnd window)))
     (setf host (make-host instance device :capacity capacity :kept-state kept-state
                                           :scale (window:window-scale window))
           (win-host-window host) window
+          (win-host-bridge host) (make-bridge host window)
           (win-context-windowed (host:host-context host)) t)
     (multiple-value-bind (pixel-width pixel-height) (window:window-pixel-size window)
       (setf (win-host-swap-chain host) (device:make-swap-chain device hwnd pixel-width pixel-height)))

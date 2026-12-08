@@ -33,6 +33,7 @@
            #:window-rect
            #:rect-at
            #:screen-to-client
+           #:client-to-screen
            #:adjust-window-rect
            #:window-dpi
            #:set-process-dpi-aware
@@ -92,6 +93,7 @@
            #:+vk-down+
            #:+vk-delete+
            #:+wm-setcursor+
+           #:+wm-getobject+
            #:+wm-command+
            #:+htclient+
            #:+wm-keydown+
@@ -213,6 +215,7 @@
 (defconstant +vk-delete+ #x2E)
 
 (defconstant +wm-setcursor+ #x0020)
+(defconstant +wm-getobject+ #x003D)
 (defconstant +wm-command+ #x0111)
 (defconstant +htclient+ 1)
 (defconstant +wm-keydown+ #x0100)
@@ -401,6 +404,15 @@ WM_QUIT, -1 for an error."
     (setf (cffi:foreign-slot-value p '(:struct point) 'x) x
           (cffi:foreign-slot-value p '(:struct point) 'y) y)
     (cffi:foreign-funcall "ScreenToClient" :pointer hwnd :pointer p :int32)
+    (values (cffi:foreign-slot-value p '(:struct point) 'x)
+            (cffi:foreign-slot-value p '(:struct point) 'y))))
+
+(defun client-to-screen (hwnd x y)
+  "The point X, Y of HWND's client area on the screen, as two values."
+  (cffi:with-foreign-object (p '(:struct point))
+    (setf (cffi:foreign-slot-value p '(:struct point) 'x) x
+          (cffi:foreign-slot-value p '(:struct point) 'y) y)
+    (cffi:foreign-funcall "ClientToScreen" :pointer hwnd :pointer p :int32)
     (values (cffi:foreign-slot-value p '(:struct point) 'x)
             (cffi:foreign-slot-value p '(:struct point) 'y))))
 

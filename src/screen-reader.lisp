@@ -53,6 +53,7 @@
            #:press-item
            #:show-item-menu
            #:nudge-item
+           #:slide-item
            #:item-at
            #:frame-presented
            #:release-bridge))
@@ -207,9 +208,9 @@ done: one that has no menu, is not enabled, or was taken away, is not pressed."
                (+ (item-y item) (/ (item-height item) 2)))
       t)))
 
-(defun nudge-item (item direction)
-  "Move the slider ITEM a twentieth of its range up (DIRECTION 1) or down (-1), the step of an arrow key,
-by pressing where the value then is, as a hand would. True if that is a change."
+(defun slide-item (item target)
+  "Move the slider ITEM to the value TARGET, kept between its ends, by pressing where that value is
+shown, as a hand would. True if that is a change."
   (let ((bridge (item-bridge item))
         (minimum (item-minimum item))
         (maximum (item-maximum item))
@@ -218,7 +219,7 @@ by pressing where the value then is, as a hand would. True if that is a change."
     (when (and (item-current-p item)
                (item-enabled item)
                (realp value) (realp minimum) (realp maximum) (> maximum minimum))
-      (let ((target (max minimum (min maximum (+ value (* direction (/ (- maximum minimum) 20)))))))
+      (let ((target (max minimum (min maximum target))))
         (when (/= target value)
           (let* ((thumb (item-thumb-width item))
                  (travel (max 1d0 (- (item-width item) thumb)))
@@ -227,6 +228,15 @@ by pressing where the value then is, as a hand would. True if that is a change."
                      (+ (item-x item) (/ thumb 2) (* fraction travel))
                      (+ (item-y item) (/ (item-height item) 2)))
             t))))))
+
+(defun nudge-item (item direction)
+  "Move the slider ITEM a twentieth of its range up (DIRECTION 1) or down (-1), the step of an arrow key,
+by pressing where the value then is, as a hand would. True if that is a change."
+  (let ((minimum (item-minimum item))
+        (maximum (item-maximum item))
+        (value (item-value item)))
+    (and (realp value) (realp minimum) (realp maximum)
+         (slide-item item (+ value (* direction (/ (- maximum minimum) 20)))))))
 
 ;;; --- making the items from the tree ---
 

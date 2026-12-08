@@ -36,6 +36,9 @@
   ;; Called with no arguments: true while the app takes text, when a key that types is given to it as
   ;; text (WM_CHAR) and not as a key.
   (text-input (constantly nil) :type function)
+  ;; Called with WM_GETOBJECT's wparam and lparam, returns the message's result, or NIL to leave it to
+  ;; Windows: how a screen reader is given what the window shows (src/platform/windows/uia.lisp).
+  (get-object (constantly nil) :type function)
   ;; True after a key that types was given to the app as a key (a shortcut), until the next key goes
   ;; down: the WM_CHAR TranslateMessage makes of it is not text.
   (drop-char nil)
@@ -377,6 +380,8 @@ over it after (WM_SETCURSOR)."
                                                   :menu (car (svref items index))
                                                   :item (cdr (svref items index))))))
        0)
+      ((= message win32:+wm-getobject+)
+       (or (funcall (window-get-object window) wparam lparam) (default)))
       ((= message win32:+wm-close+)
        (win32:destroy-window hwnd)
        0)
@@ -409,10 +414,11 @@ over it after (WM_SETCURSOR)."
 ;;; --- making, showing and closing a window ---
 
 (defun make-window (&key (title "almighty-bolt") (width 800) (height 600) event-handler on-paint on-close
-                      text-input)
+                      text-input get-object)
   "A window, not shown yet, whose client area is WIDTH by HEIGHT points, called TITLE. EVENT-HANDLER is
 called with each of its events, ON-PAINT with no arguments when it is to be drawn, ON-CLOSE when it
-has been destroyed, and TEXT-INPUT, with no arguments, to ask whether the app takes text. Call on the
+has been destroyed, TEXT-INPUT, with no arguments, to ask whether the app takes text, and GET-OBJECT
+with WM_GETOBJECT's wparam and lparam, for its result or NIL (see WINDOW-GET-OBJECT). Call on the
 windows' thread."
   (unless *dpi-aware*
     (win32:set-process-dpi-aware)
@@ -421,7 +427,8 @@ windows' thread."
   (let* ((window (%make-window :event-handler (or event-handler (constantly nil))
                                :on-paint (or on-paint (constantly nil))
                                :on-close (or on-close (constantly nil))
-                               :text-input (or text-input (constantly nil))))
+                               :text-input (or text-input (constantly nil))
+                               :get-object (or get-object (constantly nil))))
          (hwnd (let ((*creating* window))
                  (win32:create-window "AlmightyBoltWindow" title))))
     (setf (window-hwnd window) hwnd

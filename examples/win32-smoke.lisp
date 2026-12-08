@@ -5,7 +5,8 @@
 ;;;; text field, with Control as the key of shortcuts and of moving by a word, and AltGr typing; copy
 ;;;; and paste through the system's clipboard; the pointer's shape over a field and off it; an image
 ;;;; file read; the Save and Open dialogs, answered with keys; the app's menus in the window's menu
-;;;; bar, chosen by their shortcuts, the mouse's message and the keyboard; the app
+;;;; bar, chosen by their shortcuts, the mouse's message and the keyboard; what UI Automation reads of
+;;;; a window and does to it, from another process, as Narrator does; the app
 ;;;; made again when code is compiled; work handed to the windows' thread; and the loop stopping when
 ;;;; the window closes, and starting again. From the
 ;;;; repository root, on the desktop of a person who is signed in (a session over SSH has no desktop):
@@ -317,6 +318,164 @@ input, so a press of Alt comes first."
       (check "F10, Down and Return choose the first item from the keyboard" (chosen "Save") *menu-chosen*))
     (bolt:close-window host)))
 
+(defvar *reader-count* 0 "How many times the reading app's Count button was pressed.")
+(defvar *reader-loud* nil)
+(defvar *reader-level* 25d0)
+(defvar *reader-pick* 0)
+
+(defun make-reading-app ()
+  (lambda ()
+    (bolt:column (:gap 8)
+      (bolt:label (princ-to-string *reader-count*) :id :count)
+      (when (bolt:button "Count" :id :count-button)
+        (incf *reader-count*))
+      (setf *reader-loud* (bolt:checkbox "Loud" *reader-loud* :id :loud))
+      (setf *reader-level* (bolt:slider *reader-level* 0 100 :id :level))
+      (setf *reader-pick* (bolt:choice '("Low" "High") *reader-pick* :id :pick))
+      (bolt:text-field "Ada" :id :name :width 200)
+      (bolt:button "Off" :id :off :enabled nil)
+      ;; Last, so that nothing moves when it goes.
+      (when (zerop *reader-count*)
+        (bolt:label "Soon gone" :id :gone)))))
+
+(defparameter *reading-script* "
+param([long]$hwnd)
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$ErrorActionPreference = 'Stop'
+$A = [System.Windows.Automation.AutomationElement]
+$walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+$win = $A::FromHandle([IntPtr]$hwnd)
+function Walk($e, $depth) {
+  $c = $walker.GetFirstChild($e)
+  while ($c -ne $null) {
+    $p = $c.Current
+    $r = $p.BoundingRectangle
+    $patterns = ($c.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName -replace 'PatternIdentifiers.Pattern','' }) -join ','
+    'node|{0}|{1}|{2}|{3}|{4}|{5},{6},{7},{8}|{9}|{10}' -f $depth, $p.AutomationId, $p.ControlType.ProgrammaticName, $p.Name, $p.IsEnabled, [int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height, $patterns, (($c.GetRuntimeId()) -join '.')
+    Walk $c ($depth + 1)
+    $c = $walker.GetNextSibling($c)
+  }
+}
+function ById($id) {
+  $win.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+    (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, $id)))
+}
+function Pattern($e, $type) { $e.GetCurrentPattern($type::Pattern) }
+function Failure($caught) {
+  $e = $caught.Exception
+  while ($e.InnerException -ne $null) { $e = $e.InnerException }
+  $e.GetType().Name
+}
+'window|{0}|{1}' -f $win.Current.Name, $win.Current.ControlType.ProgrammaticName
+Walk $win 0
+$button = ById 'count-button'
+$r = $button.Current.BoundingRectangle
+'point|' + $A::FromPoint((New-Object System.Windows.Point(($r.X + $r.Width / 2), ($r.Y + $r.Height / 2)))).Current.AutomationId
+'value|' + (Pattern (ById 'name') ([System.Windows.Automation.ValuePattern])).Current.Value
+(ById 'name').SetFocus()
+Start-Sleep -Milliseconds 700
+'focus|' + $A::FocusedElement.Current.AutomationId
+$gone = ById 'gone'
+$runtime = ($button.GetRuntimeId()) -join '.'
+(Pattern $button ([System.Windows.Automation.InvokePattern])).Invoke()
+(Pattern (ById 'loud') ([System.Windows.Automation.TogglePattern])).Toggle()
+(Pattern (ById 'level') ([System.Windows.Automation.RangeValuePattern])).SetValue(75)
+(Pattern (ById 'pick.1') ([System.Windows.Automation.SelectionItemPattern])).Select()
+try { (Pattern (ById 'off') ([System.Windows.Automation.InvokePattern])).Invoke(); 'off|invoked' }
+catch { 'off|' + (Failure $_) }
+Start-Sleep -Milliseconds 1500
+'count|' + (ById 'count').Current.Name
+'loud|' + (Pattern (ById 'loud') ([System.Windows.Automation.TogglePattern])).Current.ToggleState
+'level|' + (Pattern (ById 'level') ([System.Windows.Automation.RangeValuePattern])).Current.Value
+'pick|' + (Pattern (ById 'pick.1') ([System.Windows.Automation.SelectionItemPattern])).Current.IsSelected
+'same|' + ($runtime -eq ((ById 'count-button').GetRuntimeId() -join '.'))
+# Asked as a native client asks (Current.Name gives a default when the provider says it is gone).
+try { 'gone|' + $gone.GetCurrentPropertyValue($A::NameProperty, $true) } catch { 'gone|' + (Failure $_) }
+"
+  "What a client of UI Automation in another process (as Narrator is) reads of the reading app's window,
+and does to it, one line each: a kind, then what it found, split by bars.")
+
+(defun read-window (hwnd)
+  "Run *READING-SCRIPT* for the window HWND: its lines, split at the bars."
+  (let ((script (merge-pathnames "bolt-smoke-reading.ps1" (uiop:temporary-directory))))
+    (with-open-file (out script :direction :output :if-exists :supersede)
+      (write-string *reading-script* out))
+    (let ((output (uiop:run-program (list "powershell" "-NoProfile" "-ExecutionPolicy" "Bypass" "-File"
+                                          (namestring script) (princ-to-string (cffi:pointer-address hwnd)))
+                                    :output :string :error-output :output :ignore-error-status t)))
+      (loop :for line :in (uiop:split-string output :separator '(#\Newline))
+            :for trimmed := (string-trim '(#\Return #\Space) line)
+            :when (plusp (length trimmed))
+              :collect (uiop:split-string trimmed :separator "|")))))
+
+(defun click-screen (x y)
+  "Press and let go of the primary button at X, Y pixels on the screen, as a mouse would."
+  (cffi:foreign-funcall "SetCursorPos" :int32 x :int32 y :int32)
+  ;; INPUT is 40 bytes: its type (0, the mouse), then MOUSEINPUT at 8, whose flags are at 20.
+  (cffi:with-foreign-object (buffer :uint8 80)
+    (dotimes (i 80) (setf (cffi:mem-aref buffer :uint8 i) 0))
+    (setf (cffi:mem-ref buffer :uint32 20) 2         ; MOUSEEVENTF_LEFTDOWN
+          (cffi:mem-ref buffer :uint32 60) 4)        ; MOUSEEVENTF_LEFTUP
+    (cffi:foreign-funcall "SendInput" :uint32 2 :pointer buffer :int32 40 :uint32)))
+
+(defun check-screen-reader ()
+  (let* ((host (bolt:open-window #'make-reading-app :title "Win32 reading" :width 320 :height 340))
+         (hwnd (hwnd host)))
+    (check "the reading window opens, in front" (and (host:wait-for-first-frame host) (bring-to-front hwnd)))
+    (let* ((lines (read-window hwnd))
+           (nodes (remove "node" lines :key #'first :test-not #'string=)))
+      (flet ((node (id) (find id nodes :key #'third :test #'string=))
+             (said (kind) (second (assoc kind lines :test #'string=))))
+        (check "UI Automation reads the window by its title, as Windows gives it"
+               (equal (assoc "window" lines :test #'string=) '("window" "Win32 reading" "ControlType.Window"))
+               (assoc "window" lines :test #'string=))
+        (check "and each widget in it, by its id, kind and name"
+               (and (equal (subseq (node "count") 3 6) '("ControlType.Text" "0" "True"))
+                    (equal (subseq (node "count-button") 3 6) '("ControlType.Button" "Count" "True"))
+                    (equal (subseq (node "loud") 3 5) '("ControlType.CheckBox" "Loud"))
+                    (equal (subseq (node "level") 3 4) '("ControlType.Slider"))
+                    (equal (subseq (node "pick") 3 4) '("ControlType.Group"))
+                    (equal (subseq (node "pick.1") 3 5) '("ControlType.RadioButton" "High"))
+                    (equal (subseq (node "name") 3 4) '("ControlType.Edit")))
+               (mapcar #'node '("count" "count-button" "loud" "level" "pick" "pick.1" "name")))
+        (check "an option of a choice is inside it"
+               (and (equal (second (node "pick")) "0") (equal (second (node "pick.1")) "1")))
+        (check "each with the patterns that work it"
+               (and (equal (nth 7 (node "count-button")) "Invoke")
+                    (equal (nth 7 (node "loud")) "Toggle")
+                    (equal (nth 7 (node "level")) "RangeValue")
+                    (equal (nth 7 (node "pick.1")) "SelectionItem")
+                    (equal (nth 7 (node "name")) "Value")
+                    (equal (nth 7 (node "count")) ""))
+               (mapcar (lambda (id) (nth 7 (node id))) '("count-button" "loud" "level" "pick.1" "name" "count")))
+        (check "a button that is off says so" (equal (nth 5 (node "off")) "False") (node "off"))
+        (check "a point finds the widget under it" (equal (said "point") "count-button") (said "point"))
+        (check "a field's value is its text" (equal (said "value") "Ada") (said "value"))
+        (check "a field given the focus by a screen reader has the keyboard" (equal (said "focus") "name")
+               (said "focus"))
+        (check "Invoke presses a button" (and (equal (said "count") "1") (= *reader-count* 1))
+               (list (said "count") *reader-count*))
+        (check "Toggle checks a check box" (and (equal (said "loud") "On") *reader-loud*) (said "loud"))
+        (check "a slider is set to a value"
+               (and (said "level") (< 73 (parse-integer (said "level") :junk-allowed t) 77) (< 73 *reader-level* 77))
+               (list (said "level") *reader-level*))
+        (check "Select chooses an option" (and (equal (said "pick") "True") (= *reader-pick* 1)) (said "pick"))
+        (check "a button that is off is not pressed" (equal (said "off") "ElementNotEnabledException")
+               (said "off"))
+        (check "a widget is the same element after frames" (equal (said "same") "True") (said "same"))
+        (check "one that went away answers that it is not there"
+               (equal (said "gone") "ElementNotAvailableException") (said "gone"))
+        ;; Where UI Automation says a widget is, a mouse presses it: the rectangle is on the screen,
+        ;; in its pixels.
+        (destructuring-bind (x y width height)
+            (mapcar #'parse-integer (uiop:split-string (nth 6 (node "count-button")) :separator ","))
+          (click-screen (+ x (floor width 2)) (+ y (floor height 2)))
+          (check "the rectangle it gives a widget is where the widget is on the screen"
+                 (wait-for (lambda () (= *reader-count* 2)) 3)
+                 (list x y width height *reader-count*)))))
+    (bolt:close-window host)))
+
 (defun check-keyboard ()
   (let* ((host (bolt:open-window #'make-typing-app :title "Win32 keys" :width 400 :height 120))
          (hwnd (hwnd host))
@@ -576,6 +735,7 @@ input, so a press of Alt comes first."
     (check-keyboard)
     (check-file-dialogs)
     (check-menus)
+    (check-screen-reader)
     (let ((read (bolt:load-image (asdf:system-relative-pathname "almighty-bolt"
                                                                 "t/fixtures/images/test-image@2x.png"))))
       (check "load-image reads a PNG, at the scale its name gives"
