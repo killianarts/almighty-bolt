@@ -190,7 +190,7 @@
   :components ((:module "t"
                 :serial t
                 :components
-                ((:file "app" :if-feature :darwin)
+                ((:file "app")
                  (:file "emacs")
                  (:module "ui"
                   :serial t
@@ -223,7 +223,7 @@
                     ;; Run every test package, then fail the build (and so
                     ;; `make test`) if any test failed or signalled an error.
                     (let* ((results
-                             (loop :for package :in '(#+darwin :almighty-bolt/t/app
+                             (loop :for package :in '(:almighty-bolt/t/app
                                                       :almighty-bolt/t/ui/widgets
                                                       :almighty-bolt/t/emacs
                                                       #+darwin :almighty-bolt/t/platform/macos/objc

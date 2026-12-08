@@ -12,16 +12,18 @@
                     (#:gallery #:almighty-bolt-examples/gallery)
                     (#:theme #:almighty-bolt/ui/theme)
                     (#:host #:almighty-bolt/host)
-                    (#:macos-host #:almighty-bolt/platform/macos/host)
-                    (#:device #:almighty-bolt/render/metal/device)
-                    (#:target #:almighty-bolt/render/metal/target)
-                    (#:renderer #:almighty-bolt/render/metal/renderer)
-                    (#:atlas #:almighty-bolt/render/metal/glyph-atlas)
-                    (#:image-atlas #:almighty-bolt/render/metal/image-atlas)
-                    (#:objc #:almighty-bolt/platform/macos/objc)
-                    (#:window #:almighty-bolt/platform/macos/window)
-                    (#:view #:almighty-bolt/platform/macos/view)
-                    (#:a11y #:almighty-bolt/platform/macos/accessibility)))
+                    ;; The tests that read what VoiceOver reads, press keys through AppKit or draw
+                    ;; with Metal are the Mac's (#+darwin); the rest run on every platform.
+                    #+darwin (#:macos-host #:almighty-bolt/platform/macos/host)
+                    #+darwin (#:device #:almighty-bolt/render/metal/device)
+                    #+darwin (#:target #:almighty-bolt/render/metal/target)
+                    #+darwin (#:renderer #:almighty-bolt/render/metal/renderer)
+                    #+darwin (#:atlas #:almighty-bolt/render/metal/glyph-atlas)
+                    #+darwin (#:image-atlas #:almighty-bolt/render/metal/image-atlas)
+                    #+darwin (#:objc #:almighty-bolt/platform/macos/objc)
+                    #+darwin (#:window #:almighty-bolt/platform/macos/window)
+                    #+darwin (#:view #:almighty-bolt/platform/macos/view)
+                    #+darwin (#:a11y #:almighty-bolt/platform/macos/accessibility)))
 
 (in-package #:almighty-bolt/t/app)
 
@@ -413,6 +415,7 @@ its presses, a label outside the area, and what was chosen last."
     (m:click session :role :menu-item :name "Copy")
     (assert-equal "Copy" (s:node-name (node-of screen :last)))))
 
+#+darwin                                ; elsewhere a press with Control down is a press
 (define-test a-control-press-on-a-button-in-the-area-opens-the-menu-and-does-not-press-it ()
   (let ((screen (show 'make-actions)))
     (destructuring-bind (x y w h) (s:node-bounds (node-of screen :press))
@@ -930,27 +933,27 @@ mean nothing was given (the id that is required, and a pressable that is not a t
 never touches the person's."
   (core:context-clipboard-text (screen-context screen)))
 
-(define-test a-field-copies-cuts-and-pastes-with-the-command-keys ()
+(define-test a-field-copies-cuts-and-pastes-with-the-shortcut-keys ()
   (let* ((screen (show 'todo:make-todo))
          (session (screen-session screen)))
     (m:type-text session "Water" :id :draft)
     ;; Nothing is selected, so there is nothing to copy.
-    (m:press-key session :c :modifiers '(:super))
+    (m:press-key session :c :modifiers '(:shortcut))
     (assert-eq nil (clipboard screen))
-    (m:press-key session :a :modifiers '(:super))
-    (m:press-key session :c :modifiers '(:super))
+    (m:press-key session :a :modifiers '(:shortcut))
+    (m:press-key session :c :modifiers '(:shortcut))
     (assert-equal "Water" (clipboard screen))
     (assert-equal "Water" (text-in screen :draft))
     (m:press-key session :right)
-    (m:press-key session :v :modifiers '(:super))
+    (m:press-key session :v :modifiers '(:shortcut))
     (assert-equal "WaterWater" (text-in screen :draft))
-    (m:press-key session :a :modifiers '(:super))
-    (m:press-key session :x :modifiers '(:super))
+    (m:press-key session :a :modifiers '(:shortcut))
+    (m:press-key session :x :modifiers '(:shortcut))
     (assert-equal "" (text-in screen :draft))
     (assert-equal "WaterWater" (clipboard screen))
     ;; What was cut is the app's to see, as typing is.
     (assert-equal "" (s:node-value (m:find-node session :id :draft)))
-    (m:press-key session :v :modifiers '(:super))
+    (m:press-key session :v :modifiers '(:shortcut))
     (m:press-key session :return)
     (assert-equal "WaterWater" (text-in screen 4))))
 
@@ -960,7 +963,7 @@ never touches the person's."
     (core:context-set-clipboard-text (screen-context screen)
                                      (format nil "Feed~%the~c~ccat" #\Return #\Linefeed))
     (m:focus session :id :draft)
-    (m:press-key session :v :modifiers '(:super))
+    (m:press-key session :v :modifiers '(:shortcut))
     (m:press-key session :return)
     (assert-equal "Feed the cat" (text-in screen 4))))
 
@@ -1338,6 +1341,25 @@ inside every clip it is in. (A point away from the corners of a rounded one.)"
 
 ;;; --- several lines of text ---
 
+;;; Going to the ends of the text and of a line: Command with an arrow on a Mac; Control with Home and
+;;; End, and Home and End by themselves, on Windows and Linux.
+
+(defun to-text-start (session)
+  #+darwin (m:press-key session :up :modifiers '(:super))
+  #-darwin (m:press-key session :home :modifiers '(:control)))
+
+(defun to-text-end (session)
+  #+darwin (m:press-key session :down :modifiers '(:super))
+  #-darwin (m:press-key session :end :modifiers '(:control)))
+
+(defun to-line-start (session)
+  #+darwin (m:press-key session :left :modifiers '(:super))
+  #-darwin (m:press-key session :home))
+
+(defun to-line-end (session)
+  #+darwin (m:press-key session :right :modifiers '(:super))
+  #-darwin (m:press-key session :end))
+
 (defun make-notes (&optional (text ""))
   "A text area 200 points wide (23 characters of the test context's 8 points, inside its padding)
 and three lines of 14 tall, and a count of its lines."
@@ -1375,13 +1397,14 @@ and three lines of 14 tall, and a count of its lines."
     (m:press-key session :down)
     (m:press-key session :down)
     (assert-eql 16 (caret-of screen))
-    ;; Up from the first line goes to the start, and Command with Left and Right to the ends of a line.
-    (m:press-key session :up :modifiers '(:super))
+    ;; To the start of the text, and to the ends of a line (Command with the arrows on a Mac, Home, End
+    ;; and Control with them elsewhere).
+    (to-text-start session)
     (assert-eql 0 (caret-of screen))
     (m:press-key session :down)
-    (m:press-key session :right :modifiers '(:super))
+    (to-line-end session)
     (assert-eql 9 (caret-of screen))
-    (m:press-key session :left :modifiers '(:super))
+    (to-line-start session)
     (assert-eql 7 (caret-of screen))
     (m:press-key session :up :modifiers '(:shift))
     (assert-equal '(0 7) (s:node-property (notes screen) :selection))))
@@ -1390,7 +1413,7 @@ and three lines of 14 tall, and a count of its lines."
   (let* ((screen (show 'make-notes))
          (session (screen-session screen)))
     (m:type-text session (make-string 30 :initial-element #\a) :id :notes)
-    (m:press-key session :up :modifiers '(:super))
+    (to-text-start session)
     (m:press-key session :down)
     ;; 23 characters to a line: down from the first is the 24th, which starts the second line; down
     ;; from there is the end.
@@ -1423,7 +1446,7 @@ and three lines of 14 tall, and a count of its lines."
     (m:scroll session :id :notes :dy 1)
     (assert-eql 4f0 (s:node-property (notes screen) :offset))
     (assert-eql 9 (caret-of screen))
-    (m:press-key session :up :modifiers '(:super))
+    (to-text-start session)
     (assert-eql 0f0 (s:node-property (notes screen) :offset))))
 
 (define-test pasting-into-a-text-area-keeps-the-line-breaks ()
@@ -1432,10 +1455,10 @@ and three lines of 14 tall, and a count of its lines."
     (core:context-set-clipboard-text (screen-context screen)
                                      (format nil "a~c~cb~cc" #\Return #\Linefeed #\Return))
     (m:focus session :id :notes)
-    (m:press-key session :v :modifiers '(:super))
+    (m:press-key session :v :modifiers '(:shortcut))
     (assert-equal (format nil "a~%b~%c") (s:node-value (notes screen)))
-    (m:press-key session :a :modifiers '(:super))
-    (m:press-key session :x :modifiers '(:super))
+    (m:press-key session :a :modifiers '(:shortcut))
+    (m:press-key session :x :modifiers '(:shortcut))
     (assert-equal (format nil "a~%b~%c") (clipboard screen))
     (assert-equal "" (s:node-value (notes screen)))))
 
@@ -1521,13 +1544,13 @@ says the line its caret is on, and Mark marks its third line as an error, which 
                                                        (make-string 20 :initial-element #\z))))))
            (session (screen-session screen)))
       (flet ((last-row-start ()
-               (m:press-key session :down :modifiers '(:super))
-               (m:press-key session :left :modifiers '(:super))
+               (to-text-end session)
+               (to-line-start session)
                (- (length (s:node-value (node-of screen :code)))
                   (s:node-property (node-of screen :code) :caret))))
         (m:focus session :id :code)
         (assert-eql 20 (last-row-start))
-        (m:press-key session :up :modifiers '(:super))
+        (to-text-start session)
         (m:type-text session (format nil "q~%"))
         (assert-eql 1 (last-row-start))))))
 
@@ -1611,6 +1634,7 @@ says the line its caret is on, and Mark marks its third line as an error, which 
   ;; The texts that it was asked to have read out, newest first.
   (spoken '()))
 
+#+darwin
 (defun call-with-reader (screen function)
   "Call FUNCTION with a reader of SCREEN, whose bridge says that a screen reader is running and
 notes what it is asked to post. After each frame the reader's bridge is told, as the host does."
@@ -1660,15 +1684,18 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
           (setf (screen-after-draw screen) nil)
           (a11y:release-bridge bridge))))))
 
+#+darwin
 (defmacro with-reader ((reader screen) &body body)
   `(call-with-reader ,screen (lambda (,reader) ,@body)))
 
+#+darwin
 (defun ns-list (array)
   (if (zerop array)
       '()
       (loop :for index :below (objc:msg-send :ulong array "count")
             :collect (objc:msg-send :id array "objectAtIndex:" (:ulong index)))))
 
+#+darwin
 (defun ns-value (object)
   "What an NSString (a Lisp string) or an NSNumber (a double) holds, or NIL for nothing."
   (cond ((zerop object) nil)
@@ -1678,10 +1705,12 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
          (objc:msg-send :double object "doubleValue"))
         (t :something-else)))
 
+#+darwin
 (defun elements (reader)
   "What the view says its accessibility children are."
   (ns-list (objc:msg-send :id (reader-view reader) "accessibilityChildren")))
 
+#+darwin
 (defun element-named (reader id)
   "The child of the view with the accessibility identifier of ID (an id of the app)."
   (let ((name (string-downcase (princ-to-string id))))
@@ -1690,6 +1719,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
                  (ns-value (objc:msg-send :id element "accessibilityIdentifier")))
           :test #'equal)))
 
+#+darwin
 (defun says (element what)
   (ns-value (objc:msg-send :id element (ecase what
                                          (:role "accessibilityRole")
@@ -1697,9 +1727,11 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
                                          (:value "accessibilityValue")
                                          (:help "accessibilityHelp")))))
 
+#+darwin
 (defun enabled-p (element)
   (objc:msg-send :bool element "isAccessibilityEnabled"))
 
+#+darwin
 (defun press (element)
   (objc:msg-send :bool element "accessibilityPerformPress"))
 
@@ -1711,6 +1743,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
   "What was asked to be read out since this was last asked, oldest first."
   (reverse (prog1 (reader-spoken reader) (setf (reader-spoken reader) '()))))
 
+#+darwin
 (define-test a-screen-reader-reads-the-counter-as-a-number-and-a-button ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -1723,6 +1756,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
         (assert-equal "Count" (says button :label))
         (assert-true (enabled-p button))))))
 
+#+darwin
 (define-test the-window-reaches-the-elements-through-appkit ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -1739,6 +1773,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
         (assert-true (member "count" identifiers :test #'equal))
         (assert-true (member "count-button" identifiers :test #'equal))))))
 
+#+darwin
 (define-test pressing-the-button-as-a-screen-reader-does-counts ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -1750,6 +1785,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
         (assert-equal "3" (says (element-named reader :count) :value))
         (assert-equal "3" (text-in screen :count))))))
 
+#+darwin
 (define-test the-elements-are-where-the-widgets-are-on-the-screen ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -1775,6 +1811,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
                                           expected (list ex ey ew eh))
                                    id expected (list ex ey ew eh)))))))))))))
 
+#+darwin
 (define-test a-point-on-the-screen-finds-the-element-under-it ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -1786,6 +1823,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
           (assert-eql view (objc:msg-send :id view "accessibilityHitTest:"
                                           (:point (- x 5) (- y 5)))))))))
 
+#+darwin
 (define-test a-screen-reader-keeps-the-same-elements-from-frame-to-frame-and-reload-to-reload ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -1810,6 +1848,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
       (label "Nothing to do" :id :note)
       (button "Nope" :id :nope :enabled nil))))
 
+#+darwin
 (define-test a-button-that-is-not-enabled-says-so-and-refuses-to-be-pressed ()
   (let ((screen (show 'make-disabled)))
     (with-reader (reader screen)
@@ -1832,6 +1871,7 @@ screen reader was given are taken away and their places are used again."
         (when (button "Next" :id :next)
           (incf stage))))))
 
+#+darwin
 (define-test an-element-whose-widget-went-away-answers-with-nothing-and-cannot-be-pressed ()
   (let ((screen (show 'make-vanishing)))
     (with-reader (reader screen)
@@ -1854,6 +1894,7 @@ screen reader was given are taken away and their places are used again."
                (assert-false (press here)))
           (objc:release here))))))
 
+#+darwin
 (define-test the-list-is-read-as-a-field-and-check-boxes-and-what-is-typed-is-read-back ()
   (let ((screen (show 'todo:make-todo)))
     (with-reader (reader screen)
@@ -1873,6 +1914,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal 1d0 (says open-window :value))
         (assert-equal "1 left" (text-in screen :left))))))
 
+#+darwin
 (define-test a-screen-reader-is-told-what-changed-and-nothing-else ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -1890,6 +1932,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal '() (told reader))
         (assert-equal "2" (says (element-named reader :count) :value))))))
 
+#+darwin
 (define-test a-screen-reader-is-told-when-things-come-and-when-the-keyboard-moves ()
   (let ((screen (show 'todo:make-todo)))
     (with-reader (reader screen)
@@ -1908,12 +1951,14 @@ screen reader was given are taken away and their places are used again."
                                                  (equal (says element :role) "AXCheckBox"))
                                                (elements reader))))))))
 
+#+darwin
 (define-test with-nothing-holding-the-keyboard-the-view-names-nothing-as-focused ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
       ;; Not the view itself, which is no element: VoiceOver, put there, said "unknown" and was stuck.
       (assert-eql 0 (objc:msg-send :id (reader-view reader) "accessibilityFocusedUIElement")))))
 
+#+darwin
 (define-test a-screen-reader-that-asks-for-the-focus-of-a-field-gives-it-the-keyboard ()
   (let ((screen (show 'todo:make-todo)))
     (with-reader (reader screen)
@@ -1925,6 +1970,7 @@ screen reader was given are taken away and their places are used again."
         (type-text screen "Hello")
         (assert-equal "Hello" (says field :value))))))
 
+#+darwin
 (define-test a-screen-reader-reads-a-text-area-and-can-give-it-the-keyboard ()
   (let ((screen (show (lambda () (make-notes (format nil "one~%two"))))))
     (with-reader (reader screen)
@@ -1936,6 +1982,7 @@ screen reader was given are taken away and their places are used again."
         (type-text screen "!")
         (assert-equal (format nil "one~%two!") (says notes :value))))))
 
+#+darwin
 (define-test a-screen-reader-reads-a-code-view-as-a-text-area-with-what-its-marks-say ()
   (let* ((screen (show (lambda () (make-code (format nil "a~%b~%c")))))
          (session (screen-session screen)))
@@ -1946,6 +1993,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal (format nil "a~%b~%c") (says code :value))
         (assert-equal "Line 3: Unbound variable X." (says code :help))))))
 
+#+darwin
 (define-test a-screen-reader-reads-a-switch-as-a-check-box-and-a-spinner-as-busy ()
   (let ((screen (show 'make-settings)))
     (with-reader (reader screen)
@@ -1958,6 +2006,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal 1d0 (says wifi :value))
         (assert-equal "AXBusyIndicator" (says working :role))))))
 
+#+darwin
 (define-test a-screen-reader-reads-a-dropdown-and-the-rows-of-its-menu-and-presses-one ()
   (let ((screen (show 'make-picker)))
     (with-reader (reader screen)
@@ -1972,6 +2021,7 @@ screen reader was given are taken away and their places are used again."
           (press (third rows))
           (assert-equal "Large" (says (element-named reader :size) :value)))))))
 
+#+darwin
 (define-test a-screen-reader-reads-a-menu-button-and-presses-it-open ()
   (let ((screen (show 'make-actions)))
     (with-reader (reader screen)
@@ -1984,12 +2034,14 @@ screen reader was given are taken away and their places are used again."
                               (remove "AXMenuItem" (elements reader)
                                       :key (lambda (e) (says e :role)) :test-not #'equal)))))))
 
+#+darwin
 (define-test a-screen-reader-gives-a-tooltip-as-the-help-of-its-widget ()
   (let ((screen (show 'make-tips)))
     (with-reader (reader screen)
       (assert-equal "Save the document"
                     (ns-value (objc:msg-send :id (element-named reader :save) "accessibilityHelp"))))))
 
+#+darwin
 (define-test a-screen-reader-reads-a-toast-out-as-it-comes ()
   (let ((screen (show 'make-saver)))
     (with-reader (reader screen)
@@ -1997,6 +2049,7 @@ screen reader was given are taken away and their places are used again."
       (press (element-named reader :save))
       (assert-true (member "Saved 1" (spoken reader) :test #'equal)))))
 
+#+darwin
 (define-test a-screen-reader-reads-a-combo-box-and-can-give-it-the-keyboard ()
   (let ((screen (show 'make-city)))
     (with-reader (reader screen)
@@ -2006,6 +2059,7 @@ screen reader was given are taken away and their places are used again."
         (type-text screen "Ly")
         (assert-equal "Ly" (says (element-named reader :city) :value))))))
 
+#+darwin
 (define-test a-window-that-was-closed-has-nothing-to-read ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -2022,6 +2076,7 @@ screen reader was given are taken away and their places are used again."
                (assert-false (press button)))
           (objc:release button))))))
 
+#+darwin
 (define-test what-goes-wrong-in-telling-a-screen-reader-does-not-stop-the-frame ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -2071,29 +2126,37 @@ screen reader was given are taken away and their places are used again."
       (slider 10 0 100 :id :volume :enabled nil)
       (choice '("A" "B") 0 :id :pair :enabled nil))))
 
+#+darwin
 (defun parts-of (element)
   (ns-list (objc:msg-send :id element "accessibilityChildren")))
 
+#+darwin
 (defun chosen-p (element)
   (objc:msg-send :bool element "isAccessibilitySelected"))
 
+#+darwin
 (defun end-of (element which)
   (ns-value (objc:msg-send :id element (ecase which
                                          (:minimum "accessibilityMinValue")
                                          (:maximum "accessibilityMaxValue")))))
 
+#+darwin
 (defun chosen-parts (element)
   (ns-list (objc:msg-send :id element "accessibilitySelectedChildren")))
 
+#+darwin
 (defun increment (element)
   (objc:msg-send :bool element "accessibilityPerformIncrement"))
 
+#+darwin
 (defun decrement (element)
   (objc:msg-send :bool element "accessibilityPerformDecrement"))
 
+#+darwin
 (defun frame-of (element)
   (multiple-value-list (objc:msg-send :rect element "accessibilityFrame")))
 
+#+darwin
 (define-test a-screen-reader-reads-sliders-bars-choices-lists-and-drawings ()
   (let ((screen (show 'make-gallery)))
     (with-reader (reader screen)
@@ -2131,6 +2194,7 @@ screen reader was given are taken away and their places are used again."
   "True if GOT is WANT, to within what a press on a slider (a point in single precision) can say."
   (< (abs (- want got)) 1d-3))
 
+#+darwin
 (define-test a-screen-reader-moves-a-slider-up-and-down-a-step-at-a-time ()
   (let ((screen (show 'make-gallery)))
     (with-reader (reader screen)
@@ -2152,6 +2216,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal 0d0 (says volume :value))
         (assert-false (decrement volume))))))
 
+#+darwin
 (define-test a-screen-reader-picks-an-option-and-a-row-by-pressing-them ()
   (let ((screen (show 'make-gallery)))
     (with-reader (reader screen)
@@ -2168,6 +2233,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal (list two) (chosen-parts numbers))
         (assert-equal '(nil t nil) (mapcar #'chosen-p (parts-of numbers)))))))
 
+#+darwin
 (define-test a-list-shows-a-screen-reader-the-rows-that-show-and-keeps-them-when-it-scrolls ()
   (let ((screen (show 'make-gallery)))
     (with-reader (reader screen)
@@ -2198,6 +2264,7 @@ screen reader was given are taken away and their places are used again."
                (assert-eq nil (says one :label)))
           (objc:release one))))))
 
+#+darwin
 (define-test a-screen-reader-is-told-when-a-slider-moves-and-when-a-choice-is-made ()
   (let ((screen (show 'make-gallery)))
     (with-reader (reader screen)
@@ -2218,6 +2285,7 @@ screen reader was given are taken away and their places are used again."
           (assert-true (member (list numbers :selection-changed) told :test #'equal))
           (assert-eql 1 (count-if (lambda (each) (eq (second each) :selection-changed)) told)))))))
 
+#+darwin
 (define-test the-parts-are-inside-what-they-are-parts-of-and-a-point-finds-the-part ()
   (let ((screen (show 'make-gallery)))
     (with-reader (reader screen)
@@ -2240,6 +2308,7 @@ screen reader was given are taken away and their places are used again."
                         (objc:msg-send :id view "accessibilityHitTest:"
                                        (:point (+ x (/ width 2)) (+ y (/ height 2)))))))))))
 
+#+darwin
 (define-test a-slider-and-a-choice-that-are-not-enabled-say-so-and-refuse ()
   (let ((screen (show 'make-locked)))
     (with-reader (reader screen)
@@ -2300,6 +2369,7 @@ screen reader was given are taken away and their places are used again."
             (assert-equal "9" (text-in screen :whole-value))))
         (assert-false warned)))))
 
+#+darwin
 (define-test the-system-is-told-once-something-has-asked-for-the-screen-and-not-before ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -2332,6 +2402,7 @@ and another live label that comes with the first press."
         (when (button "Press" :id :press)
           (incf presses))))))
 
+#+darwin
 (define-test a-live-text-is-read-out-when-it-changes-and-nothing-else-is ()
   (let ((screen (show 'make-notices)))
     (with-reader (reader screen)
@@ -2353,6 +2424,7 @@ and another live label that comes with the first press."
       (click screen :press)
       (assert-equal '("Saved 2" "Message 2") (spoken reader)))))
 
+#+darwin
 (define-test the-count-is-read-out-when-a-screen-reader-presses-the-button ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -2362,6 +2434,7 @@ and another live label that comes with the first press."
         (press button)
         (assert-equal '("1" "2") (spoken reader))))))
 
+#+darwin
 (define-test the-system-takes-every-kind-of-notification-for-an-element ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -2377,6 +2450,7 @@ and another live label that comes with the first press."
         (press (element-named reader :count-button))
         (assert-equal "1" (says count :value))))))
 
+#+darwin
 (define-test the-system-takes-an-announcement-through-the-window ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -2390,6 +2464,7 @@ and another live label that comes with the first press."
         (press (element-named reader :count-button))
         (assert-equal "1" (says (element-named reader :count) :value))))))
 
+#+darwin
 (define-test a-screen-reader-is-told-where-things-went-when-the-layout-shifts ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -2422,6 +2497,7 @@ and another live label that comes with the first press."
             (assert-true (member button (third layout)))
             (assert-true (member count (third layout)))))))))
 
+#+darwin
 (define-test a-thing-that-comes-is-not-told-to-have-moved-and-the-ones-it-pushes-are ()
   (let ((screen (show 'make-notices)))
     (with-reader (reader screen)
@@ -2552,6 +2628,7 @@ and another live label that comes with the first press."
 
 (defparameter *label-theme* :dark)
 
+#+darwin
 (define-test a-theme-with-another-font-lays-its-text-out-again ()
   ;; With the real text engine (the fake one measures every font alike): only the font's name
   ;; changes, so nothing but the theme says that the label is not as wide as it was.
@@ -2929,6 +3006,7 @@ the theme's.")
       (with-theme ((make-theme :font-size *typed-size*))
         (paragraph "The quick brown fox jumps over the lazy dog, 0123456789." :id :typed)))))
 
+#+darwin
 (defun draw-on-host (host instance)
   "Build a frame of INSTANCE on HOST and draw it into a texture of its own; its pixels."
   (let ((context (host:host-context host))
@@ -2943,6 +3021,7 @@ the theme's.")
       (renderer:wait-for-last-frame (host:host-renderer host))
       (target:read-pixels target))))
 
+#+darwin
 (define-test an-atlas-that-fills-up-starts-again-and-draws-the-same ()
   ;; A small atlas, so that a few sizes fill it, as each letter of a long font name typed into the
   ;; theme designer did: every one is a new font, whose glyphs are rasterized again.
@@ -3421,6 +3500,7 @@ left, left to right."
     (key screen #\Tab)
     (assert-false (text-input-rect screen))))
 
+#+darwin
 (defun ns-key-down (characters key-code)
   "An NSEvent of a key going down that typed CHARACTERS, with no modifier."
   (objc:msg-send :id (objc:objc-class "NSEvent")
@@ -3429,6 +3509,7 @@ left, left to right."
                  (:id (objc:ns-string characters)) (:id (objc:ns-string characters)) (:bool nil)
                  (:ushort key-code)))
 
+#+darwin
 (define-test a-key-pressed-in-a-window-reaches-a-field-through-the-input-method ()
   ;; The view of a window that is not shown, asking the app's context whether it takes text, as a
   ;; window's does; a key goes to its keyDown: as AppKit sends it.
@@ -3527,6 +3608,7 @@ left, left to right."
                           (canvas 10 10 (lambda (&rest arguments) (declare (ignore arguments)))
                                   :id :bad :cursor :hourglass))))))
 
+#+darwin
 (define-test the-view-shows-each-cursor-the-system-has ()
   (objc:with-masked-float-traps
     (objc:with-autorelease-pool
@@ -3579,6 +3661,7 @@ left, left to right."
     (key screen #\z :shortcut)
     (assert-equal "" (value-of screen :field))))
 
+#+darwin
 (define-test the-edit-menu-gives-the-app-the-keys-of-its-commands ()
   (objc:with-masked-float-traps
     (objc:with-autorelease-pool
@@ -4382,6 +4465,7 @@ left, left to right."
       (m:press-key session :left :modifiers '(:control :shift))
       (assert-true (search "(:tabs :alpha :gamma :alpha)" (layout)) (layout)))))
 
+#+darwin
 (defun every-element (reader)
   "Every element of the reader's view, at any depth."
   (let ((all '()))
@@ -4391,12 +4475,14 @@ left, left to right."
       (mapc #'walk (elements reader)))
     (nreverse all)))
 
+#+darwin
 (defun element-anywhere (reader id)
   (let ((name (string-downcase (princ-to-string id))))
     (find name (every-element reader)
           :key (lambda (element) (ns-value (objc:msg-send :id element "accessibilityIdentifier")))
           :test #'equal)))
 
+#+darwin
 (defun show-menu (element)
   "Ask ELEMENT to show its menu, if it is of the class that has one. (NSAccessibilityElement's own
 answer, for one that has none, is not to be called in a window that is not shown: it ends the
@@ -4405,6 +4491,7 @@ process.)"
               (ns-value (objc:msg-send :id element "className")))
        (objc:msg-send :bool element "accessibilityPerformShowMenu")))
 
+#+darwin
 (define-test a-screen-reader-shows-a-tab-s-menu-and-moves-the-pane-with-it ()
   (let ((screen (show 'make-docked)))
     (with-reader (reader screen)
@@ -4927,6 +5014,7 @@ app pane lays out its app in the frame after the one it first appears in, when i
       (m:set-value session "L" :id :size)
       (assert-equal "L" (s:node-value (inner-node :size))))))
 
+#+darwin
 (defun element-inside (element id)
   "The element inside ELEMENT, at any depth, with the accessibility identifier of ID."
   (let ((name (string-downcase (princ-to-string id))))
@@ -4938,6 +5026,7 @@ app pane lays out its app in the frame after the one it first appears in, when i
       (search-in element)
       nil)))
 
+#+darwin
 (define-test a-screen-reader-reads-and-works-what-is-in-an-app-in-a-pane ()
   (let ((screen (show-with-pane 'make-gauges-outer)))
     (with-reader (reader screen)
@@ -5303,6 +5392,7 @@ rectangle that is its rectangle."
                                 #x00ff00ff))
                     (image-commands screen)))))
 
+#+darwin
 (define-test an-image-drawn-in-a-window-starts-on-a-whole-pixel ()
   ;; As a glyph does, so that at its own size it is its pixels one for one: at two pixels a point,
   ;; a quarter point is rounded to a half, and its size is kept. An image drawn twice is copied to
@@ -5336,6 +5426,7 @@ rectangle that is its rectangle."
       (pressable (:id :run)
         (image *icon* :id :run-icon :tint "#000000" :label "Run")))))
 
+#+darwin
 (define-test a-labelled-image-is-read-by-its-label-and-one-without-is-not-read ()
   ;; A screen reader reads an image by its label; one without is decoration; a pressable that is
   ;; only an icon is called what the icon's label says, as one thing, not two.
@@ -5376,6 +5467,7 @@ rectangle that is its rectangle."
       (loop :for i :from 0 :below 3
             :do (image (nth (mod (+ *first-image* i) (length *images*)) *images*) :id i)))))
 
+#+darwin
 (define-test an-image-atlas-that-fills-up-starts-again-and-draws-the-same ()
   ;; An image atlas that holds nine of the images (three rows of three), and frames that show three new ones at a time: it fills up and is emptied, and the
   ;; image painted in the first frame and kept is copied in again. The last frame is what a host
@@ -5717,7 +5809,7 @@ rectangle that is its rectangle."
     ;; The canvas that asks for the keyboard is not given it.
     (assert-false (s:node-property (m:find-node session :id :area) :focused))
     ;; A shortcut and the dialog's Escape: taken by nothing in it.
-    (m:press-key session :k :modifiers '(:super))
+    (m:press-key session :k :modifiers '(:shortcut))
     (m:press-key session :escape)
     ;; A press where the dialog's button is drawn: the dialog does not take the pointer.
     (click screen :in-dialog)
@@ -6063,6 +6155,7 @@ compiler made can stay on its stack, where the garbage collector takes it to be 
     (setf *seen-window* (this-window))
     (label "Mine" :id :mine)))
 
+#+darwin
 (define-test an-app-names-its-own-window ()
   ;; The window a host draws in is the host, as OPEN-WINDOW returns it, so what the app sees in its
   ;; frame can be closed with CLOSE-WINDOW or put a window BESIDE it (the smoke check does both in
