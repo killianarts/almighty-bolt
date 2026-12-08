@@ -45,7 +45,10 @@
 
 (defconstant +root-object-id+ -25 "UiaRootObjectId: what WM_GETOBJECT asks for UI Automation's sake.")
 (defconstant +append-runtime-id+ 3 "UiaAppendRuntimeId.")
-(defconstant +provider-options+ #x21 "ProviderOptions_ServerSideProvider | ProviderOptions_UseComThreading.")
+(defconstant +provider-options+ #x22
+  "ProviderOptions_ServerSideProvider (2) | ProviderOptions_UseComThreading (#x20). With 1, which is
+ClientSideProvider, every property and action worked, but UI Automation took the providers for a
+client's proxies and delivered none of their events.")
 
 ;;; The interfaces a provider has, in the order of their slots.
 (defconstant +simple+ 0)
@@ -131,7 +134,10 @@
   (cffi:inc-pointer (provider-pointer provider) (* 8 slot)))
 
 (defun hand-out (provider out &optional (slot +simple+))
-  "Write PROVIDER's interface in SLOT to OUT, a reference the caller now holds; null for NIL."
+  "Write PROVIDER's interface in SLOT to OUT, a reference the caller now holds; null for NIL. The slot
+is the interface the method returns: UI Automation calls the methods of the one it asked for on what
+it is given, without asking for it again (a fragment's root given as its IRawElementProviderSimple
+had its GetFocus called as GetPatternProvider)."
   (setf (cffi:mem-ref out :pointer)
         (if provider
             (progn (add-reference provider)
@@ -388,7 +394,7 @@ says the provider has nothing to say, so that UI Automation gives its default)."
             ;; FirstChild, LastChild
             (3 (let ((first (first (children provider)))) (and first (item-provider first))))
             (4 (let ((last (car (last (children provider))))) (and last (item-provider last)))))))
-    (hand-out found out)))
+    (hand-out found out +fragment+)))
 
 (define-method fragment-runtime-id +fragment+ ((out :pointer))
   ;; The window's comes from Windows's provider; an item's is its number, which it keeps across
@@ -426,18 +432,18 @@ says the provider has nothing to say, so that UI Automation gives its default)."
   nil)
 
 (define-method fragment-root +fragment+ ((out :pointer))
-  (hand-out (root-provider bridge) out))
+  (hand-out (root-provider bridge) out +fragment-root+))
 
 ;;; IRawElementProviderFragmentRoot (the window's)
 
 (define-method root-element-at +fragment-root+ ((x :double) (y :double) (out :pointer))
   (let ((found (screen-reader:item-at bridge x y)))
-    (hand-out (if found (item-provider found) provider) out)))
+    (hand-out (if found (item-provider found) provider) out +fragment+)))
 
 (define-method root-focus +fragment-root+ ((out :pointer))
   (screen-reader:ensure-fresh bridge)
   (let ((focused (screen-reader:focused-item bridge)))
-    (hand-out (and focused (item-provider focused)) out)))
+    (hand-out (and focused (item-provider focused)) out +fragment+)))
 
 ;;; The control patterns. What one does is done by a press where the item is, as a hand would.
 
@@ -548,6 +554,88 @@ says the provider has nothing to say, so that UI Automation gives its default)."
                       (table 7 'range-set 'range-value 'range-read-only 'range-maximum 'range-minimum
                              'range-large-change 'range-small-change))))))
 
+;;; --- telling UI Automation what changed ---
+
+(defun listening-p ()
+  "True if a client of UI Automation (a screen reader, among others) listens for events."
+  (/= 0 (cffi:foreign-funcall "UiaClientsAreListening" :int32)))
+
+(defun changed-property (item)
+  "The property that tells of a change of ITEM's value, and its value now, or NIL."
+  (let ((value (screen-reader:item-value item)))
+    (case (screen-reader:item-role item)
+      (:static-text (values 30005 (item-name item)))                    ; Name
+      ((:text-field :combo-box :text-area :pop-up-button :splitter)    ; Value.Value
+       (values 30045 (if value (screen-reader:text-of value) "")))
+      (:checkbox (values 30086 (if (eql value 1) 1 0)))                 ; Toggle.ToggleState
+      ((:slider :progress-bar) (values 30047 (if (realp value) (float value 1d0) 0d0))) ; RangeValue.Value
+      (:radio-button (values 30079 (boolean-value (screen-reader:item-selected item))))))) ; SelectionItem.IsSelected
+
+(defun raise-event (provider event)
+  (cffi:foreign-funcall "UiaRaiseAutomationEvent" :pointer (interface-pointer provider +simple+)
+                                                  :int32 event :int32))
+
+(defun raise-property (provider property value)
+  ;; The VARIANTs are passed by value, which both of Windows's 64-bit conventions do as a pointer to
+  ;; a copy. The value it had before is not kept: it is said to be empty.
+  (cffi:with-foreign-objects ((old :uint8 24) (new :uint8 24))
+    (set-variant old nil)
+    (set-variant new value)
+    (prog1 (cffi:foreign-funcall "UiaRaiseAutomationPropertyChangedEvent"
+                                 :pointer (interface-pointer provider +simple+) :int32 property
+                                 :pointer old :pointer new :int32)
+      (cffi:foreign-funcall "VariantClear" :pointer new :int32))))
+
+(defun post (bridge thing notification &optional elements)
+  "Tell UI Automation that NOTIFICATION (as SCREEN-READER:BRIDGE-POSTER is given it) happened to THING,
+an item's provider, or the window (its handle). Nothing is told when no client listens."
+  (when (listening-p)
+    (if (provider-p thing)
+        (let ((item (provider-item thing)))
+          (case notification
+            (:focused-changed (raise-event thing 20005))              ; AutomationFocusChanged
+            (:value-changed
+             (multiple-value-bind (property value) (changed-property item)
+               (when property
+                 (raise-property thing property value)))
+             ;; An option that became the chosen one is selected.
+             (when (and (eq (screen-reader:item-role item) :radio-button) (screen-reader:item-selected item))
+               (raise-event thing 20012)))                            ; SelectionItem.ElementSelected
+            ;; A list whose chosen row changed: the row is selected.
+            (:selection-changed
+             (let ((row (find-if #'screen-reader:item-selected (screen-reader:item-children item))))
+               (when row
+                 (raise-event (item-provider row) 20012))))))
+        ;; Things came or went in the window (a layout change that names things is about where they
+        ;; are, which a client asks for when it needs it).
+        (let ((root (gethash bridge *roots*)))
+          (when (and root (eq notification :layout-changed) (null elements))
+            ;; The window's runtime id, which Windows's provider gives it: 42 (UiaHwndRuntimeId) and its
+            ;; handle, as the ids read of its elements begin.
+            (cffi:with-foreign-object (runtime-id :int32 2)
+              (setf (cffi:mem-aref runtime-id :int32 0) 42
+                    (cffi:mem-aref runtime-id :int32 1)
+                    (ldb (byte 32 0) (cffi:pointer-address (screen-reader:bridge-target bridge))))
+              ;; StructureChangeType_ChildrenInvalidated
+              (cffi:foreign-funcall "UiaRaiseStructureChangedEvent"
+                                    :pointer (interface-pointer root +simple+) :int32 2
+                                    :pointer runtime-id :int32 2 :int32)))))))
+
+(defun announce (bridge text)
+  "Have a screen reader read TEXT out now, wherever it is: a notification of the window's. Returns the
+HRESULT."
+  (if (zerop (length text))
+      +s-ok+
+      (let ((display (bstr text))
+            (activity (bstr "almighty-bolt")))
+        (unwind-protect
+             ;; NotificationKind_Other, NotificationProcessing_All
+             (cffi:foreign-funcall "UiaRaiseNotificationEvent"
+                                   :pointer (interface-pointer (root-provider bridge) +simple+)
+                                   :int32 4 :int32 2 :pointer display :pointer activity :int32)
+          (cffi:foreign-funcall "SysFreeString" :pointer display :void)
+          (cffi:foreign-funcall "SysFreeString" :pointer activity :void)))))
+
 ;;; --- the bridge ---
 
 (defun make-bridge (hwnd &key tree press secondary-press scale)
@@ -555,13 +643,23 @@ says the provider has nothing to say, so that UI Automation gives its default)."
 semantic tree; PRESS and SECONDARY-PRESS press at a point in points from the top left of the window
 (they are called on the windows' thread, and post what they do); SCALE returns the window's pixels
 to a point."
-  (screen-reader:make-bridge
-   :target hwnd :tree tree :press press :secondary-press secondary-press
-   :convert (lambda (x y width height)
-              (let ((scale (funcall scale)))
-                (multiple-value-bind (left top) (win32:client-to-screen hwnd 0 0)
-                  (values (+ left (* x scale)) (+ top (* y scale)) (* width scale) (* height scale)))))
-   :make-element #'make-element :drop-element #'drop-element))
+  (let ((bridge (screen-reader:make-bridge
+                 :target hwnd :tree tree :press press :secondary-press secondary-press
+                 :convert (lambda (x y width height)
+                            (let ((scale (funcall scale)))
+                              (multiple-value-bind (left top) (win32:client-to-screen hwnd 0 0)
+                                (values (+ left (* x scale)) (+ top (* y scale))
+                                        (* width scale) (* height scale)))))
+                 :make-element #'make-element :drop-element #'drop-element
+                 :assistive #'listening-p)))
+    (setf (screen-reader:bridge-poster bridge)
+          (lambda (thing notification &optional elements)
+            (post bridge thing notification elements))
+          (screen-reader:bridge-announcer bridge)
+          (lambda (target text)
+            (declare (ignore target))
+            (announce bridge text)))
+    bridge))
 
 (defun signed-32 (n)
   (let ((n (ldb (byte 32 0) n)))

@@ -26,6 +26,7 @@
            #:make-host
            #:win-host-window
            #:win-host-swap-chain
+           #:win-host-bridge
            #:*clear-color*))
 
 (in-package #:almighty-bolt/platform/windows/host)

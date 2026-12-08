@@ -33,7 +33,8 @@
                     (#:clipboard #:almighty-bolt/platform/windows/clipboard)
                     (#:device #:almighty-bolt/render/d3d11/device)
                     (#:renderer #:almighty-bolt/render/d3d11/renderer)
-                    (#:windows-host #:almighty-bolt/platform/windows/host)))
+                    (#:windows-host #:almighty-bolt/platform/windows/host)
+                    (#:screen-reader #:almighty-bolt/screen-reader)))
 
 (in-package #:almighty-bolt-examples/win32-smoke)
 
@@ -326,7 +327,7 @@ input, so a press of Alt comes first."
 (defun make-reading-app ()
   (lambda ()
     (bolt:column (:gap 8)
-      (bolt:label (princ-to-string *reader-count*) :id :count)
+      (bolt:label (princ-to-string *reader-count*) :id :count :live t)
       (when (bolt:button "Count" :id :count-button)
         (incf *reader-count*))
       (setf *reader-loud* (bolt:checkbox "Loud" *reader-loud* :id :loud))
@@ -362,6 +363,71 @@ function ById($id) {
     (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, $id)))
 }
 function Pattern($e, $type) { $e.GetCurrentPattern($type::Pattern) }
+# What the window tells of its changes, heard as a screen reader hears it: through UI Automation's
+# own client (the managed one follows the focus by WinEvents, which a window that draws itself does
+# not send, and hears no notifications). Its interfaces are declared in C#, each method in its slot
+# of the table (from uiautomationclient.h), the ones not called standing in as M<slot>.
+function Slots($first, $last, $real) {
+  ($first..$last | ForEach-Object { if ($real.ContainsKey($_)) { $real[$_] } else { 'void M' + $_ + '();' } }) -join \"`n\"
+}
+$automationSlots = Slots 3 68 @{
+  6 = 'IUIAutomationElement ElementFromHandle(IntPtr hwnd);'
+  32 = 'void AddAutomationEventHandler(int eventId, IUIAutomationElement element, int scope, IntPtr cacheRequest, IUIAutomationEventHandler handler);'
+  34 = 'void AddPropertyChangedEventHandlerNativeArray(IUIAutomationElement element, int scope, IntPtr cacheRequest, IUIAutomationPropertyChangedEventHandler handler, [MarshalAs(UnmanagedType.LPArray)] int[] properties, int count);'
+  37 = 'void AddStructureChangedEventHandler(IUIAutomationElement element, int scope, IntPtr cacheRequest, IUIAutomationStructureChangedEventHandler handler);'
+  39 = 'void AddFocusChangedEventHandler(IntPtr cacheRequest, IUIAutomationFocusChangedEventHandler handler);'
+  68 = 'void AddNotificationEventHandler(IUIAutomationElement element, int scope, IntPtr cacheRequest, IUIAutomationNotificationEventHandler handler);'
+}
+$elementSlots = Slots 3 29 @{ 29 = 'string CurrentAutomationId { [return: MarshalAs(UnmanagedType.BStr)] get; }' }
+Add-Type -TypeDefinition @\"
+using System;
+using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+[ComImport, Guid(\"d22108aa-8ac5-49a5-837b-37bbb3d7591e\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IUIAutomationElement {
+$elementSlots
+}
+[ComImport, Guid(\"146c3c17-f12e-4e22-8c27-f894b9b79c69\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IUIAutomationEventHandler { void HandleAutomationEvent(IUIAutomationElement sender, int eventId); }
+[ComImport, Guid(\"40cd37d4-c756-4b0c-8c6f-bddfeeb13b50\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IUIAutomationPropertyChangedEventHandler { void HandlePropertyChangedEvent(IUIAutomationElement sender, int propertyId, object newValue); }
+[ComImport, Guid(\"e81d1b4e-11c5-42f8-9754-e7036c79f054\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IUIAutomationStructureChangedEventHandler { void HandleStructureChangedEvent(IUIAutomationElement sender, int changeType, [MarshalAs(UnmanagedType.SafeArray, SafeArraySubType = VarEnum.VT_I4)] int[] runtimeId); }
+[ComImport, Guid(\"c270f6b5-5c69-4290-9745-7a7f97169468\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IUIAutomationFocusChangedEventHandler { void HandleFocusChangedEvent(IUIAutomationElement sender); }
+[ComImport, Guid(\"c7cb2637-e6c2-4d0c-85de-4948c02175c7\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IUIAutomationNotificationEventHandler { void HandleNotificationEvent(IUIAutomationElement sender, int kind, int processing, [MarshalAs(UnmanagedType.BStr)] string text, [MarshalAs(UnmanagedType.BStr)] string activity); }
+[ComImport, Guid(\"25f700c8-d816-4057-a9dc-3cbdee77e256\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IUIAutomation5 {
+$automationSlots
+}
+public class Heard : IUIAutomationEventHandler, IUIAutomationPropertyChangedEventHandler,
+    IUIAutomationStructureChangedEventHandler, IUIAutomationFocusChangedEventHandler, IUIAutomationNotificationEventHandler {
+  public static ConcurrentQueue<string> Lines = new ConcurrentQueue<string>();
+  // Held here, as long as the process runs: let go of, the automation object takes its handlers
+  // with it when it is collected.
+  static Heard listener;
+  static IUIAutomation5 automation;
+  static IUIAutomationElement window;
+  static string Id(IUIAutomationElement e) { try { return e.CurrentAutomationId; } catch (Exception) { return \"?\"; } }
+  public void HandleAutomationEvent(IUIAutomationElement s, int id) { Lines.Enqueue(\"heard|event|\" + Id(s) + \"|\" + id); }
+  public void HandlePropertyChangedEvent(IUIAutomationElement s, int id, object v) { Lines.Enqueue(\"heard|property|\" + Id(s) + \"|\" + id + \"|\" + v); }
+  public void HandleStructureChangedEvent(IUIAutomationElement s, int type, int[] runtimeId) { Lines.Enqueue(\"heard|structure|\" + type); }
+  public void HandleFocusChangedEvent(IUIAutomationElement s) { Lines.Enqueue(\"heard|focus|\" + Id(s)); }
+  public void HandleNotificationEvent(IUIAutomationElement s, int kind, int processing, string text, string activity) { Lines.Enqueue(\"heard|notification|\" + text); }
+  public static void Listen(long hwnd) {
+    automation = (IUIAutomation5)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid(\"e22ad333-b25f-460c-83d0-0581107395c9\")));
+    window = automation.ElementFromHandle(new IntPtr(hwnd));
+    listener = new Heard();
+    // TreeScope_Subtree (7): the window and everything in it.
+    automation.AddFocusChangedEventHandler(IntPtr.Zero, listener);
+    automation.AddPropertyChangedEventHandlerNativeArray(window, 7, IntPtr.Zero, listener, new int[] { 30005, 30045, 30086, 30047, 30079 }, 5);
+    automation.AddStructureChangedEventHandler(window, 7, IntPtr.Zero, listener);
+    automation.AddAutomationEventHandler(20012, window, 7, IntPtr.Zero, listener);
+    automation.AddNotificationEventHandler(window, 7, IntPtr.Zero, listener);
+  }
+}
+\"@
 function Failure($caught) {
   $e = $caught.Exception
   while ($e.InnerException -ne $null) { $e = $e.InnerException }
@@ -369,6 +435,11 @@ function Failure($caught) {
 }
 'window|{0}|{1}' -f $win.Current.Name, $win.Current.ControlType.ProgrammaticName
 Walk $win 0
+[Heard]::Listen($hwnd)
+# What the listener holds must outlive a collection.
+[GC]::Collect()
+[GC]::WaitForPendingFinalizers()
+Start-Sleep -Milliseconds 500
 $button = ById 'count-button'
 $r = $button.Current.BoundingRectangle
 'point|' + $A::FromPoint((New-Object System.Windows.Point(($r.X + $r.Width / 2), ($r.Y + $r.Height / 2)))).Current.AutomationId
@@ -392,6 +463,7 @@ Start-Sleep -Milliseconds 1500
 'same|' + ($runtime -eq ((ById 'count-button').GetRuntimeId() -join '.'))
 # Asked as a native client asks (Current.Name gives a default when the provider says it is gone).
 try { 'gone|' + $gone.GetCurrentPropertyValue($A::NameProperty, $true) } catch { 'gone|' + (Failure $_) }
+[Heard]::Lines.ToArray()
 "
   "What a client of UI Automation in another process (as Narrator is) reads of the reading app's window,
 and does to it, one line each: a kind, then what it found, split by bars.")
@@ -401,7 +473,10 @@ and does to it, one line each: a kind, then what it found, split by bars.")
   (let ((script (merge-pathnames "bolt-smoke-reading.ps1" (uiop:temporary-directory))))
     (with-open-file (out script :direction :output :if-exists :supersede)
       (write-string *reading-script* out))
-    (let ((output (uiop:run-program (list "powershell" "-NoProfile" "-ExecutionPolicy" "Bypass" "-File"
+    (let ((output (uiop:run-program ;; In a multithreaded apartment, as a screen reader's client is: in PowerShell's usual
+                                    ;; single-threaded one, events come through the thread's messages, which
+                                    ;; a script that sleeps never takes.
+                                    (list "powershell" "-MTA" "-NoProfile" "-ExecutionPolicy" "Bypass" "-File"
                                           (namestring script) (princ-to-string (cffi:pointer-address hwnd)))
                                     :output :string :error-output :output :ignore-error-status t)))
       (loop :for line :in (uiop:split-string output :separator '(#\Newline))
@@ -464,6 +539,23 @@ and does to it, one line each: a kind, then what it found, split by bars.")
         (check "a button that is off is not pressed" (equal (said "off") "ElementNotEnabledException")
                (said "off"))
         (check "a widget is the same element after frames" (equal (said "same") "True") (said "same"))
+        (let ((heard (mapcar #'rest (remove "heard" lines :key #'first :test-not #'string=))))
+          (flet ((heard (&rest line) (member line heard :test #'equal)))
+            (check "a client hears the focus come to a field" (heard "focus" "name") heard)
+            (check "and a text's new words, a check box's new state, a slider's new value"
+                   (and (heard "property" "count" "30005" "1")
+                        (heard "property" "loud" "30086" "1")
+                        (find-if (lambda (line)
+                                   (and (= (length line) 4)
+                                        (equal (subseq line 0 3) '("property" "level" "30047"))
+                                        (< 73 (parse-integer (fourth line) :junk-allowed t) 77)))
+                                 heard))
+                   heard)
+            (check "and an option chosen" (and (heard "event" "pick.1" "20012")
+                                               (heard "property" "pick.1" "30079" "True"))
+                   heard)
+            (check "and that things came or went" (heard "structure" "2") heard)
+            (check "and a live text's new words, read out" (heard "notification" "1") heard)))
         (check "one that went away answers that it is not there"
                (equal (said "gone") "ElementNotAvailableException") (said "gone"))
         ;; Where UI Automation says a widget is, a mouse presses it: the rectangle is on the screen,
@@ -474,6 +566,12 @@ and does to it, one line each: a kind, then what it found, split by bars.")
           (check "the rectangle it gives a widget is where the widget is on the screen"
                  (wait-for (lambda () (= *reader-count* 2)) 3)
                  (list x y width height *reader-count*)))))
+    (check "a text is read out by a screen reader, as a notification of the window's"
+           (eql 0 (host:call-on-ui-thread host:*platform*
+                                          (lambda ()
+                                            (funcall (screen-reader:bridge-announcer
+                                                      (windows-host:win-host-bridge host))
+                                                     hwnd "Counted")))))
     (bolt:close-window host)))
 
 (defun check-keyboard ()
@@ -732,10 +830,12 @@ and does to it, one line each: a kind, then what it found, split by bars.")
                         (host:host-open-p beside))))
           (host:close-host :host beside)
           (check "closing another leaves the loop running too" (eq (host:event-loop-state) :running)))))
+    ;; Before the dialogs, which start COM on the windows' thread: UI Automation is read, and its
+    ;; events heard, from a thread where COM was never started, as in an app that opens no dialog.
+    (check-screen-reader)
     (check-keyboard)
     (check-file-dialogs)
     (check-menus)
-    (check-screen-reader)
     (let ((read (bolt:load-image (asdf:system-relative-pathname "almighty-bolt"
                                                                 "t/fixtures/images/test-image@2x.png"))))
       (check "load-image reads a PNG, at the scale its name gives"
