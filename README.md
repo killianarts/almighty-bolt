@@ -5,10 +5,10 @@ cross-platform GUIs as simple as possible without sacrificing performance or
 memory efficiency. Building and understanding interfaces is far easier than in
 other frameworks like McClim, Flutter, GPUI, React, etc.
 
-**Status:** 0.2. macOS only (Apple silicon is what
-it is tested on), SBCL only, one window. Dark and light themes that follow the
-system, and themes of your own. Has an MCP
-interface. Windows and Linux support are planned.
+**Status:** 0.2 is out, and 0.3 is under way. macOS (Apple silicon is what it is
+tested on) and, in 0.3, Windows 11 on ARM64 and x64; SBCL only. Dark and light
+themes that follow the system, and themes of your own. Has an MCP interface.
+Linux support is planned.
 
 ```lisp
 (defpackage #:counter
@@ -60,7 +60,7 @@ below lists them bare.
 
 - **Canvas.** For drawing non-widget elements.
 
-- **Inspector.** While you develop an app, Command-Option-I in its window opens
+- **Inspector.** While you develop an app, Command-Option-I (Control-Shift-I on Windows) in its window opens
   the inspector in a window beside it: pick a widget to see what it is (its
   kind, id, value, place, size and theme), change its value, and change its
   theme while you look.
@@ -79,6 +79,20 @@ make deps       # vend get
 make test       # compile without warnings, then the integration and end-to-end tests
 make smoke      # opens windows: the REPL check, the hot reload check, run-app, more than one window
 ```
+
+On Windows you need Windows 11 (ARM64 or x64), SBCL from sbcl.org (2.6.4 for
+ARM64 and 2.6.11 for x64 are what it is tested with) and the same `vendored/`:
+`vend` has not been tried on Windows, so fetch it with `make deps` on a Mac or
+Linux and copy the tree over. There is no `make`; from the repository:
+
+```sh
+sbcl --non-interactive --no-sysinit --no-userinit --load scripts/test.lisp
+sbcl --non-interactive --no-sysinit --no-userinit --load examples/win32-smoke.lisp
+```
+
+The second opens windows, on the desktop of a person who is signed in, and types
+through Microsoft's Japanese IME, so it wants Japanese among their input
+languages. [On Windows](docs/reference.md#on-windows) says what differs there.
 
 To use it from a Lisp, point ASDF at the repository (so that it finds
 `vendored/` too) and load it:
@@ -241,8 +255,8 @@ editor in [`bench/stress/`](bench/stress) are canvases.
 ## Working an app from a program or an agent
 
 The screen is also a **semantic tree**: every widget says what it is, what it is
-called, what it holds, its state and where it is. VoiceOver reads it, and can
-press and adjust what it reads. Two systems let a program use it.
+called, what it holds, its state and where it is. VoiceOver reads it (Narrator
+on Windows), and can press and adjust what it reads. Two systems let a program use it.
 
 **`almighty-bolt/machine`** is the Lisp side: a session on the open window that
 does what a person's hands do, and returns when the app has answered. There are
@@ -275,7 +289,7 @@ tools and how to point an MCP client at the server
 ## Roadmap
 
 Planned: images and icons, theming (light, dark and custom), multiple windows,
-a widget designer and a GUI designer, and Windows and Linux. The full list, and
+a widget designer and a GUI designer, and Linux. The full list, and
 what comes first, is in [docs/roadmap.md](docs/roadmap.md).
 
 ## Examples

@@ -18,10 +18,25 @@ See [Upgrading to X.Y](../upgrading.md) if you are moving from X.(Y-1).
 
 ## Platform and compatibility
 
-- Supported OSes and GPU APIs.
-- Supported SBCL (and Coalton) versions.
+- macOS on Apple silicon, with Metal, as before.
+- New: Windows 11 on ARM64 and x64, with Direct3D 11 and DirectWrite (see [Windows](#windows)). Tested on Windows 11 on ARM64, in a virtual machine; Windows 10, and an x64 PC, have not been tried.
+- SBCL 2.6. On Windows, 2.6.4 for ARM64 and 2.6.11 for x64 (run under Windows's emulation) are what it is tested with.
 
 ## What's new in X.Y
+
+### Windows
+
+almighty-bolt runs on Windows 11, on ARM64 and x64: the same app, the same widgets and the same tests, drawn with Direct3D 11 and DirectWrite. What differs is what people expect on Windows, and the [reference](../reference.md#on-windows) has it all.
+
+- Control is the key of shortcuts: `(bolt:shortcut #\s :shortcut)` is Control-S there, Control with an arrow moves by a word, Control-Y redoes, and the inspector is Control-Shift-I.
+- Each window has a menu bar of its own with the app's menus, chosen by their Control shortcuts, the mouse or Alt and F10.
+- `"System"` is Segoe UI and `"System Mono"` Cascadia Mono (or Consolas). A window is dark or light as the person has Windows's apps, and follows a change.
+- The clipboard, the Open and Save dialogs and image files are Windows's (WIC for images).
+- Narrator reads the window through UI Automation and works it as a hand would: buttons, check boxes, sliders, choices and rows, dropdowns opened and closed, fields typed into; a `:live` label and a toast are read out.
+- What an input method composes is drawn at the caret, its candidates under it.
+- The windows have a thread of their own, so any REPL can open one.
+
+There is no `make` there: `scripts/test.lisp` runs the tests and `examples/win32-smoke.lisp` opens windows (it types through Microsoft's Japanese IME, so it wants Japanese among the person's input languages). `vend` has not been tried on Windows: fetch `vendored/` on a Mac or Linux and copy it.
 
 ### The inspector
 

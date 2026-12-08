@@ -14,6 +14,7 @@ are not listed.
 
 ### Added
 
+- Windows 11, on ARM64 and x64: Direct3D 11 and DirectWrite, Control as the key of shortcuts, each window's own menu bar, the system's clipboard, dialogs, images, dark and light, Narrator through UI Automation, and input methods ([0.3](docs/releases/dev.md#windows)).
 - The studio's Problems, file by file: what saving the view would drop, each file of code that wires it and whether it fits (with the line of its `view` form), and what the image knows; a save that would leave a wire with nothing to wire asks first ([0.3](docs/releases/dev.md#problems-across-files-and-before-a-save)).
 - Light editing of the code in the studio's Wire mode: a clause written for the selected widget, with the code's names to complete what is typed, goes into the code's `view` form and is compiled; Write the Stub for Every Id; Rename an id in the view and in the code that wires it ([0.3](docs/releases/dev.md#wire-light-editing-of-the-code)).
 - The studio's Wire mode lists each id of the view and what the code's `view` form wires of it, or that nothing does; the selected wire's clauses as written, the options the view gives it, when it was last pressed in the app, and Go to the Code ([0.3](docs/releases/dev.md#wire-the-wires)).

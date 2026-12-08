@@ -27,7 +27,10 @@ that is pasted into it becomes a space. The pointer selects as in a Mac text
 field: a press puts the caret, a drag selects, a double-click selects a word and
 a triple-click all of the field, and a drag after a double- or triple-click goes
 on by whole words or lines. A host made without a window (in a test or a replay)
-keeps what is copied to itself, and never touches the clipboard.
+keeps what is copied to itself, and never touches the clipboard. On Windows,
+Control does what Command does here and Control with an arrow moves by a word,
+Control-Y redoes too, and Home and End go to the ends of the line in a text area
+(see [On Windows](#on-windows)).
 
 While a text field, a combo box or a text area has the keyboard, what is typed
 goes through the system's input method, as in a Mac text field. Text comes as it
@@ -36,7 +39,9 @@ Character Viewer), and what Japanese, Chinese or Korean composes is shown at the
 caret, underlined, until it is committed. Only committed text is the app's: the
 value the field returns, and what VoiceOver and the machine interface read.
 Committed text is undone as one edit. A replay script records them as its
-`:text` and `:composition` events.
+`:text` and `:composition` events. On Windows the input method's candidates open
+under the caret, and it is the window's only while something takes text, so an
+input method that is on never takes a key meant for a button or a shortcut.
 
 Every widget that draws text takes `:font`: `label`, `paragraph`, `button`,
 `text-field`, `text-area`, `code-view`, `combo-box`, `checkbox`, `switch`,
@@ -67,7 +72,9 @@ system did not have then is the system's, and the window keeps it.
 `"System"` is the Mac's own font (San Francisco, which the menus and buttons of
 macOS are drawn in) and `"System Mono"` its monospaced design, at any weight:
 `(bolt:label "12 wires" :id :wires :font '("System Mono" :size 11))`. Neither
-has a name of its own that the system can be asked for.
+has a name of its own that the system can be asked for. On Windows `"System"`
+is Segoe UI, which Windows draws its own text in, and `"System Mono"` is
+Cascadia Mono, or Consolas where there is no Cascadia Mono.
 
 A `label` given `:turn :up` is turned a quarter to the left and reads upwards,
 from its bottom, the tops of its letters to the left; `:turn :down` turns it to
@@ -213,7 +220,7 @@ shortcuts, `+modifier-shortcut+`; the others are `:shift`, `:option` (Alt),
 The modifiers must be the ones held, no more; the key is a character or a
 `+key-...+` code. A widget described before it that has the keyboard takes the
 keys it uses first (a text field, the shortcut key with A, C, V, X and Z), and
-the menu bar's (Command-H, -M, -Q and -W) never reach the app. In a pane of a `dock`, a shortcut is heard only
+the menu bar's (Command-H, -M, -Q and -W; Windows has none of these) never reach the app. In a pane of a `dock`, a shortcut is heard only
 while the pane is the active one, so two editors side by side do not both undo.
 
 The window has the menu bar of a Mac app: the application's menu (Hide, Hide
@@ -221,7 +228,9 @@ Others, Show All, Quit), Edit (Undo, Redo, Cut, Copy, Paste, Select All) and
 Window (Minimize, Zoom, Close). A command of the Edit menu, chosen with the
 pointer or by its shortcut, reaches the app as its shortcut's key, so it does
 what that key does in whatever has the keyboard. In a Lisp you work in
-(`open-app`), Quit closes every window and leaves the Lisp running.
+(`open-app`), Quit closes every window and leaves the Lisp running. A window on
+Windows has a menu bar only for the app's own menus (see [Menus](#menus) and
+[On Windows](#on-windows)).
 
 `toast` is a function, not a widget: `(bolt:toast "Saved" :seconds 3)`, called
 anywhere in the app's function (where a button says it was pressed), shows the
@@ -786,13 +795,38 @@ reader follows it), when the picked row of a list changed, and when the keyboard
 moved; before that nothing is worked out until the system asks, and a window at
 rest does no work. (The system's own flag for VoiceOver was found to say no
 inside an app while VoiceOver was running, so it is not what this goes by
-alone.) A list is read as the rows that are showing.
+alone.) A list is read as the rows that are showing. On Windows, Narrator reads the same
+tree (see [Narrator](#narrator)).
 
 VoiceOver says a changed value only for the thing its cursor is on. A `label` or
 `paragraph` given `:live t` is read out, by announcement, whenever its text
 changes, wherever the cursor is: `(bolt:label (princ-to-string count) :id :count
 :live t)`. One that has just appeared is not read out, only one that changes;
 use it for a result, a count or a status, not for text that changes every frame.
+
+### Narrator
+
+On Windows, Narrator, and any other client of UI Automation, reads the same tree,
+through providers the window gives UI Automation: each widget is an element with
+the control type that fits it (Text, Button, Edit, ComboBox for a combo box and
+a dropdown, CheckBox, ProgressBar for a spinner and a progress bar, MenuItem,
+Image, Slider, Separator for a divider, a Group of RadioButtons for a choice and
+TabItems for a tab bar, List and ListItem, Tree and TreeItem), its name, its
+value, whether it is enabled and has the keyboard, its place on the screen in
+pixels, and the widget's `:id` as its AutomationId. An element is the same while
+its widget is on the screen, as with VoiceOver.
+
+What a screen reader does to an element is done as a hand would, by a press
+where it is: Invoke presses a button, a menu item or a menu button; Toggle checks
+a check box; Select chooses an option or a row; a slider is set to a value;
+Expand and Collapse open and close a dropdown or a menu button; and SetValue
+types into a field, in place of what it held (a click on it, the shortcut that
+selects all, then the text). A field can be given the keyboard. A disabled one
+answers that it is not enabled, and one that went away that it is not there.
+While a client listens, the window tells UI Automation when the keyboard moved,
+when a value changed, when an option or a row was chosen and when things came or
+went; a `:live` label's new words and a toast are read out as notifications of
+the window's, wherever Narrator is.
 
 Two other things use the tree, in different systems because they are for
 different people.
@@ -804,6 +838,51 @@ An app can open more windows. `(bolt:open-window 'make-preferences :title "Prefe
 Each window's app is an app of its own, with its own `session-let`. What two windows share is the Lisp they share: a closure that the constructor makes over the first app's variables, or a special variable. A frame in which one window took input (a press, a key, the wheel) draws the others again, so each shows what the other changed; a frame that took none does not, so windows do not keep waking each other. While you are developing (`open-app`, or `run-app` with `:hot` or `:watch-systems`), compiling code makes every window's app again. Closing the app's window leaves the others open, and closing the last one stops the windows' loop; `close-app` closes the app's window only. `(almighty-bolt/machine/host-session:open-session window)` is a machine-interface session on a window that `open-window` returned.
 
 Where a window opens is given to `open-app`, `open-window` and `run-app`. `:top`, `:left`, `:bottom` and `:right` are points from that edge of the screen's usable area (below the menu bar and beside the Dock), as CSS's absolute positioning has them: `(bolt:open-window 'make-palette :top 0 :right 0)` opens in the top right corner. When both `:left` and `:right` are given `:left` is taken, and `:top` before `:bottom`; along an axis that has neither, the window is in the middle. `:beside window` (one that `open-app` or `open-window` returned) opens it next to that window, on its `:side` (`:right`, the default, `:left`, `:above` or `:below`), `:gap` points away (12), with the edges lined up, or on the other side if there is no room. With none of these, the first window opens in the middle of the screen and each after it below and to the right of the last one opened. Wherever a window goes, it is kept on the screen. The inspector opens beside the app's window.
+
+## On Windows
+
+almighty-bolt runs on Windows 11, on ARM64 and x64, through Win32, Direct3D 11
+and DirectWrite, with WIC for image files, UI Automation for screen readers and
+IMM32 for input methods. An app is written once; what differs is what people
+expect on each platform.
+
+- **Keys.** Control is the key of shortcuts, where a Mac has Command:
+  `:shortcut` (`+modifier-shortcut+`) is Control, so `(bolt:shortcut #\s
+  :shortcut)` is Control-S. Control with an arrow or Backspace moves or deletes
+  by a word, where a Mac has Option; Control-Y redoes, as Control-Shift-Z does;
+  Home and End go to the ends of the line in a text area. `:option` is Alt and
+  `:command` the Windows key. AltGr types the character it makes, as text,
+  though Windows gives it as Control and Alt. A press with Control is a press:
+  a secondary press is the right button's.
+- **The inspector** opens with Control-Shift-I.
+- **Menus.** Each window has a menu bar of its own, with the app's `app-menu`
+  menus and nothing else (no application, Edit or Window menu), or none if the
+  app has none. An item's shortcut is Control and its key, with Shift and Alt as
+  it says; Alt or F10 goes to the menu bar, and Alt and a letter open the menu
+  whose title it begins. A window is closed by its close box or Alt-F4.
+- **Fonts.** `"System"` is Segoe UI, `"System Mono"` Cascadia Mono (Consolas
+  where there is none).
+- **Dark and light.** A window is dark or light as the person has Windows's
+  apps (Settings, Personalization, Colours), and follows a change; its title bar
+  does too.
+- **The scale.** Each screen's: a window keeps its size in points when it moves
+  to a screen of another scale.
+- **The clipboard, dialogs and images.** The clipboard is Windows's, its text's
+  lines ending in CR LF for other programs; `open-file-dialog` and
+  `save-file-dialog` are the shell's; image files are read with WIC, and written
+  as PNG.
+- **Screen readers.** Narrator reads and works the window: see
+  [Narrator](#narrator).
+- **Input methods.** What Japanese, Chinese or Korean composes is drawn at the
+  caret, its candidates under it.
+- **Threads.** The windows have a thread of their own, so any REPL can open one,
+  a terminal `sbcl`'s included.
+
+It has been tested on Windows 11 on ARM64, in a virtual machine, with ARM64 SBCL
+2.6.4 and with x64 SBCL 2.6.11 under Windows's emulation; Windows 10, and an x64
+PC, have not been tried. Typing through an input method's own keys has not been
+tested: the window check drives Microsoft's Japanese IME through IMM32, as its
+keys would.
 
 ## Views
 
@@ -900,7 +979,7 @@ a press on a thing in it and a move drags `(:move id)`.
 ("Save As…" :key #\s :shift t)))`, described in the app's function each frame as a widget is,
 puts a menu of the app's own in the menu bar, after the application's menu and before Edit and
 Window. An item is a string, `:separator`, or `(string :key char :shift bool :option bool)` for
-one with a shortcut: Command and the key, with Shift or Option. It returns the item chosen (its
+one with a shortcut: Command and the key, with Shift or Option (Control on Windows, with Shift or Alt). It returns the item chosen (its
 string) on the frame it is chosen, from the menu or by its shortcut, and otherwise `nil`. The menu
 bar has the menus of the window that has the keyboard, as that window's last frame described them;
 it is made again only when they change. Edit and Window are the system's: Undo, Cut, Copy, Paste
@@ -922,7 +1001,7 @@ and when an app's frame is made from the REPL, the error is the caller's, as bef
 
 ## The inspector
 
-While an app is developed (opened with `open-app`, or with `run-app` and `:hot` or `:watch-systems`), Command-Option-I in its window opens the inspector, in a window of its own beside it that closes with it; the keys again, in the app's window, close it. In an app that is delivered (`run-app` alone) the keys are the app's. Its Pick button makes the next press in the app's window pick the widget under the pointer instead of pressing it (Escape, in either window, stops), and an outline follows the pointer while it picks and stays round what it picked. It says what the picked widget is: its kind and role, its id, its name and value, where it is and how big, the theme it is drawn in, whether it is enabled, and what the tree says of its state (a check box's `:checked`, a list's items). For a widget a view drew, it says which view and which of its widgets, and what of it the code gives (`:on-press`, `:text`); the rest is the view's. Where the inspector has a designer beside it (the studio), Edit in the View opens the view there, live, with the widget selected, and with Emacs connected Edit Source and Edit Wiring show its source there (see [The studio and Emacs](#the-studio-and-emacs)). It says it as of the app's last frame, and the pick is kept while the widget is described in the same place, through hot reloads.
+While an app is developed (opened with `open-app`, or with `run-app` and `:hot` or `:watch-systems`), Command-Option-I in its window (Control-Shift-I on Windows) opens the inspector, in a window of its own beside it that closes with it; the keys again, in the app's window, close it. In an app that is delivered (`run-app` alone) the keys are the app's. Its Pick button makes the next press in the app's window pick the widget under the pointer instead of pressing it (Escape, in either window, stops), and an outline follows the pointer while it picks and stays round what it picked. It says what the picked widget is: its kind and role, its id, its name and value, where it is and how big, the theme it is drawn in, whether it is enabled, and what the tree says of its state (a check box's `:checked`, a list's items). For a widget a view drew, it says which view and which of its widgets, and what of it the code gives (`:on-press`, `:text`); the rest is the view's. Where the inspector has a designer beside it (the studio), Edit in the View opens the view there, live, with the widget selected, and with Emacs connected Edit Source and Edit Wiring show its source there (see [The studio and Emacs](#the-studio-and-emacs)). It says it as of the app's last frame, and the pick is kept while the widget is described in the same place, through hot reloads.
 
 It changes the picked widget as a person would, with the machine interface's actions, so the app stays in charge of what it holds: Press for a button, a menu button, a check box, a switch or a dropdown; a field and Set for a text field, a combo box, a text area or a slider (a number); and a button for each option of a choice or a dropdown and each item of a list. What it asks for is done after its frame, on a thread of its own, through a session on the app's window, and if it cannot be (the widget is disabled) the inspector says why.
 

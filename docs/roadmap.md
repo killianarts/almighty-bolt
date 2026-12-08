@@ -64,7 +64,7 @@ the order inside a section is not a schedule. What has shipped is in the
   - **Delivery.** An application bundle (`.app`) with an icon, and signing; and
     a helper for work that goes on in the background while the window stays
     alive.
-- **Platforms.** Windows and Linux. A Coalton library.
+- **Platforms.** Linux (Windows is in 0.3). A Coalton library.
 
 ## almighty-bolt studio
 

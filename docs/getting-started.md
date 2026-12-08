@@ -9,6 +9,7 @@ almighty-bolt opens its window from a thread other than the main one and runs th
 - **Emacs with Sly.** Start with `C-u M-x sly` and pick `sbcl`. (If your `sly-default-lisp` is something else, such as CCL, this library does not run in it, and loading it there stops with a message that says so.) Open a file from the repository first, so that Sly starts in the right directory.
 - **SLIME** with threads works the same way.
 - **A terminal `sbcl`** runs its REPL on the main thread, which is the window's. There, use `run-app` (section 6) and do not expect a REPL while the window is open.
+- **On Windows** the windows have a thread of their own, so any REPL can open one, a terminal `sbcl`'s included.
 
 In the REPL, point ASDF at the repository and load the examples:
 
@@ -24,7 +25,7 @@ In the REPL, point ASDF at the repository and load the examples:
 ```lisp
 (almighty-bolt:open-app 'almighty-bolt-examples/counter:make-counter
                         :title "Counter" :width 360 :height 160)
-;; => #<ALMIGHTY-BOLT/PLATFORM/MACOS/HOST:HOST {...}>
+;; => #<ALMIGHTY-BOLT/PLATFORM/MACOS/HOST:MAC-HOST {...}>   (WINDOWS/HOST:WIN-HOST on Windows)
 ```
 
 A window with a number and a button opens, and the REPL prompt comes back. Click the button a few times. Close the window: Lisp is still running, and the same call opens it again (from the start). `(almighty-bolt:close-app)` closes it from the REPL.
