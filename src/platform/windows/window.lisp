@@ -13,11 +13,18 @@
            #:set-window-cursor
            #:set-window-menus
            #:follow-text-input
+           #:window-appearance
+           #:system-appearance
            #:show-window
            #:close-window
            #:destroy-window-now))
 
 (in-package #:almighty-bolt/platform/windows/window)
+
+(cffi:define-foreign-library advapi32 (:windows "advapi32.dll"))
+(cffi:use-foreign-library advapi32)
+(cffi:define-foreign-library dwmapi (:windows "dwmapi.dll"))
+(cffi:use-foreign-library dwmapi)
 
 ;;; A Win32 window, and its messages turned into the library's events. The window's size is asked
 ;;; for in points and kept in pixels, which are points times its scale: its screen's dots per inch
@@ -46,6 +53,10 @@
   ;; Called with WM_GETOBJECT's wparam and lparam, returns the message's result, or NIL to leave it to
   ;; Windows: how a screen reader is given what the window shows (src/platform/windows/uia.lisp).
   (get-object (constantly nil) :type function)
+  ;; Whether the system's apps are dark or light, as the window last heard, and what is called with
+  ;; it when that changes.
+  (appearance :light :type (member :dark :light))
+  (on-appearance (constantly nil) :type function)
   ;; True after a key that types was given to the app as a key (a shortcut), until the next key goes
   ;; down: the WM_CHAR TranslateMessage makes of it is not text.
   (drop-char nil)
@@ -323,6 +334,51 @@ it), nothing it says from then on is the app's. Call on the windows' thread."
     (when (window-composing window)
       (place-candidates window))))
 
+;;; --- dark or light ---
+
+(defconstant +wm-settingchange+ #x001A)
+(defconstant +rrf-rt-reg-dword+ #x00000010)
+(defconstant +dwmwa-use-immersive-dark-mode+ 20)
+
+(defun system-appearance ()
+  "Whether the person has the system's apps dark or light (Settings, Personalization, Colours): the
+AppsUseLightTheme value of the current user, :LIGHT when there is none, as on a Windows that was
+never set."
+  (cffi:with-foreign-objects ((value :uint32) (size :uint32))
+    (setf (cffi:mem-ref value :uint32) 1
+          (cffi:mem-ref size :uint32) 4)
+    (cffi:with-foreign-strings ((key "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
+                                     :encoding :utf-16le)
+                                (name "AppsUseLightTheme" :encoding :utf-16le))
+      ;; HKEY_CURRENT_USER is (LONG) #x80000001, widened with its sign.
+      (if (and (zerop (cffi:foreign-funcall "RegGetValueW" :pointer (cffi:make-pointer #xFFFFFFFF80000001)
+                                            :pointer key :pointer name :uint32 +rrf-rt-reg-dword+
+                                            :pointer (cffi:null-pointer) :pointer value :pointer size
+                                            :int32))
+               (zerop (cffi:mem-ref value :uint32)))
+          :dark
+          :light))))
+
+(defun take-appearance (window)
+  "WINDOW takes the system's appearance: its title bar is drawn dark or light, and ON-APPEARANCE is
+called if it changed."
+  (let ((appearance (system-appearance)))
+    (cffi:with-foreign-object (dark :int32)
+      (setf (cffi:mem-ref dark :int32) (if (eq appearance :dark) 1 0))
+      (cffi:foreign-funcall "DwmSetWindowAttribute" :pointer (window-hwnd window)
+                                                    :uint32 +dwmwa-use-immersive-dark-mode+
+                                                    :pointer dark :uint32 4 :int32))
+    (unless (eq appearance (window-appearance window))
+      (setf (window-appearance window) appearance)
+      (funcall (window-on-appearance window) appearance))))
+
+(defun colour-set-changed-p (lparam)
+  "True if WM_SETTINGCHANGE's LPARAM names the setting of dark and light (\"ImmersiveColorSet\")."
+  (and (/= lparam 0)
+       (string= (cffi:foreign-string-to-lisp (cffi:make-pointer (ldb (byte 64 0) lparam)) :encoding :utf-16le
+                                                                                         :max-chars 32)
+                "ImmersiveColorSet")))
+
 (defun wheel (window hwnd wparam lparam across)
   "A wheel event for WM_MOUSEWHEEL (or, ACROSS, WM_MOUSEHWHEEL), in lines. Its position is on the
 screen, not in the window. Turning the wheel away from the person scrolls up, which moves the content
@@ -459,6 +515,10 @@ over it after (WM_SETCURSOR)."
                                                   :menu (car (svref items index))
                                                   :item (cdr (svref items index))))))
        0)
+      ;; The person made the system's apps dark or light.
+      ((and (= message +wm-settingchange+) (colour-set-changed-p lparam))
+       (take-appearance window)
+       (default))
       ((= message win32:+wm-getobject+)
        (or (funcall (window-get-object window) wparam lparam) (default)))
       ((= message win32:+wm-close+)
@@ -493,12 +553,13 @@ over it after (WM_SETCURSOR)."
 ;;; --- making, showing and closing a window ---
 
 (defun make-window (&key (title "almighty-bolt") (width 800) (height 600) event-handler on-paint on-close
-                      text-input get-object)
+                      text-input get-object on-appearance)
   "A window, not shown yet, whose client area is WIDTH by HEIGHT points, called TITLE. EVENT-HANDLER is
 called with each of its events, ON-PAINT with no arguments when it is to be drawn, ON-CLOSE when it
-has been destroyed, TEXT-INPUT, with no arguments, to ask whether the app takes text, and GET-OBJECT
-with WM_GETOBJECT's wparam and lparam, for its result or NIL (see WINDOW-GET-OBJECT). Call on the
-windows' thread."
+has been destroyed, TEXT-INPUT, with no arguments, to ask whether the app takes text, GET-OBJECT
+with WM_GETOBJECT's wparam and lparam, for its result or NIL (see WINDOW-GET-OBJECT), and
+ON-APPEARANCE with :DARK or :LIGHT when the system's apps change to it (WINDOW-APPEARANCE is what it
+is when the window is made). Call on the windows' thread."
   (unless *dpi-aware*
     (win32:set-process-dpi-aware)
     (setf *dpi-aware* t))
@@ -507,12 +568,16 @@ windows' thread."
                                :on-paint (or on-paint (constantly nil))
                                :on-close (or on-close (constantly nil))
                                :text-input (or text-input (constantly nil))
-                               :get-object (or get-object (constantly nil))))
+                               :get-object (or get-object (constantly nil))
+                               :appearance (system-appearance)))
          (hwnd (let ((*creating* window))
                  (win32:create-window "AlmightyBoltWindow" title))))
     (setf (window-hwnd window) hwnd
           (gethash (win32:hwnd-key hwnd) *windows*) window
           (window-scale window) (/ (win32:window-dpi hwnd) 96d0))
+    ;; Its title bar has the appearance it has now; ON-APPEARANCE is called for changes from here on.
+    (take-appearance window)
+    (setf (window-on-appearance window) (or on-appearance (constantly nil)))
     (multiple-value-bind (x y) (win32:window-rect hwnd)
       (multiple-value-bind (frame-width frame-height)
           (win32:adjust-window-rect (round (* width (window-scale window)))

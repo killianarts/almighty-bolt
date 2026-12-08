@@ -852,6 +852,53 @@ area, as a list of pixels."
       (bolt:close-window host)
       (check "the input method's window closes" (wait-for (lambda () (not (host:host-open-p host))))))))
 
+;;; Dark or light: the person's setting for apps, changed and put back, and the message Windows sends
+;;; a window then.
+
+(defun apps-light-p ()
+  (eq (window:system-appearance) :light))
+
+(defun set-apps-light (light)
+  "Set the current user's AppsUseLightTheme to LIGHT, and tell HWND's of it as Windows tells every
+window (WM_SETTINGCHANGE, \"ImmersiveColorSet\")."
+  (cffi:with-foreign-strings ((key "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
+                                   :encoding :utf-16le)
+                              (name "AppsUseLightTheme" :encoding :utf-16le))
+    (cffi:with-foreign-object (value :uint32)
+      (setf (cffi:mem-ref value :uint32) (if light 1 0))
+      ;; HKEY_CURRENT_USER; REG_DWORD is 4.
+      (cffi:foreign-funcall "RegSetKeyValueW" :pointer (cffi:make-pointer #xFFFFFFFF80000001)
+                                              :pointer key :pointer name :uint32 4 :pointer value
+                                              :uint32 4 :int32))))
+
+(defun tell-colour-set (hwnd)
+  (cffi:with-foreign-string (setting "ImmersiveColorSet" :encoding :utf-16le)
+    (cffi:foreign-funcall "SendMessageW" :pointer hwnd :uint32 #x001A :uint64 0
+                                         :pointer setting :int64)))
+
+(defun check-appearance ()
+  (let* ((light (apps-light-p))
+         (host (bolt:open-window #'make-typing-app :title "Win32 appearance" :width 300 :height 100))
+         (hwnd (hwnd host))
+         (context (host:host-context host)))
+    (check "the appearance window opens" (host:wait-for-first-frame host))
+    (check "a window is dark or light as the person has the system's apps"
+           (eq (app-instance:context-appearance context) (if light :light :dark))
+           (list (app-instance:context-appearance context) light))
+    (unwind-protect
+         (progn
+           (set-apps-light (not light))
+           (tell-colour-set hwnd)
+           (check "and follows when they change"
+                  (wait-for (lambda () (eq (app-instance:context-appearance context) (if light :dark :light))) 3)
+                  (app-instance:context-appearance context)))
+      (set-apps-light light)
+      (tell-colour-set hwnd))
+    (check "and when they change back"
+           (wait-for (lambda () (eq (app-instance:context-appearance context) (if light :light :dark))) 3)
+           (app-instance:context-appearance context))
+    (bolt:close-window host)))
+
 (defun redefined ()
   "Compiled again by the check of hot reload."
   1)
@@ -1029,6 +1076,7 @@ area, as a list of pixels."
     (check-screen-reader)
     (check-keyboard)
     (check-input-method)
+    (check-appearance)
     (check-file-dialogs)
     (check-menus)
     (let ((read (bolt:load-image (asdf:system-relative-pathname "almighty-bolt"

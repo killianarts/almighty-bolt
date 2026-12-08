@@ -357,6 +357,12 @@ that UI Automation's call returns first."
                                                        (values (app-instance:context-text-input-p context)
                                                                (aref rect 0) (aref rect 1)
                                                                (aref rect 2) (aref rect 3)))))
+                                     ;; The system's apps went dark or light: the window's theme follows.
+                                     :on-appearance (lambda (appearance)
+                                                      (when host
+                                                        (setf (app-instance:context-appearance (host:host-context host))
+                                                              appearance)
+                                                        (host:request-host-frame host)))
                                      :get-object (lambda (wparam lparam)
                                                    (and host (win-host-bridge host)
                                                         (uia:answer-get-object (win-host-bridge host)
@@ -366,6 +372,7 @@ that UI Automation's call returns first."
                                           :scale (window:window-scale window))
           (win-host-window host) window
           (win-host-bridge host) (make-bridge host window)
+          (app-instance:context-appearance (host:host-context host)) (window:window-appearance window)
           (win-context-windowed (host:host-context host)) t)
     (multiple-value-bind (pixel-width pixel-height) (window:window-pixel-size window)
       (setf (win-host-swap-chain host) (device:make-swap-chain device hwnd pixel-width pixel-height)))
