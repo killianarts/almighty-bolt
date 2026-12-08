@@ -10,8 +10,12 @@
                     (#:window #:almighty-bolt/platform/windows/window)
                     (#:device #:almighty-bolt/render/d3d11/device)
                     (#:renderer #:almighty-bolt/render/d3d11/renderer)
-                    (#:image-atlas #:almighty-bolt/render/d3d11/image-atlas))
+                    (#:image-atlas #:almighty-bolt/render/d3d11/image-atlas)
+                    (#:font #:almighty-bolt/text/directwrite/font)
+                    (#:line #:almighty-bolt/text/directwrite/line))
   (:export #:win-host
+           #:win-context
+           #:make-win-context
            #:make-host
            #:win-host-window
            #:win-host-swap-chain
@@ -24,19 +28,52 @@
 ;;; it, when a REPL opens the window); its frames are drawn by the Direct3D 11 renderer into a
 ;;; flip-model swap chain.
 ;;;
-;;; Not here yet: text (DirectWrite, and the glyph atlas with it), the keyboard and input methods,
-;;; image files, the clipboard, file dialogs, menus and screen readers. The context draws images, and
-;;; has no text.
+;;; Not here yet: drawing text (the glyph atlas), the keyboard and input methods, image files, the
+;;; clipboard, file dialogs, menus and screen readers. The context measures text with DirectWrite and
+;;; draws images.
 
 (defvar *clear-color* '(0 0 0 1)
   "The colour a window is cleared to before its frame is drawn: red, green, blue and alpha, 0 to 1.")
 
-;;; --- the context, with images from the renderer's atlas ---
+;;; --- the context, with text from DirectWrite and images from the renderer's atlas ---
 
 (defstruct (win-context (:include app-instance:context)
                         (:constructor make-win-context (&key width height scale requester renderer)))
-  "A context whose images go into the Direct3D renderer's image atlas."
-  (renderer nil :read-only t))
+  "A context whose text operations are answered by DirectWrite, and whose images go into the
+Direct3D renderer's image atlas. FONTS keeps the fonts made, by name and then by size."
+  (renderer nil :read-only t)
+  (fonts (make-hash-table :test 'equal) :read-only t))
+
+(defmethod app-instance:context-font ((context win-context) name size &optional weight tracking)
+  (let ((fonts (win-context-fonts context))
+        (weight (or weight :regular))
+        (tracking (or tracking 0)))
+    (multiple-value-bind (entries present) (gethash name fonts)
+      ;; By name, then by size, weight (as given: :bold and 700 are kept apart, which costs a font)
+      ;; and tracking, so that asking again allocates nothing (as the Mac's context does).
+      (or (loop :for (key . font) :in entries
+                :when (and (= (first key) size) (eql (second key) weight) (= (third key) tracking))
+                  :return font)
+          (let ((font (font:make-font name size weight tracking)))
+            ;; The caller's string may change later, so keep a copy as the key.
+            (setf (gethash (if present name (copy-seq name)) fonts)
+                  (acons (list size weight tracking) font entries))
+            font)))))
+
+(defmethod app-instance:context-measure ((context win-context) font string)
+  (line:measure-text font string))
+
+(defmethod app-instance:context-break-lines ((context win-context) font string width)
+  (line:break-lines font string width))
+
+(defmethod app-instance:context-caret-x ((context win-context) font string index)
+  (line:caret-x (line:get-line font string) index))
+
+(defmethod app-instance:context-index-at-x ((context win-context) font string x)
+  (line:index-at-x (line:get-line font string) x))
+
+(defmethod app-instance:context-caret-rect ((context win-context) font string index)
+  (line:caret-rect (line:get-line font string) index))
 
 (defmethod app-instance:context-forget-glyphs ((context win-context))
   (image-atlas:clear-image-atlas (renderer:renderer-images (win-context-renderer context))))
@@ -199,7 +236,7 @@ through a message-only window (see ui-queue).")
   (error "Images cannot be loaded on Windows yet (~a)." path))
 
 (defmethod host:platform-load-font-file ((platform windows-platform) path)
-  (error "Font files cannot be loaded on Windows yet (~a)." path))
+  (font:load-font-file path))
 
 (defun message-loop ()
   "Dispatch the thread's messages until WM_QUIT."

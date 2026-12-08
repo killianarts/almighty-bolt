@@ -1,7 +1,8 @@
 (defpackage #:almighty-bolt/text/line
   (:use #:cl)
   (:local-nicknames (#:cf #:almighty-bolt/text/core-foundation)
-                    (#:font #:almighty-bolt/text/font))
+                    (#:font #:almighty-bolt/text/font)
+                    (#:utf16 #:almighty-bolt/text/utf16))
   (:export #:text-line
            #:shape-line
            #:get-line
@@ -68,36 +69,15 @@
 
 ;;; UTF-16 and Lisp indices
 
-(defun astral-string-p (string)
-  "True if STRING has a character that UTF-16 writes as two units."
-  (some (lambda (character) (> (char-code character) #xFFFF)) string))
-
-(defun utf16-index (string index)
-  "The UTF-16 offset of the character at Lisp INDEX."
-  (let ((offset index))
-    (dotimes (i index offset)
-      (when (> (char-code (schar string i)) #xFFFF)
-        (incf offset)))))
-
-(defun lisp-index (string utf16-offset)
-  "The Lisp index of the character at UTF-16 offset UTF16-OFFSET."
-  (let ((offset 0)
-        (i 0)
-        (length (length string)))
-    (loop :while (and (< i length) (< offset utf16-offset))
-          :do (incf offset (if (> (char-code (schar string i)) #xFFFF) 2 1))
-              (incf i))
-    i))
-
 (declaim (inline line-utf16 line-lisp))
 (defun line-utf16 (line index)
   (if (text-line-astral-p line)
-      (utf16-index (text-line-string line) index)
+      (utf16:utf16-index (text-line-string line) index)
       index))
 
 (defun line-lisp (line utf16-offset)
   (if (text-line-astral-p line)
-      (lisp-index (text-line-string line) utf16-offset)
+      (utf16:lisp-index (text-line-string line) utf16-offset)
       utf16-offset))
 
 ;;; Shaping
@@ -181,7 +161,7 @@ shape a string once."
                          :width (float width 1f0)
                          :ascent (float ascent 1f0)
                          :descent (float descent 1f0)
-                         :astral-p (astral-string-p string)
+                         :astral-p (utf16:astral-string-p string)
                          :glyph-count count
                          :glyphs glyphs
                          :glyph-fonts glyph-fonts
@@ -266,13 +246,13 @@ word wider than WIDTH gets a line of its own). Returns a list of (START END)
 index pairs, one for each line, covering the string without gaps. A newline
 ends a line."
   (let* ((string (copy-seq string))
-         (astral (astral-string-p string))
+         (astral (utf16:astral-string-p string))
          (attributed (attributed-string font string))
          (typesetter (cf:ccall "CTTypesetterCreateWithAttributedString" :ulong (:ulong attributed)))
          (length (cf:ccall "CFAttributedStringGetLength" :long (:ulong attributed)))
          (start 0)
          (lines '()))
-    (flet ((to-lisp (offset) (if astral (lisp-index string offset) offset)))
+    (flet ((to-lisp (offset) (if astral (utf16:lisp-index string offset) offset)))
       (loop :while (< start length)
             :do (let* ((count (max 1 (cf:ccall "CTTypesetterSuggestLineBreak" :long
                                                (:ulong typesetter) (:long start)

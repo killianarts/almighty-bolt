@@ -1,24 +1,74 @@
 (defpackage #:almighty-bolt/t/text/line
   (:use #:cl #:lisp-unit2)
-  (:local-nicknames (#:objc #:almighty-bolt/platform/macos/objc)
-                    (#:font #:almighty-bolt/text/font)
-                    (#:line #:almighty-bolt/text/line)
-                    (#:core #:almighty-bolt/internals)
-                    (#:macos-host #:almighty-bolt/platform/macos/host)))
+  (:local-nicknames #+darwin (#:objc #:almighty-bolt/platform/macos/objc)
+                    #+darwin (#:font #:almighty-bolt/text/font)
+                    #+darwin (#:line #:almighty-bolt/text/line)
+                    #+darwin (#:macos-host #:almighty-bolt/platform/macos/host)
+                    #+win32 (#:font #:almighty-bolt/text/directwrite/font)
+                    #+win32 (#:line #:almighty-bolt/text/directwrite/line)
+                    #+win32 (#:windows-host #:almighty-bolt/platform/windows/host)
+                    (#:core #:almighty-bolt/internals)))
 
 (in-package #:almighty-bolt/t/text/line)
 
-;;; Core Text through the measurement API. These use fonts that ship with macOS,
-;;; and compare widths with each other and with bounds rather than with exact
-;;; numbers, which change a little between operating system versions.
+;;; The text engine through the measurement API: Core Text on macOS, DirectWrite on Windows, the
+;;; same tests for both. They use fonts that ship with the system (each platform's below), and
+;;; compare widths with each other and with bounds rather than with exact numbers, which change a
+;;; little between operating system versions.
 
-(defmacro with-fonts ((helvetica menlo) &body body)
-  `(objc:with-masked-float-traps
-     (objc:with-autorelease-pool
-       (let ((,helvetica (font:make-font "Helvetica" 16))
-             (,menlo (font:make-font "Menlo" 12)))
-         (declare (ignorable ,helvetica ,menlo))
-         ,@body))))
+;;; --- what differs between the platforms: their fonts, and how a text engine is called ---
+
+(defparameter *sans* #+darwin "Helvetica" #-darwin "Arial"
+  "A proportional font every machine of the platform has.")
+
+(defparameter *mono* #+darwin "Menlo" #-darwin "Consolas"
+  "A monospaced one.")
+
+(defparameter *family-of-weights* #+darwin "Helvetica Neue" #-darwin "Segoe UI"
+  "A family with faces of several weights.")
+
+(defparameter *faces-by-weight*
+  ;; What each weight asked of *FAMILY-OF-WEIGHTS* gives: by name and by number the face of that
+  ;; weight, and between two the nearer. Helvetica Neue's black face is condensed, and one as narrow
+  ;; is not what was asked for, so its heaviest as wide as the regular is its bold. Segoe UI's
+  ;; medium would be 500, which it has not: 400 and 600 are as near, and the lighter is taken.
+  #+darwin '((:regular "HelveticaNeue") (400 "HelveticaNeue") (:light "HelveticaNeue-Light")
+             (300 "HelveticaNeue-Light") (:medium "HelveticaNeue-Medium") (500 "HelveticaNeue-Medium")
+             (:bold "HelveticaNeue-Bold") (700 "HelveticaNeue-Bold") (:black "HelveticaNeue-Bold")
+             (520 "HelveticaNeue-Medium") (680 "HelveticaNeue-Bold"))
+  #-darwin '((:regular "SegoeUI") (400 "SegoeUI") (:light "SegoeUI-Light") (300 "SegoeUI-Light")
+             (:medium "SegoeUI") (500 "SegoeUI") (600 "SegoeUI-Semibold") (:bold "SegoeUI-Bold")
+             (700 "SegoeUI-Bold") (:black "SegoeUIBlack") (520 "SegoeUI-Semibold") (680 "SegoeUI-Bold")))
+
+(defparameter *system-faces*
+  ;; The faces of "System" at 400 and 700, and a name that is not the system's font asked for by
+  ;; its own name: San Francisco has none Core Text knows (it gives Helvetica for "SF Pro"), and
+  ;; Windows's is the message font, Segoe UI, not Windows 11's Segoe UI Variable.
+  #+darwin '(".SFNS-Regular" ".SFNS-Bold" "SF Pro")
+  #-darwin '("SegoeUI" "SegoeUI-Bold" "Segoe UI Variable Text"))
+
+(defmacro with-text-engine (&body body)
+  "Run BODY as the text engine is called: on macOS with the floating-point traps masked and in an
+autorelease pool."
+  #+darwin `(objc:with-masked-float-traps (objc:with-autorelease-pool ,@body))
+  #-darwin `(progn ,@body))
+
+(defun font-object (font)
+  "What the system makes of FONT: two fonts are two of these."
+  #+darwin (font:font-ct-font font)
+  #-darwin (font:font-format font))
+
+(defun make-window-context ()
+  "The context of a host, with no window, whose fonts are the text engine's."
+  #+darwin (macos-host:make-mac-context :width 100f0 :height 100f0 :scale 1f0)
+  #-darwin (windows-host:make-win-context :width 100f0 :height 100f0 :scale 1f0))
+
+(defmacro with-fonts ((sans mono) &body body)
+  `(with-text-engine
+     (let ((,sans (font:make-font *sans* 16))
+           (,mono (font:make-font *mono* 12)))
+       (declare (ignorable ,sans ,mono))
+       ,@body)))
 
 (defun close-to (expected actual &optional (tolerance 0.01))
   (<= (abs (- expected actual)) tolerance))
@@ -26,74 +76,81 @@
 ;;; --- measuring ---
 
 (define-test a-font-knows-its-metrics ()
-  (with-fonts (helvetica menlo)
-    (assert-eql 16f0 (font:font-size helvetica))
-    (assert-true (< 10 (font:font-ascent helvetica) 20))
-    (assert-true (< 1 (font:font-descent helvetica) 8))
-    (assert-true (< (* 0.9 (font:font-size helvetica))
-                    (font:font-line-height helvetica)
-                    (* 1.5 (font:font-size helvetica))))
-    (assert-true (typep (font:font-ascent helvetica) 'single-float))))
+  (with-fonts (sans mono)
+    (assert-eql 16f0 (font:font-size sans))
+    (assert-true (< 10 (font:font-ascent sans) 20))
+    (assert-true (< 1 (font:font-descent sans) 8))
+    (assert-true (< (* 0.9 (font:font-size sans))
+                    (font:font-line-height sans)
+                    (* 1.5 (font:font-size sans))))
+    (assert-true (typep (font:font-ascent sans) 'single-float))))
 
 (define-test the-width-of-a-string-is-reasonable ()
-  (with-fonts (helvetica menlo)
-    (assert-eql 0f0 (line:measure-text helvetica ""))
-    (let ((width (line:measure-text helvetica "Hello")))
+  (with-fonts (sans mono)
+    (assert-eql 0f0 (line:measure-text sans ""))
+    (let ((width (line:measure-text sans "Hello")))
       (assert-true (typep width 'single-float))
       (assert-true (< 25 width 60) width))
-    (assert-true (> (line:measure-text helvetica "Hello, world")
-                    (line:measure-text helvetica "Hello")))))
+    (assert-true (> (line:measure-text sans "Hello, world")
+                    (line:measure-text sans "Hello")))))
 
 (define-test measuring-returns-width-ascent-and-descent ()
-  (with-fonts (helvetica menlo)
-    (multiple-value-bind (width ascent descent) (line:measure-text helvetica "Hello")
+  (with-fonts (sans mono)
+    (multiple-value-bind (width ascent descent) (line:measure-text sans "Hello")
       (assert-true (plusp width))
-      (assert-true (close-to (font:font-ascent helvetica) ascent 0.5))
-      (assert-true (close-to (font:font-descent helvetica) descent 0.5)))))
+      (assert-true (close-to (font:font-ascent sans) ascent 0.5))
+      (assert-true (close-to (font:font-descent sans) descent 0.5)))))
 
 (define-test a-monospaced-font-gives-every-character-the-same-width ()
-  (with-fonts (helvetica menlo)
-    (let ((one (line:measure-text menlo "i")))
-      (assert-true (close-to one (line:measure-text menlo "W")))
-      (assert-true (close-to (* 4 one) (line:measure-text menlo "iiii")))
-      (assert-true (close-to (line:measure-text menlo "iiii") (line:measure-text menlo "WWWW"))))))
+  (with-fonts (sans mono)
+    (let ((one (line:measure-text mono "i")))
+      (assert-true (close-to one (line:measure-text mono "W")))
+      (assert-true (close-to (* 4 one) (line:measure-text mono "iiii")))
+      (assert-true (close-to (line:measure-text mono "iiii") (line:measure-text mono "WWWW"))))))
 
 (define-test system-and-system-mono-are-the-systems-own-fonts-at-any-weight ()
-  (objc:with-masked-float-traps
-    (objc:with-autorelease-pool
-      (flet ((width (name weight text)
-               (line:measure-text (font:make-font name 13 weight) text))
-             (face (name weight)
-               (font:font-face-name (font:make-font name 13 weight))))
-        ;; San Francisco, which no name asked of Core Text gives (it gives Helvetica instead).
-        (assert-equal ".SFNS-Regular" (face "System" 400))
-        (assert-equal ".SFNS-Bold" (face "System" 700))
-        (assert-false (equal (face "SF Pro" 400) (face "System" 400)))
-        ;; Its monospaced design: every character as wide, at each weight.
-        (dolist (weight '(400 500 700))
-          (assert-true (close-to (width "System Mono" weight "iiii")
-                                 (width "System Mono" weight "MMMM"))
-                       weight))
-        (assert-false (close-to (width "System" 400 "iiii") (width "System" 400 "MMMM")))
-        (assert-false (equal (face "System Mono" 400) (face "System Mono" 700)))))))
+  (with-text-engine
+    (flet ((width (name weight text)
+             (line:measure-text (font:make-font name 13 weight) text))
+           (face (name weight)
+             (font:font-face-name (font:make-font name 13 weight))))
+      (destructuring-bind (regular bold other) *system-faces*
+        (assert-equal regular (face "System" 400))
+        (assert-equal bold (face "System" 700))
+        (assert-false (equal (face other 400) (face "System" 400))))
+      ;; Its monospaced design: every character as wide, at each weight.
+      (dolist (weight '(400 500 700))
+        (assert-true (close-to (width "System Mono" weight "iiii")
+                               (width "System Mono" weight "MMMM"))
+                     weight))
+      (assert-false (close-to (width "System" 400 "iiii") (width "System" 400 "MMMM")))
+      (assert-false (equal (face "System Mono" 400) (face "System Mono" 700))))))
 
 (define-test the-width-of-two-letters-is-about-the-sum-of-their-widths ()
   ;; Kerning moves them a little, so this is not exact.
-  (with-fonts (helvetica menlo)
-    (assert-true (close-to (+ (line:measure-text helvetica "a") (line:measure-text helvetica "b"))
-                           (line:measure-text helvetica "ab") 1.0))))
+  (with-fonts (sans mono)
+    (assert-true (close-to (+ (line:measure-text sans "a") (line:measure-text sans "b"))
+                           (line:measure-text sans "ab") 1.0))))
 
 (define-test text-in-other-scripts-gets-fonts-that-have-the-glyphs ()
-  ;; Helvetica has no Japanese: Core Text substitutes a font for those glyphs, and
-  ;; the line records which font each glyph came from.
-  (with-fonts (helvetica menlo)
-    (let ((line (line:get-line helvetica "Hello こんにちは")))
+  ;; The font has no Japanese: the text engine substitutes a font for those glyphs, and the line
+  ;; records which font each glyph came from.
+  (with-fonts (sans mono)
+    (let ((line (line:get-line sans "Hello こんにちは")))
       (assert-true (> (length (remove-duplicates (line:text-line-glyph-fonts line))) 1))
-      (assert-true (> (line:text-line-width line) (line:measure-text helvetica "Hello"))))))
+      (assert-true (> (line:text-line-width line) (line:measure-text sans "Hello"))))))
+
+(define-test a-line-partly-in-a-taller-font-is-as-tall-as-that-font ()
+  ;; The font substituted for the Japanese is taller than the Latin one (on macOS by 1.8 points at
+  ;; 16, on Windows by 2.8), and so is the line it is in, so that the line's box holds it.
+  (with-fonts (sans mono)
+    (let ((latin (nth-value 1 (line:measure-text sans "Hello")))
+          (mixed (nth-value 1 (line:measure-text sans "Hello こんにちは"))))
+      (assert-true (> mixed (+ latin 1)) latin mixed))))
 
 (define-test a-line-holds-a-glyph-and-position-for-each-character ()
-  (with-fonts (helvetica menlo)
-    (let ((line (line:get-line helvetica "abc")))
+  (with-fonts (sans mono)
+    (let ((line (line:get-line sans "abc")))
       (assert-eql 3 (line:text-line-glyph-count line))
       (assert-eql 3 (length (line:text-line-glyphs line)))
       (assert-eql 0f0 (aref (line:text-line-xs line) 0))
@@ -104,9 +161,9 @@
 ;;; --- carets ---
 
 (define-test the-caret-moves-from-the-start-to-the-end-of-the-line ()
-  (with-fonts (helvetica menlo)
+  (with-fonts (sans mono)
     (let* ((text "Hello, world")
-           (line (line:get-line helvetica text)))
+           (line (line:get-line sans text)))
       (assert-true (close-to 0f0 (line:caret-x line 0)))
       (assert-true (close-to (line:text-line-width line) (line:caret-x line (length text)) 0.1))
       (loop :for i :from 1 :to (length text)
@@ -114,21 +171,21 @@
                              i)))))
 
 (define-test a-click-at-a-caret-finds-that-index ()
-  (with-fonts (helvetica menlo)
+  (with-fonts (sans mono)
     (let* ((text "Hello, world")
-           (line (line:get-line helvetica text)))
+           (line (line:get-line sans text)))
       (dotimes (i (length text))
         (assert-eql i (line:index-at-x line (+ (line:caret-x line i) 0.5f0)) i)))))
 
 (define-test a-click-outside-the-line-finds-the-ends ()
-  (with-fonts (helvetica menlo)
-    (let ((line (line:get-line helvetica "Hello")))
+  (with-fonts (sans mono)
+    (let ((line (line:get-line sans "Hello")))
       (assert-eql 0 (line:index-at-x line -50f0))
       (assert-eql 5 (line:index-at-x line 500f0)))))
 
 (define-test the-caret-rectangle-is-a-point-wide-and-a-line-tall ()
-  (with-fonts (helvetica menlo)
-    (let ((line (line:get-line helvetica "Hello")))
+  (with-fonts (sans mono)
+    (let ((line (line:get-line sans "Hello")))
       (multiple-value-bind (x y width height) (line:caret-rect line 2)
         (assert-true (close-to (line:caret-x line 2) x))
         (assert-eql 0f0 y)
@@ -137,16 +194,16 @@
                                height))))))
 
 (define-test an-index-outside-the-string-is-an-error ()
-  (with-fonts (helvetica menlo)
-    (let ((line (line:get-line helvetica "Hello")))
+  (with-fonts (sans mono)
+    (let ((line (line:get-line sans "Hello")))
       (assert-error 'error (line:caret-x line 6))
       (assert-error 'error (line:caret-x line -1)))))
 
 (define-test indices-count-characters-not-utf-16-units ()
   ;; The emoji is two UTF-16 units but one character.
-  (with-fonts (helvetica menlo)
+  (with-fonts (sans mono)
     (let* ((text (format nil "a~cb" (code-char #x1F600)))
-           (line (line:get-line helvetica text)))
+           (line (line:get-line sans text)))
       (assert-eql 3 (length text))
       (assert-true (< (line:caret-x line 0) (line:caret-x line 1)
                       (line:caret-x line 2) (line:caret-x line 3)))
@@ -156,9 +213,9 @@
 ;;; --- breaking a paragraph ---
 
 (define-test a-paragraph-breaks-into-lines-that-fit ()
-  (with-fonts (helvetica menlo)
+  (with-fonts (sans mono)
     (let* ((text "the quick brown fox jumps over the lazy dog")
-           (lines (line:break-lines helvetica text 100)))
+           (lines (line:break-lines sans text 100)))
       (assert-true (>= (length lines) 3) lines)
       ;; They cover the string without gaps or overlap.
       (assert-eql 0 (first (first lines)))
@@ -169,54 +226,54 @@
       ;; And each fits, trailing space aside.
       (dolist (range lines)
         (let ((piece (string-right-trim " " (subseq text (first range) (second range)))))
-          (assert-true (<= (line:measure-text helvetica piece) 100.5) piece))))))
+          (assert-true (<= (line:measure-text sans piece) 100.5) piece))))))
 
 (define-test a-wide-enough-width-gives-one-line ()
-  (with-fonts (helvetica menlo)
-    (assert-equal '((0 11)) (line:break-lines helvetica "hello world" 1000))
-    (assert-equal '() (line:break-lines helvetica "" 100))))
+  (with-fonts (sans mono)
+    (assert-equal '((0 11)) (line:break-lines sans "hello world" 1000))
+    (assert-equal '() (line:break-lines sans "" 100))))
 
 (define-test a-newline-ends-a-line ()
-  (with-fonts (helvetica menlo)
-    (let ((lines (line:break-lines helvetica (format nil "ab~%cd") 1000)))
+  (with-fonts (sans mono)
+    (let ((lines (line:break-lines sans (format nil "ab~%cd") 1000)))
       (assert-eql 2 (length lines))
       (assert-equal '(0 3) (first lines)))))
 
 (define-test a-word-wider-than-the-width-gets-a-line-of-its-own ()
-  (with-fonts (helvetica menlo)
-    (let ((lines (line:break-lines helvetica "unbelievably long" 10)))
+  (with-fonts (sans mono)
+    (let ((lines (line:break-lines sans "unbelievably long" 10)))
       (assert-true (>= (length lines) 2))
       (assert-eql 0 (first (first lines)))
       (assert-eql 17 (second (car (last lines)))))))
 
 (define-test breaking-counts-characters-after-an-emoji ()
-  (with-fonts (helvetica menlo)
+  (with-fonts (sans mono)
     (let* ((text (format nil "~c ~c ~c" (code-char #x1F600) (code-char #x1F601) (code-char #x1F602)))
-           (lines (line:break-lines helvetica text 1000)))
+           (lines (line:break-lines sans text 1000)))
       (assert-equal (list (list 0 (length text))) lines))))
 
 ;;; --- the cache ---
 
 (define-test the-same-string-in-the-same-font-is-one-line ()
-  (with-fonts (helvetica menlo)
-    (assert-true (eq (line:get-line helvetica "Hello") (line:get-line helvetica "Hello")))
-    (assert-false (eq (line:get-line helvetica "Hello") (line:get-line menlo "Hello")))
-    (assert-false (eq (line:get-line helvetica "Hello") (line:get-line helvetica "Hello!")))))
+  (with-fonts (sans mono)
+    (assert-true (eq (line:get-line sans "Hello") (line:get-line sans "Hello")))
+    (assert-false (eq (line:get-line sans "Hello") (line:get-line mono "Hello")))
+    (assert-false (eq (line:get-line sans "Hello") (line:get-line sans "Hello!")))))
 
 (define-test the-cache-is-not-fooled-by-a-string-that-changes ()
-  (with-fonts (helvetica menlo)
+  (with-fonts (sans mono)
     (let* ((text (make-array 3 :element-type 'character :initial-contents "abc" :adjustable t))
-           (line (line:get-line helvetica text)))
+           (line (line:get-line sans text)))
       (setf (char text 0) #\z)
       ;; The cache kept its own copy, so the old key still finds the old line.
-      (assert-true (eq line (line:get-line helvetica "abc")))
-      (assert-false (eq line (line:get-line helvetica text))))))
+      (assert-true (eq line (line:get-line sans "abc")))
+      (assert-false (eq line (line:get-line sans text))))))
 
 (define-test clearing-the-cache-forgets-lines ()
-  (with-fonts (helvetica menlo)
-    (let ((line (line:get-line helvetica "Hello")))
-      (line:clear-line-cache helvetica)
-      (assert-false (eq line (line:get-line helvetica "Hello"))))))
+  (with-fonts (sans mono)
+    (let ((line (line:get-line sans "Hello")))
+      (line:clear-line-cache sans)
+      (assert-false (eq line (line:get-line sans "Hello"))))))
 
 ;;; The cache is of two generations: what is used lately and what was used
 ;;; before; a font holds at most twice *LINES-PER-GENERATION* lines whatever it is asked to shape.
@@ -225,40 +282,40 @@
   (+ (hash-table-count (font:font-lines font)) (hash-table-count (font:font-older-lines font))))
 
 (define-test the-cache-holds-at-most-two-generations-of-lines ()
-  (with-fonts (helvetica menlo)
+  (with-fonts (sans mono)
     (let ((line:*lines-per-generation* 10))
       (dotimes (i 500)
-        (line:get-line helvetica (format nil "row ~d" i))
-        (assert-true (<= (cached helvetica) 20) i))
-      (assert-true (>= (cached helvetica) 10)))))
+        (line:get-line sans (format nil "row ~d" i))
+        (assert-true (<= (cached sans) 20) i))
+      (assert-true (>= (cached sans) 10)))))
 
 (define-test a-line-that-is-used-again-is-kept-and-one-that-is-not-is-let-go ()
-  (with-fonts (helvetica menlo)
+  (with-fonts (sans mono)
     (let ((line:*lines-per-generation* 10))
-      (let ((keep (line:get-line helvetica "keep"))
-            (lose (line:get-line helvetica "lose")))
+      (let ((keep (line:get-line sans "keep"))
+            (lose (line:get-line sans "lose")))
         ;; Eight more fill the first generation; the next turns it over.
-        (dotimes (i 8) (line:get-line helvetica (format nil "a ~d" i)))
-        (dotimes (i 3) (line:get-line helvetica (format nil "b ~d" i)))
+        (dotimes (i 8) (line:get-line sans (format nil "a ~d" i)))
+        (dotimes (i 3) (line:get-line sans (format nil "b ~d" i)))
         ;; "keep" is used now, and comes back to the first generation as it was.
-        (assert-true (eq keep (line:get-line helvetica "keep")))
+        (assert-true (eq keep (line:get-line sans "keep")))
         ;; Two more turnovers: "lose" was in the one that went first.
-        (dotimes (i 25) (line:get-line helvetica (format nil "c ~d" i)))
-        (assert-false (eq lose (line:get-line helvetica "lose")))))))
+        (dotimes (i 25) (line:get-line sans (format nil "c ~d" i)))
+        (assert-false (eq lose (line:get-line sans "lose")))))))
 
 (define-test a-line-shaped-again-after-it-was-let-go-is-the-same-line-to-the-eye ()
-  (with-fonts (helvetica menlo)
+  (with-fonts (sans mono)
     (let* ((line:*lines-per-generation* 4)
-           (width (line:measure-text helvetica "The same string")))
-      (dotimes (i 100) (line:get-line helvetica (format nil "other ~d" i)))
-      (assert-true (close-to width (line:measure-text helvetica "The same string"))))))
+           (width (line:measure-text sans "The same string")))
+      (dotimes (i 100) (line:get-line sans (format nil "other ~d" i)))
+      (assert-true (close-to width (line:measure-text sans "The same string"))))))
 
 (define-test the-cache-of-another-font-is-not-touched-by-the-turnover-of-this-one ()
-  (with-fonts (helvetica menlo)
+  (with-fonts (sans mono)
     (let ((line:*lines-per-generation* 5))
-      (let ((mine (line:get-line menlo "mine")))
-        (dotimes (i 200) (line:get-line helvetica (format nil "row ~d" i)))
-        (assert-true (eq mine (line:get-line menlo "mine")))))))
+      (let ((mine (line:get-line mono "mine")))
+        (dotimes (i 200) (line:get-line sans (format nil "row ~d" i)))
+        (assert-true (eq mine (line:get-line mono "mine")))))))
 
 ;;; --- allocation ---
 ;;;
@@ -278,26 +335,26 @@
   ;; structure: about 950 bytes. Looking up the names of the system's constants made 340 bytes each,
   ;; a lookup of them five times a line, and the positions of the glyphs of a run were made in a
   ;; new array: together 1,400 bytes more.
-  (with-fonts (helvetica menlo)
+  (with-fonts (sans mono)
     (let ((strings (coerce (loop :for i :below 3000
                                  :collect (format nil "~d the quick brown fox jumps over" (+ 100000 i)))
                            'vector)))
       (assert-eql 37 (length (aref strings 0)))
-      (dotimes (i 100) (line:get-line menlo (aref strings i)))
+      (dotimes (i 100) (line:get-line mono (aref strings i)))
       (sb-ext:gc :full t)
       (let ((before (sb-ext:get-bytes-consed)))
         (loop :for i :from 100 :below 3000
-              :do (line:get-line menlo (aref strings i)))
+              :do (line:get-line mono (aref strings i)))
         (let ((each (/ (- (sb-ext:get-bytes-consed) before) 2900.0)))
           (assert-true (< each 1500) each))))))
 
 (define-test the-glyphs-of-a-line-are-the-same-whether-or-not-the-buffer-for-their-positions-was-big-enough ()
   ;; The buffer for the positions of a run grows when a run is longer than it; the line that makes
   ;; it grow and the ones after it must still be right.
-  (with-fonts (helvetica menlo)
-    (let* ((short (line:shape-line menlo "abc"))
-           (long (line:shape-line menlo (make-string 600 :initial-element #\m)))
-           (again (line:shape-line menlo "abc")))
+  (with-fonts (sans mono)
+    (let* ((short (line:shape-line mono "abc"))
+           (long (line:shape-line mono (make-string 600 :initial-element #\m)))
+           (again (line:shape-line mono "abc")))
       (assert-eql 600 (line:text-line-glyph-count long))
       (assert-true (close-to (* 599 (aref (line:text-line-xs long) 1))
                              (aref (line:text-line-xs long) 599) 0.5))
@@ -305,56 +362,43 @@
       (assert-equalp (line:text-line-glyphs short) (line:text-line-glyphs again)))))
 
 (define-test measuring-a-string-already-seen-allocates-nothing ()
-  (with-fonts (helvetica menlo)
-    (measure-repeatedly helvetica 10)
+  (with-fonts (sans mono)
+    (measure-repeatedly sans 10)
     (let ((before (sb-ext:get-bytes-consed)))
-      (measure-repeatedly helvetica 200000)
+      (measure-repeatedly sans 200000)
       (let ((delta (- (sb-ext:get-bytes-consed) before)))
         ;; 400,000 lookups. A cons or a boxed float each would be megabytes.
         (assert-true (< delta 300000) delta)))))
 
 (define-test a-bold-font-is-another-font-and-wider ()
-  (with-fonts (helvetica menlo)
-    (let ((bold (font:make-font "Helvetica" 16 :bold)))
-      (assert-false (eql (font:font-ct-font helvetica) (font:font-ct-font bold)))
+  (with-fonts (sans mono)
+    (let ((bold (font:make-font *sans* 16 :bold)))
+      (assert-false (eql (font-object sans) (font-object bold)))
       (assert-true (> (line:measure-text bold "Candle lighting 16:22")
-                      (line:measure-text helvetica "Candle lighting 16:22"))))))
+                      (line:measure-text sans "Candle lighting 16:22"))))))
 
 (define-test a-font-of-any-weight-is-the-face-of-its-family-nearest-it ()
-  (objc:with-masked-float-traps
-    (flet ((face (weight) (font:font-face-name (font:make-font "Helvetica Neue" 16 weight))))
-      ;; By name and by number, each the face of that weight; not a condensed one, which is
-      ;; as heavy and narrower.
-      (assert-equal "HelveticaNeue" (face :regular))
-      (assert-equal "HelveticaNeue" (face 400))
-      (assert-equal "HelveticaNeue-Light" (face :light))
-      (assert-equal "HelveticaNeue-Light" (face 300))
-      (assert-equal "HelveticaNeue-Medium" (face :medium))
-      (assert-equal "HelveticaNeue-Medium" (face 500))
-      (assert-equal "HelveticaNeue-Bold" (face :bold))
-      (assert-equal "HelveticaNeue-Bold" (face 700))
-      ;; The heaviest that is as wide as the regular: Helvetica Neue's black face is condensed,
-      ;; and a face as narrow is not what was asked for.
-      (assert-equal "HelveticaNeue-Bold" (face :black))
-      ;; Between two, the nearer.
-      (assert-equal "HelveticaNeue-Medium" (face 520))
-      (assert-equal (face :bold) (face 680))
+  (with-text-engine
+    (flet ((face (weight) (font:font-face-name (font:make-font *family-of-weights* 16 weight))))
+      (loop :for (weight face) :in *faces-by-weight*
+            :do (assert-equal face (face weight) weight))
       ;; A weight that is not one is said to be wrong.
-      (assert-error 'error (font:make-font "Helvetica Neue" 16 :heavyish))
-      (assert-error 'error (font:make-font "Helvetica Neue" 16 0)))))
+      (assert-error 'error (font:make-font *family-of-weights* 16 :heavyish))
+      (assert-error 'error (font:make-font *family-of-weights* 16 0)))))
 
 (define-test tracking-is-space-after-each-character-in-measuring-carets-and-breaking ()
-  (objc:with-masked-float-traps
-    (let ((plain (font:make-font "Helvetica" 16))
-          (tracked (font:make-font "Helvetica" 16 :regular 3)))
-      (assert-false (eql (font:font-ct-font plain) (font:font-ct-font tracked)))
+  (with-text-engine
+    (let ((plain (font:make-font *sans* 16))
+          (tracked (font:make-font *sans* 16 :regular 3)))
+      (assert-false (eql (font-object plain) (font-object tracked)))
       ;; Three points after each of the six characters.
       (assert-true (< (abs (- (line:measure-text tracked "tracks")
                               (+ (line:measure-text plain "tracks") 18)))
                       0.01)
                    (list (line:measure-text tracked "tracks") (line:measure-text plain "tracks")))
       ;; The caret after the second character is further on by the space after the first and
-      ;; by up to the space after the second (Core Text puts it in the middle of that space).
+      ;; by up to the space after the second (Core Text puts it in the middle of that space, DirectWrite
+      ;; after it).
       (let ((further (- (line:caret-x (line:get-line tracked "tracks") 2)
                         (line:caret-x (line:get-line plain "tracks") 2))))
         (assert-true (<= 4.4 further 6.01) further))
@@ -365,9 +409,9 @@
         (assert-true (> (length (line:break-lines tracked text (+ width 1))) 1))))))
 
 (define-test a-window-s-fonts-are-kept-by-name-size-weight-and-tracking ()
-  (objc:with-masked-float-traps
-    (let ((context (macos-host:make-mac-context :width 100f0 :height 100f0 :scale 1f0)))
-      (flet ((font (&rest arguments) (apply #'core:context-font context "Helvetica Neue" 16
+  (with-text-engine
+    (let ((context (make-window-context)))
+      (flet ((font (&rest arguments) (apply #'core:context-font context *family-of-weights* 16
                                             arguments)))
         ;; The same object for the same arguments, so that asking again each frame makes nothing.
         (assert-eq (font :medium 2) (font :medium 2))
@@ -375,13 +419,13 @@
         ;; Another weight or tracking is another font.
         (assert-false (eq (font :medium) (font :bold)))
         (assert-false (eq (font :medium 2) (font :medium 0)))
-        (assert-equal "HelveticaNeue-Medium" (font:font-face-name (font 500)))
+        (assert-equal (second (assoc 500 *faces-by-weight*)) (font:font-face-name (font 500)))
         (assert-eql 2f0 (font:font-tracking (font :medium 2)))))))
 
 (define-test a-font-file-is-loaded-and-its-fonts-asked-for-by-name ()
-  ;; DejaVu Sans Mono's oblique face (free to copy, its licence beside it), which macOS does not
-  ;; have: a family with no upright face.
-  (objc:with-masked-float-traps
+  ;; DejaVu Sans Mono's oblique face (free to copy, its licence beside it), which neither macOS nor
+  ;; Windows has: a family with no upright face.
+  (with-text-engine
     (let ((file (asdf:system-relative-pathname "almighty-bolt/tests"
                                                "t/fixtures/fonts/DejaVuSansMono-Oblique.ttf")))
       (flet ((face () (font:font-face-name (font:make-font "DejaVu Sans Mono" 14))))

@@ -1,19 +1,23 @@
 (defpackage #:almighty-bolt/t/text/glyph-raster
   (:use #:cl #:lisp-unit2)
-  (:local-nicknames (#:objc #:almighty-bolt/platform/macos/objc)
-                    (#:font #:almighty-bolt/text/font)
-                    (#:line #:almighty-bolt/text/line)
-                    (#:raster #:almighty-bolt/text/glyph-raster)))
+  (:local-nicknames #+darwin (#:objc #:almighty-bolt/platform/macos/objc)
+                    #+darwin (#:font #:almighty-bolt/text/font)
+                    #+darwin (#:line #:almighty-bolt/text/line)
+                    #+darwin (#:raster #:almighty-bolt/text/glyph-raster)
+                    #+win32 (#:font #:almighty-bolt/text/directwrite/font)
+                    #+win32 (#:line #:almighty-bolt/text/directwrite/line)
+                    #+win32 (#:raster #:almighty-bolt/text/directwrite/glyph-raster)))
 
 (in-package #:almighty-bolt/t/text/glyph-raster)
 
-;;; Drawing a glyph with Core Graphics into a coverage bitmap.
+;;; Drawing a glyph into a coverage bitmap, with Core Graphics on macOS and DirectWrite on Windows.
 
 (defmacro with-glyph ((bitmap text scale) &body body)
-  "Bind BITMAP to the rasterization of the first glyph of TEXT in Helvetica 20 at SCALE."
-  `(objc:with-masked-float-traps
-     (objc:with-autorelease-pool
-       (let* ((font (font:make-font "Helvetica" 20))
+  "Bind BITMAP to the rasterization of the first glyph of TEXT in a sans-serif font of 20 points
+(Helvetica on macOS, Arial on Windows) at SCALE."
+  `(#+darwin objc:with-masked-float-traps #-darwin progn
+    (#+darwin objc:with-autorelease-pool #-darwin progn
+       (let* ((font (font:make-font #+darwin "Helvetica" #-darwin "Arial" 20))
               (line (line:get-line font ,text))
               (,bitmap (raster:rasterize-glyph (aref (line:text-line-glyph-fonts line) 0)
                                                (aref (line:text-line-glyphs line) 0)

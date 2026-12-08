@@ -69,12 +69,20 @@
                    (:file "window")))))
                (:module "text"
                 :serial t
-                :if-feature :darwin
                 :components
-                ((:file "core-foundation")
-                 (:file "font")
-                 (:file "line")
-                 (:file "glyph-raster")))
+                ((:file "utf16")
+                 (:file "core-foundation" :if-feature :darwin)
+                 (:file "font" :if-feature :darwin)
+                 (:file "line" :if-feature :darwin)
+                 (:file "glyph-raster" :if-feature :darwin)
+                 (:module "directwrite"
+                  :serial t
+                  :if-feature :win32
+                  :components
+                  ((:file "dwrite")
+                   (:file "font")
+                   (:file "line")
+                   (:file "glyph-raster")))))
                (:module "render"
                 :serial t
                 :components
@@ -198,7 +206,6 @@
                      (:file "file-panel")))))
                  (:module "text"
                   :serial t
-                  :if-feature :darwin
                   :components
                   ((:file "line")
                    (:file "glyph-raster")))
@@ -224,8 +231,8 @@
                                                       #+darwin :almighty-bolt/t/platform/macos/ns-event
                                                       #+darwin :almighty-bolt/t/platform/macos/pasteboard
                                                       #+darwin :almighty-bolt/t/platform/macos/file-panel
-                                                      #+darwin :almighty-bolt/t/text/line
-                                                      #+darwin :almighty-bolt/t/text/glyph-raster
+                                                      :almighty-bolt/t/text/line
+                                                      :almighty-bolt/t/text/glyph-raster
                                                       :almighty-bolt/t/render/renderer
                                                       #+darwin :almighty-bolt/t/render/metal/draw-text)
                                    :collect (uiop:symbol-call :lisp-unit2 :run-tests
