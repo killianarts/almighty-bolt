@@ -8,6 +8,7 @@
            #:window-hwnd
            #:window-scale
            #:window-pixel-size
+           #:set-window-cursor
            #:show-window
            #:close-window
            #:destroy-window-now))
@@ -38,6 +39,8 @@
   (drop-char nil)
   ;; The first half of a character outside the Basic Multilingual Plane, from the WM_CHAR before.
   (high-surrogate nil)
+  ;; The pointer's shape over the window, one of the context's +CURSORS+.
+  (cursor :arrow :type keyword)
   (scale 1d0 :type double-float)
   ;; True once WM_MOUSELEAVE has been asked for, after the pointer came in.
   (tracking nil)
@@ -213,6 +216,37 @@ down, a positive DY; tilting it right moves the content left, a negative DX."
                                               :precise-p nil
                                               :modifiers (modifiers wparam))))))
 
+;;; --- the pointer's shape ---
+
+(defun cursor-id (cursor)
+  "The system cursor (an IDC_ number) for CURSOR, one of the context's +CURSORS+. Windows has no open
+and closed hand, and the cursor that moves things stands for both."
+  (ecase cursor
+    (:arrow 32512)
+    (:text 32513)
+    (:crosshair 32515)
+    (:pointing-hand 32649)
+    ((:open-hand :closed-hand) 32646)
+    (:not-allowed 32648)
+    (:resize-left-right 32644)
+    (:resize-up-down 32645)))
+
+(defun show-cursor (window)
+  (cffi:foreign-funcall "SetCursor"
+                        :pointer (cffi:foreign-funcall "LoadCursorW" :pointer (cffi:null-pointer)
+                                                       :pointer (cffi:make-pointer
+                                                                 (cursor-id (window-cursor window)))
+                                                       :pointer)
+                        :pointer))
+
+(defun set-window-cursor (window cursor)
+  "Give the pointer the shape CURSOR over WINDOW: at once if it is over it now, and whenever it comes
+over it after (WM_SETCURSOR)."
+  (unless (eq cursor (window-cursor window))
+    (setf (window-cursor window) cursor)
+    (when (window-tracking window)
+      (show-cursor window))))
+
 ;;; --- the window procedure ---
 
 (defun handle-message (window hwnd message wparam lparam)
@@ -268,6 +302,10 @@ down, a positive DY; tilting it right moves the content left, a negative DX."
       ((= message win32:+wm-mbuttonup+) (release window 2 lparam wparam) 0)
       ((= message win32:+wm-mousewheel+) (wheel window hwnd wparam lparam nil) 0)
       ((= message win32:+wm-mousehwheel+) (wheel window hwnd wparam lparam t) 0)
+      ;; Over the client area the pointer has the app's shape; over the frame, Windows's.
+      ((and (= message win32:+wm-setcursor+) (= (ldb (byte 16 0) lparam) win32:+htclient+))
+       (show-cursor window)
+       1)
       ((= message win32:+wm-keydown+) (key window :down wparam lparam) 0)
       ((= message win32:+wm-keyup+) (key window :up wparam lparam) 0)
       ;; With Alt (and F10): the app has the key, and Windows too, for Alt-F4 and Alt-Space. Alt let

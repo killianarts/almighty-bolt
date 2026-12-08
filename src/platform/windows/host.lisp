@@ -8,6 +8,7 @@
                     (#:win32 #:almighty-bolt/platform/windows/win32)
                     (#:ui-queue #:almighty-bolt/platform/windows/ui-queue)
                     (#:window #:almighty-bolt/platform/windows/window)
+                    (#:clipboard #:almighty-bolt/platform/windows/clipboard)
                     (#:device #:almighty-bolt/render/d3d11/device)
                     (#:renderer #:almighty-bolt/render/d3d11/renderer)
                     (#:image-atlas #:almighty-bolt/render/d3d11/image-atlas)
@@ -44,7 +45,20 @@
   "A context whose text operations are answered by DirectWrite, and whose images go into the
 Direct3D renderer's image atlas. FONTS keeps the fonts made, by name and then by size."
   (renderer nil :read-only t)
-  (fonts (make-hash-table :test 'equal) :read-only t))
+  (fonts (make-hash-table :test 'equal) :read-only t)
+  ;; True for the context of a host with a window, which uses the system's clipboard; any other keeps
+  ;; what is copied to itself, as a test's context does.
+  (windowed nil))
+
+(defmethod app-instance:context-clipboard-text ((context win-context))
+  (if (win-context-windowed context)
+      (clipboard:clipboard-text)
+      (call-next-method)))
+
+(defmethod app-instance:context-set-clipboard-text ((context win-context) string)
+  (if (win-context-windowed context)
+      (clipboard:set-clipboard-text string)
+      (call-next-method)))
 
 (defmethod app-instance:context-font ((context win-context) name size &optional weight tracking)
   (let ((fonts (win-context-fonts context))
@@ -195,6 +209,8 @@ took input asks the other windows for one (see REQUEST-OTHER-FRAMES)."
         (device:resize-swap-chain device (win-host-swap-chain host) width height)
         (let ((builds (host:run-frame host (float (/ width scale) 1f0) (float (/ height scale) 1f0)
                                       (float scale 1f0))))
+          ;; The pointer takes the shape the frame said, for what is under it.
+          (window:set-window-cursor window (app-instance:context-cursor (host:host-context host)))
           (device:report-debug-messages device)
           (when (> builds 1)
             (host:request-other-frames host)))))))
@@ -298,7 +314,8 @@ through a message-only window (see ui-queue).")
          (hwnd (window:window-hwnd window)))
     (setf host (make-host instance device :capacity capacity :kept-state kept-state
                                           :scale (window:window-scale window))
-          (win-host-window host) window)
+          (win-host-window host) window
+          (win-context-windowed (host:host-context host)) t)
     (multiple-value-bind (pixel-width pixel-height) (window:window-pixel-size window)
       (setf (win-host-swap-chain host) (device:make-swap-chain device hwnd pixel-width pixel-height)))
     (device:report-debug-messages device)

@@ -2,7 +2,8 @@
 ;;;; asked for, in points at the screen's scale; a frame drawn into its swap chain, read back; no frames
 ;;;; while nothing is asked for, and one when another thread asks; the mouse's presses, clicks and
 ;;;; wheel at the right points; a resize; keys pressed (through SendInput, as a keyboard would) in a
-;;;; text field, with Control as the key of shortcuts and of moving by a word, and AltGr typing; the app
+;;;; text field, with Control as the key of shortcuts and of moving by a word, and AltGr typing; copy
+;;;; and paste through the system's clipboard; the pointer's shape over a field and off it; the app
 ;;;; made again when code is compiled; work handed to the windows' thread; and the loop stopping when
 ;;;; the window closes, and starting again. From the
 ;;;; repository root, on the desktop of a person who is signed in (a session over SSH has no desktop):
@@ -26,6 +27,7 @@
                     (#:image #:almighty-bolt/image)
                     (#:win32 #:almighty-bolt/platform/windows/win32)
                     (#:window #:almighty-bolt/platform/windows/window)
+                    (#:clipboard #:almighty-bolt/platform/windows/clipboard)
                     (#:device #:almighty-bolt/render/d3d11/device)
                     (#:renderer #:almighty-bolt/render/d3d11/renderer)
                     (#:windows-host #:almighty-bolt/platform/windows/host)))
@@ -160,6 +162,35 @@ input, so a press of Alt comes first."
   (cffi:foreign-funcall "SetForegroundWindow" :pointer hwnd :int32)
   (wait-for (lambda () (cffi:pointer-eq (cffi:foreign-funcall "GetForegroundWindow" :pointer) hwnd))))
 
+(defun pointer-to (hwnd x y)
+  "Move the pointer, the person's, to X, Y pixels in HWND's client area."
+  (cffi:with-foreign-object (point :int32 2)
+    (setf (cffi:mem-aref point :int32 0) x (cffi:mem-aref point :int32 1) y)
+    (cffi:foreign-funcall "ClientToScreen" :pointer hwnd :pointer point :int32)
+    (cffi:foreign-funcall "SetCursorPos" :int32 (cffi:mem-aref point :int32 0)
+                                         :int32 (cffi:mem-aref point :int32 1) :int32)))
+
+(defun cursor-shown-p (id)
+  "True if the pointer has the system's cursor ID (an IDC_ number) now."
+  ;; CURSORINFO: cbSize, flags, then the cursor at 8 and the point.
+  (cffi:with-foreign-object (info :uint8 24)
+    (setf (cffi:mem-ref info :uint32 0) 24)
+    (cffi:foreign-funcall "GetCursorInfo" :pointer info :int32)
+    (cffi:pointer-eq (cffi:mem-ref info :pointer 8)
+                     (cffi:foreign-funcall "LoadCursorW" :pointer (cffi:null-pointer)
+                                                         :pointer (cffi:make-pointer id) :pointer))))
+
+(defun raw-clipboard ()
+  "The clipboard's text as other programs read it, line ends and all."
+  (when (/= 0 (cffi:foreign-funcall "OpenClipboard" :pointer (cffi:null-pointer) :int32))
+    (unwind-protect
+         (let ((handle (cffi:foreign-funcall "GetClipboardData" :uint32 13 :pointer)))
+           (unless (cffi:null-pointer-p handle)
+             (prog1 (cffi:foreign-string-to-lisp (cffi:foreign-funcall "GlobalLock" :pointer handle :pointer)
+                                                 :encoding :utf-16le)
+               (cffi:foreign-funcall "GlobalUnlock" :pointer handle :int32))))
+      (cffi:foreign-funcall "CloseClipboard" :int32))))
+
 (defun check-keyboard ()
   (let* ((host (bolt:open-window #'make-typing-app :title "Win32 keys" :width 400 :height 120))
          (hwnd (hwnd host))
@@ -213,6 +244,34 @@ input, so a press of Alt comes first."
       (send-keys '(#x11 #x20))
       (type-letters "z")
       (check "Control-Space types nothing" (holds "xY@z") *field-text*)
+      ;; The clipboard, the system's: what is copied is there for other programs, its lines ending in
+      ;; CR LF, and what they put there is pasted.
+      (clipboard:set-clipboard-text "")
+      (send-keys '(#x11 #x41) '(#x11 #x43))
+      (check "Control-C puts the selection on the system's clipboard"
+             (wait-for (lambda () (equal (clipboard:clipboard-text) "xY@z")) 3)
+             (clipboard:clipboard-text))
+      (clipboard:set-clipboard-text (format nil "one~%two ~a" (code-char #x1F600)))
+      (check "text put on it has its lines ending in CR LF, as Windows's programs read it"
+             (equal (raw-clipboard) (format nil "one~c~ctwo ~a" #\Return #\Linefeed (code-char #x1F600))))
+      (check "and the app reads them as Lisp's line ends"
+             (equal (host:call-on-ui-thread host:*platform*
+                                            (lambda () (app-instance:context-clipboard-text context)))
+                    (format nil "one~%two ~a" (code-char #x1F600))))
+      (send-keys '(#x11 #x41) '(#x11 #x56))
+      (check "Control-V pastes what is on it, a line break as a space and a character past U+FFFF whole"
+             (holds (format nil "one two ~a" (code-char #x1F600))) *field-text*)
+      ;; The pointer, over the field and below it.
+      (let ((scale (window:window-scale (windows-host:win-host-window host))))
+        (pointer-to hwnd (round (* 60 scale)) (round (* 14 scale)))
+        (check "the pointer over the field is the text cursor" (wait-for (lambda () (cursor-shown-p 32513)) 3))
+        ;; Moved within the field, which makes no frame: Windows asks the window for the shape again.
+        (host:wait-for-idle host)
+        (pointer-to hwnd (round (* 80 scale)) (round (* 16 scale)))
+        (sleep 0.3)
+        (check "and still, moved within it" (cursor-shown-p 32513))
+        (pointer-to hwnd (round (* 60 scale)) (round (* 100 scale)))
+        (check "and off it the arrow" (wait-for (lambda () (cursor-shown-p 32512)) 3)))
       (bolt:close-window host)
       (check "the typing window closes" (wait-for (lambda () (not (host:host-open-p host))))))))
 
