@@ -2,6 +2,7 @@
   (:use #:cl)
   (:local-nicknames (#:win32 #:almighty-bolt/platform/windows/win32)
                     (#:menu #:almighty-bolt/platform/windows/menu)
+                    (#:ime #:almighty-bolt/platform/windows/ime)
                     (#:clock #:almighty-bolt/clock)
                     (#:event #:almighty-bolt/event))
   (:export #:window
@@ -11,6 +12,7 @@
            #:window-pixel-size
            #:set-window-cursor
            #:set-window-menus
+           #:follow-text-input
            #:show-window
            #:close-window
            #:destroy-window-now))
@@ -34,8 +36,13 @@
   ;; Called with no arguments when the window has been destroyed.
   (on-close (constantly nil) :type function)
   ;; Called with no arguments: true while the app takes text, when a key that types is given to it as
-  ;; text (WM_CHAR) and not as a key.
+  ;; text (WM_CHAR) and not as a key, and then also the caret's x, y, width and height in points, by
+  ;; which an input method puts its candidates.
   (text-input (constantly nil) :type function)
+  ;; True while an input method composes (between the composition's start and its commit), and while
+  ;; the window has the thread's input context, which it has only while the app takes text.
+  (composing nil)
+  (input-method t)
   ;; Called with WM_GETOBJECT's wparam and lparam, returns the message's result, or NIL to leave it to
   ;; Windows: how a screen reader is given what the window shows (src/platform/windows/uia.lisp).
   (get-object (constantly nil) :type function)
@@ -254,6 +261,68 @@ key. Control characters (Backspace, Return, Control-A's U+0001) are keys, not te
              (deliver window (event:make-text-input-event :timestamp (clock:now-ns)
                                                           :text (string (code-char code)))))))))
 
+(defun place-candidates (window)
+  "Have the input method put its candidates by the caret, if the app takes text."
+  (multiple-value-bind (active x y width height) (funcall (window-text-input window))
+    (when active
+      (let ((scale (window-scale window)))
+        (ime:place-candidates (window-hwnd window) (round (* x scale)) (round (* y scale))
+                              (round (* width scale)) (round (* height scale)))))))
+
+(defun composed (window lparam)
+  "WM_IME_COMPOSITION, whose flags are LPARAM: what was committed, then what is being composed now,
+as the app's composition events, in that order (an input method commits a clause and goes on
+composing the next in one message). Committed text with no composition before it is text. Nothing of
+it is the app's while the app takes no text (see FOLLOW-TEXT-INPUT)."
+  (multiple-value-bind (result text start length)
+      (if (window-input-method window)
+          (ime:read-composition (window-hwnd window) lparam)
+          (values nil nil 0 0))
+    (when (and result (plusp (length result)))
+      (let ((composing (window-composing window)))
+        (setf (window-composing window) nil)
+        (deliver window (if composing
+                            (event:make-composition-event :timestamp (clock:now-ns) :kind :committed
+                                                          :text result)
+                            (event:make-text-input-event :timestamp (clock:now-ns) :text result)))))
+    (when text
+      (cond ((plusp (length text))
+             (let ((started (not (window-composing window))))
+               (setf (window-composing window) t)
+               (deliver window (event:make-composition-event :timestamp (clock:now-ns)
+                                                             :kind (if started :started :changed)
+                                                             :text text :selection-start start
+                                                             :selection-length length))))
+            ;; Emptied: it is over, with nothing in it.
+            ((window-composing window)
+             (setf (window-composing window) nil)
+             (deliver window (event:make-composition-event :timestamp (clock:now-ns) :kind :committed
+                                                           :text "")))))
+    (place-candidates window)))
+
+(defun composition-ended (window)
+  "WM_IME_ENDCOMPOSITION: a composition that was not committed was dropped (Escape, or it was
+cancelled), and is over with nothing in it."
+  (when (window-composing window)
+    (setf (window-composing window) nil)
+    (deliver window (event:make-composition-event :timestamp (clock:now-ns) :kind :committed :text ""))))
+
+(defun follow-text-input (window)
+  "After a frame: the window has the input method while the app takes text and not otherwise, and a
+composition's candidates follow the caret. When the app stops taking text, the input method is told
+to drop what it was composing, with no event for it, as a Mac's is, before it is taken away; and as
+an input method may commit instead (Microsoft's Japanese IME did, now and then, when told to drop
+it), nothing it says from then on is the app's. Call on the windows' thread."
+  (let ((active (and (funcall (window-text-input window)) t)))
+    (unless (eq active (window-input-method window))
+      (setf (window-input-method window) active)
+      (when (and (not active) (window-composing window))
+        (setf (window-composing window) nil)
+        (ime:cancel-composition (window-hwnd window)))
+      (ime:allow-input-method (window-hwnd window) active))
+    (when (window-composing window)
+      (place-candidates window))))
+
 (defun wheel (window hwnd wparam lparam across)
   "A wheel event for WM_MOUSEWHEEL (or, ACROSS, WM_MOUSEHWHEEL), in lines. Its position is on the
 screen, not in the window. Turning the wheel away from the person scrolls up, which moves the content
@@ -358,6 +427,8 @@ over it after (WM_SETCURSOR)."
       ((and (= message win32:+wm-setcursor+) (= (ldb (byte 16 0) lparam) win32:+htclient+))
        (show-cursor window)
        1)
+      ;; A key the input method took: it is the composition's, not the app's.
+      ((and (= message win32:+wm-keydown+) (= wparam ime:+vk-processkey+)) 0)
       ((= message win32:+wm-keydown+) (key window :down wparam lparam) 0)
       ((= message win32:+wm-keyup+) (key window :up wparam lparam) 0)
       ;; With Alt (and F10): the app has the key, and Windows too, for Alt-F4 and Alt-Space. Alt let
@@ -367,6 +438,14 @@ over it after (WM_SETCURSOR)."
       ;; With a menu bar, Alt let go of and F10 go to it, as in any Windows program.
       ((= message win32:+wm-syskeyup+) (key window :up wparam lparam) (if (window-menu-bar window) (default) 0))
       ((= message win32:+wm-char+) (typed window (ldb (byte 16 0) wparam)) 0)
+      ;; An input method's composition, which the window draws (in the field), with the candidates by
+      ;; the caret. WM_IME_COMPOSITION is not Windows's: it would type what is committed again, as
+      ;; WM_IME_CHAR.
+      ((= message ime:+wm-ime-setcontext+)
+       (win32:def-window-proc hwnd message wparam (ime:without-composition-window wparam lparam)))
+      ((= message ime:+wm-ime-startcomposition+) (place-candidates window) 0)
+      ((= message ime:+wm-ime-composition+) (composed window lparam) 0)
+      ((= message ime:+wm-ime-endcomposition+) (composition-ended window) 0)
       ;; What Alt and a key type: the window has no menu for it to choose in, so Windows would beep,
       ;; except Alt-Space, its window menu.
       ;; With a menu bar, Alt and a letter open the menu whose title it begins.

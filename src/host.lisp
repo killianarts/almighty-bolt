@@ -21,6 +21,7 @@
            #:host-deliver-event
            #:click-at
            #:secondary-click-at
+           #:type-at
            #:run-frame
            #:host-idle-p
            #:wait-for-idle
@@ -284,6 +285,20 @@ thread; the window answers on the frames that follow."
     (pointer :move nil 0 0)
     (pointer :down 0 1 1)
     (pointer :up 0 0 1)))
+
+(defun type-at (host x y text)
+  "Put TEXT in place of what the field at X, Y holds, as a hand does: a click there, the shortcut that
+selects all, then TEXT typed (or Backspace, for no text). Called on the windows' thread."
+  (flet ((key (logical modifiers)
+           (dolist (kind '(:down :up))
+             (host-deliver-event host (event:make-key-event :timestamp (clock:now-ns) :kind kind
+                                                            :physical-key 0 :logical-key logical
+                                                            :modifiers modifiers)))))
+    (click-at host x y)
+    (key #\a event:+modifier-shortcut+)
+    (if (plusp (length text))
+        (host-deliver-event host (event:make-text-input-event :timestamp (clock:now-ns) :text text))
+        (key #\Backspace 0))))
 
 (defun secondary-click-at (host x y)
   "Press and release the secondary button at X, Y, as CLICK-AT does the primary: what opens a context

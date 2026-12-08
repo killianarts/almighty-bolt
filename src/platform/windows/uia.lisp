@@ -59,7 +59,8 @@ client's proxies and delivered none of their events.")
 (defconstant +selection-item+ 5)
 (defconstant +value+ 6)
 (defconstant +range-value+ 7)
-(defconstant +id-slot+ 8 "The slot after the interfaces' tables, which holds the provider's number.")
+(defconstant +expand-collapse+ 8)
+(defconstant +id-slot+ 9 "The slot after the interfaces' tables, which holds the provider's number.")
 
 (defun guid-octets (data1 data2 data3 &rest data4)
   "A GUID's sixteen bytes, as DEFINE_GUID writes it."
@@ -82,12 +83,13 @@ client's proxies and delivered none of their events.")
         (cons (guid-octets #x56d00bd0 #xc4f4 #x433c #xa8 #x36 #x1a #x52 #xa5 #x7e #x08 #x92) +toggle+)
         (cons (guid-octets #x2acad808 #xb2d4 #x452d #xa4 #x07 #x91 #xff #x1a #xd1 #x67 #xb2) +selection-item+)
         (cons (guid-octets #xc7935180 #x6fb3 #x4201 #xb1 #x74 #x7d #xf7 #x3a #xdb #xf6 #x4a) +value+)
-        (cons (guid-octets #x36dc7aef #x33e6 #x4691 #xaf #xe1 #x2b #xe7 #x27 #x4b #x3d #x33) +range-value+)))
+        (cons (guid-octets #x36dc7aef #x33e6 #x4691 #xaf #xe1 #x2b #xe7 #x27 #x4b #x3d #x33) +range-value+)
+        (cons (guid-octets #xd847d3a5 #xcab0 #x4a98 #x8c #x32 #xec #xb4 #x5c #x59 #xad #x24) +expand-collapse+)))
 
 (defparameter *patterns*
   ;; UI Automation's number for each control pattern a provider may have, and its interface's slot.
   (list (cons 10000 +invoke+) (cons 10015 +toggle+) (cons 10010 +selection-item+)
-        (cons 10002 +value+) (cons 10003 +range-value+)))
+        (cons 10002 +value+) (cons 10003 +range-value+) (cons 10005 +expand-collapse+)))
 
 ;;; --- the providers ---
 
@@ -256,6 +258,7 @@ not unwind through COM's frames."
 (define-unknown 5)
 (define-unknown 6)
 (define-unknown 7)
+(define-unknown 8)
 
 ;;; What an item is to UI Automation.
 
@@ -266,7 +269,8 @@ not unwind through COM's frames."
           ((= slot +toggle+) (eq role :checkbox))
           ((= slot +selection-item+) (member role '(:radio-button :row)))
           ((= slot +value+) (member role '(:text-field :combo-box :text-area :pop-up-button :splitter)))
-          ((= slot +range-value+) (member role '(:slider :progress-bar))))))
+          ((= slot +range-value+) (member role '(:slider :progress-bar)))
+          ((= slot +expand-collapse+) (member role '(:pop-up-button :menu-button))))))
 
 (defun text-role-p (item)
   (member (screen-reader:item-role item) '(:text-field :combo-box :text-area)))
@@ -483,8 +487,13 @@ says the provider has nothing to say, so that UI Automation gives its default)."
     (hand-out (and parent (item-provider parent)) out)))
 
 (define-method value-set +value+ ((text :pointer))
-  ;; A person types into a field here, which a screen reader does with the keyboard.
-  (and text +invalid-operation+))
+  ;; What a person can type into: a click on it, the shortcut that selects all, and the text typed.
+  (cond ((not (text-role-p item)) +invalid-operation+)
+        ((not (screen-reader:type-into-item
+               item (if (cffi:null-pointer-p text)
+                        ""
+                        (cffi:foreign-string-to-lisp text :encoding :utf-16le))))
+         +element-not-enabled+)))
 
 (define-method value-value +value+ ((out :pointer))
   (let ((value (screen-reader:item-value item)))
@@ -521,6 +530,21 @@ says the provider has nothing to say, so that UI Automation gives its default)."
 (define-range-getter range-large-change (value minimum maximum) (/ (- maximum minimum) 10))
 (define-range-getter range-small-change (value minimum maximum) (/ (- maximum minimum) 20))
 
+(define-method expand-collapse-expand +expand-collapse+ ()
+  (if (screen-reader:item-enabled item)
+      (progn (screen-reader:expand-item item t) nil)
+      +element-not-enabled+))
+
+(define-method expand-collapse-collapse +expand-collapse+ ()
+  (if (screen-reader:item-enabled item)
+      (progn (screen-reader:expand-item item nil) nil)
+      +element-not-enabled+))
+
+(define-method expand-collapse-state +expand-collapse+ ((out :pointer))
+  ;; ExpandCollapseState_Collapsed is 0, ExpandCollapseState_Expanded 1.
+  (setf (cffi:mem-ref out :int32) (if (eq (screen-reader:item-expanded item) :expanded) 1 0))
+  nil)
+
 (define-method range-read-only +range-value+ ((out :pointer))
   (setf (cffi:mem-ref out :int32) (if (eq (screen-reader:item-role item) :slider) 0 1))
   nil)
@@ -552,7 +576,8 @@ says the provider has nothing to say, so that UI Automation gives its default)."
                              'selection-item-selected 'selection-item-container)
                       (table 6 'value-set 'value-value 'value-read-only)
                       (table 7 'range-set 'range-value 'range-read-only 'range-maximum 'range-minimum
-                             'range-large-change 'range-small-change))))))
+                             'range-large-change 'range-small-change)
+                      (table 8 'expand-collapse-expand 'expand-collapse-collapse 'expand-collapse-state))))))
 
 ;;; --- telling UI Automation what changed ---
 
@@ -638,13 +663,14 @@ HRESULT."
 
 ;;; --- the bridge ---
 
-(defun make-bridge (hwnd &key tree press secondary-press scale)
+(defun make-bridge (hwnd &key tree press secondary-press type-text scale)
   "A bridge that makes the items of the window HWND UI Automation's elements. TREE returns the window's
-semantic tree; PRESS and SECONDARY-PRESS press at a point in points from the top left of the window
-(they are called on the windows' thread, and post what they do); SCALE returns the window's pixels
-to a point."
+semantic tree; PRESS and SECONDARY-PRESS press at a point in points from the top left of the window,
+and TYPE-TEXT puts a string in the field there (they are called on the windows' thread, and post what
+they do); SCALE returns the window's pixels to a point."
   (let ((bridge (screen-reader:make-bridge
                  :target hwnd :tree tree :press press :secondary-press secondary-press
+                 :type-text type-text
                  :convert (lambda (x y width height)
                             (let ((scale (funcall scale)))
                               (multiple-value-bind (left top) (win32:client-to-screen hwnd 0 0)

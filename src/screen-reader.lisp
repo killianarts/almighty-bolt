@@ -52,6 +52,10 @@
            #:screen-rect
            #:press-item
            #:show-item-menu
+           #:expand-item
+           #:type-into-item
+           #:item-expanded
+           #:bridge-type-text
            #:nudge-item
            #:slide-item
            #:item-at
@@ -80,7 +84,7 @@
 (defstruct (bridge (:constructor make-bridge (&key target
                                                   (tree (lambda () nil))
                                                   (press (lambda (x y) (declare (ignore x y)) nil))
-                                                  secondary-press convert
+                                                  secondary-press type-text convert
                                                   (make-element (lambda (item) (declare (ignore item)) nil))
                                                   (drop-element (lambda (item) (declare (ignore item)) nil))
                                                   (assistive (constantly nil))
@@ -98,6 +102,9 @@
   (press (lambda (x y) (declare (ignore x y)) nil) :type function)
   ;; The same with the secondary button, which opens a context menu there; NIL if it cannot.
   (secondary-press nil :type (or null function))
+  ;; Called with x, y and a string, to put the string in place of what the field there holds, by a
+  ;; click there and keys; NIL if it cannot.
+  (type-text nil :type (or null function))
   ;; Called with x, y, width and height in the window's own points, returns the same on the screen as
   ;; the platform counts it; NIL leaves them as they are.
   (convert nil :type (or null function))
@@ -151,6 +158,8 @@
   ;; How wide a slider's thumb is shown (wider in a pane at a zoom).
   (thumb-width +thumb-width+)
   (selected nil)
+  ;; For a thing that opens (a pop-up button, a menu button): :expanded or :collapsed; else NIL.
+  (expanded nil)
   (enabled t)
   (focused nil)
   ;; True for a text that is read out whenever it changes.
@@ -206,6 +215,30 @@ done: one that has no menu, is not enabled, or was taken away, is not pressed."
       (funcall (bridge-secondary-press bridge)
                (+ (item-x item) (/ (item-width item) 2))
                (+ (item-y item) (/ (item-height item) 2)))
+      t)))
+
+(defun expand-item (item open)
+  "Open ITEM, a thing that opens (a pop-up button, a menu button), if OPEN, or close it if not, by a
+press where it is, as a hand does. True if that was a change; NIL if it is that way already, is not
+enabled or was taken away."
+  (ensure-fresh (item-bridge item))
+  (when (and (item-current-p item)
+             (item-expanded item)
+             (not (eq (item-expanded item) (if open :expanded :collapsed))))
+    (press-item item)))
+
+(defun type-into-item (item text)
+  "Put TEXT in place of what ITEM, a field, holds, by a click on it and keys, as a hand does. True if
+it was done: a field that is not enabled, or was taken away, is not typed into."
+  (let ((bridge (item-bridge item)))
+    (ensure-fresh bridge)
+    (when (and (item-current-p item)
+               (item-enabled item)
+               (bridge-type-text bridge))
+      (funcall (bridge-type-text bridge)
+               (+ (item-x item) (/ (item-width item) 2))
+               (+ (item-y item) (/ (item-height item) 2))
+               text)
       t)))
 
 (defun slide-item (item target)
@@ -315,9 +348,13 @@ thing that is not told yet."
                              (item-value item) nil))
       ;; A pop-up button says the option it shows; a row of a menu is called by its words.
       (:pop-up-button (setf (item-label item) name
-                            (item-value item) (getf node :value)))
-      ((:menu-item :menu-button) (setf (item-label item) name
-                                       (item-value item) nil))
+                            (item-value item) (getf node :value)
+                            (item-expanded item) (if (getf state :expanded) :expanded :collapsed)))
+      (:menu-item (setf (item-label item) name
+                        (item-value item) nil))
+      (:menu-button (setf (item-label item) name
+                          (item-value item) nil
+                          (item-expanded item) (if (getf state :expanded) :expanded :collapsed)))
       ;; An image is called by its label, and has no value.
       (:image (setf (item-label item) name
                     (item-value item) nil))

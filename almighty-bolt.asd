@@ -68,6 +68,7 @@
                    (:file "com")
                    (:file "ui-queue")
                    (:file "menu")
+                   (:file "ime")
                    (:file "window")
                    (:file "clipboard")
                    (:file "wic")

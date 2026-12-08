@@ -2,7 +2,8 @@
 ;;;; asked for, in points at the screen's scale; a frame drawn into its swap chain, read back; no frames
 ;;;; while nothing is asked for, and one when another thread asks; the mouse's presses, clicks and
 ;;;; wheel at the right points; a resize; keys pressed (through SendInput, as a keyboard would) in a
-;;;; text field, with Control as the key of shortcuts and of moving by a word, and AltGr typing; copy
+;;;; text field, with Control as the key of shortcuts and of moving by a word, and AltGr typing; an
+;;;; input method's composition (Japanese, which the person signed in must have as an input language); copy
 ;;;; and paste through the system's clipboard; the pointer's shape over a field and off it; an image
 ;;;; file read; the Save and Open dialogs, answered with keys; the app's menus in the window's menu
 ;;;; bar, chosen by their shortcuts, the mouse's message and the keyboard; what UI Automation reads of
@@ -323,6 +324,8 @@ input, so a press of Alt comes first."
 (defvar *reader-loud* nil)
 (defvar *reader-level* 25d0)
 (defvar *reader-pick* 0)
+(defvar *reader-name* "Ada")
+(defvar *reader-colour* 0)
 
 (defun make-reading-app ()
   (lambda ()
@@ -333,8 +336,9 @@ input, so a press of Alt comes first."
       (setf *reader-loud* (bolt:checkbox "Loud" *reader-loud* :id :loud))
       (setf *reader-level* (bolt:slider *reader-level* 0 100 :id :level))
       (setf *reader-pick* (bolt:choice '("Low" "High") *reader-pick* :id :pick))
-      (bolt:text-field "Ada" :id :name :width 200)
+      (setf *reader-name* (bolt:text-field *reader-name* :id :name :width 200))
       (bolt:button "Off" :id :off :enabled nil)
+      (setf *reader-colour* (bolt:dropdown '("Red" "Green") *reader-colour* :id :colour))
       ;; Last, so that nothing moves when it goes.
       (when (zerop *reader-count*)
         (bolt:label "Soon gone" :id :gone)))))
@@ -463,6 +467,25 @@ Start-Sleep -Milliseconds 1500
 'same|' + ($runtime -eq ((ById 'count-button').GetRuntimeId() -join '.'))
 # Asked as a native client asks (Current.Name gives a default when the provider says it is gone).
 try { 'gone|' + $gone.GetCurrentPropertyValue($A::NameProperty, $true) } catch { 'gone|' + (Failure $_) }
+# Typed into a field, and a pop-up opened and closed.
+(Pattern (ById 'name') ([System.Windows.Automation.ValuePattern])).SetValue('Grace')
+function Shown($name) {
+  $found = $win.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+    (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $name)))
+  if ($found -eq $null) { 'none' } else { $found.Current.ControlType.ProgrammaticName }
+}
+function Opened() { (Pattern (ById 'colour') ([System.Windows.Automation.ExpandCollapsePattern])).Current.ExpandCollapseState }
+'closed|' + (Opened) + '|' + (Shown 'Green')
+(Pattern (ById 'colour') ([System.Windows.Automation.ExpandCollapsePattern])).Expand()
+Start-Sleep -Milliseconds 1000
+# Open already, it stays open.
+(Pattern (ById 'colour') ([System.Windows.Automation.ExpandCollapsePattern])).Expand()
+Start-Sleep -Milliseconds 1000
+'typed|' + (Pattern (ById 'name') ([System.Windows.Automation.ValuePattern])).Current.Value
+'opened|' + (Opened) + '|' + (Shown 'Green')
+(Pattern (ById 'colour') ([System.Windows.Automation.ExpandCollapsePattern])).Collapse()
+Start-Sleep -Milliseconds 1000
+'collapsed|' + (Opened) + '|' + (Shown 'Green')
 [Heard]::Lines.ToArray()
 "
   "What a client of UI Automation in another process (as Narrator is) reads of the reading app's window,
@@ -495,7 +518,7 @@ and does to it, one line each: a kind, then what it found, split by bars.")
     (cffi:foreign-funcall "SendInput" :uint32 2 :pointer buffer :int32 40 :uint32)))
 
 (defun check-screen-reader ()
-  (let* ((host (bolt:open-window #'make-reading-app :title "Win32 reading" :width 320 :height 340))
+  (let* ((host (bolt:open-window #'make-reading-app :title "Win32 reading" :width 320 :height 440))
          (hwnd (hwnd host)))
     (check "the reading window opens, in front" (and (host:wait-for-first-frame host) (bring-to-front hwnd)))
     (let* ((lines (read-window hwnd))
@@ -522,8 +545,9 @@ and does to it, one line each: a kind, then what it found, split by bars.")
                     (equal (nth 7 (node "level")) "RangeValue")
                     (equal (nth 7 (node "pick.1")) "SelectionItem")
                     (equal (nth 7 (node "name")) "Value")
-                    (equal (nth 7 (node "count")) ""))
-               (mapcar (lambda (id) (nth 7 (node id))) '("count-button" "loud" "level" "pick.1" "name" "count")))
+                    (equal (nth 7 (node "count")) "")
+                    (search "ExpandCollapse" (nth 7 (node "colour"))))
+               (mapcar (lambda (id) (nth 7 (node id))) '("count-button" "loud" "level" "pick.1" "name" "count" "colour")))
         (check "a button that is off says so" (equal (nth 5 (node "off")) "False") (node "off"))
         (check "a point finds the widget under it" (equal (said "point") "count-button") (said "point"))
         (check "a field's value is its text" (equal (said "value") "Ada") (said "value"))
@@ -558,6 +582,15 @@ and does to it, one line each: a kind, then what it found, split by bars.")
             (check "and a live text's new words, read out" (heard "notification" "1") heard)))
         (check "one that went away answers that it is not there"
                (equal (said "gone") "ElementNotAvailableException") (said "gone"))
+        (check "SetValue types into a field, in place of what it held"
+               (and (equal (said "typed") "Grace") (equal *reader-name* "Grace"))
+               (list (said "typed") *reader-name*))
+        (flet ((state (kind) (rest (assoc kind lines :test #'string=))))
+          (check "a pop-up button says it is closed, its options not shown"
+                 (equal (state "closed") '("Collapsed" "none")) (state "closed"))
+          (check "Expand opens it, and keeps it open, its options shown"
+                 (equal (state "opened") '("Expanded" "ControlType.MenuItem")) (state "opened"))
+          (check "and Collapse closes it" (equal (state "collapsed") '("Collapsed" "none")) (state "collapsed")))
         ;; Where UI Automation says a widget is, a mouse presses it: the rectangle is on the screen,
         ;; in its pixels.
         (destructuring-bind (x y width height)
@@ -657,6 +690,167 @@ and does to it, one line each: a kind, then what it found, split by bars.")
         (check "and off it the arrow" (wait-for (lambda () (cursor-shown-p 32512)) 3)))
       (bolt:close-window host)
       (check "the typing window closes" (wait-for (lambda () (not (host:host-open-p host))))))))
+
+;;; An input method: Microsoft's Japanese IME, driven through IMM32 as the window's thread would be
+;;; by its keys (they are given the composition by ImmSetCompositionStringW, which empties it too, and
+;;; commit it by ImmNotifyIME), since keys sent by SendInput do not open it. It needs Japanese among the
+;;; input languages of the person signed in.
+
+(defun ui (function)
+  (host:call-on-ui-thread host:*platform* function))
+
+(defun with-input-context (hwnd function)
+  "Call FUNCTION with HWND's input context (a null pointer if it has none), on the windows' thread."
+  (ui (lambda ()
+        (let ((context (cffi:foreign-funcall "ImmGetContext" :pointer hwnd :pointer)))
+          (unwind-protect (funcall function context)
+            (unless (cffi:null-pointer-p context)
+              (cffi:foreign-funcall "ImmReleaseContext" :pointer hwnd :pointer context :int32)))))))
+
+(defun compose (hwnd text)
+  "Have the input method compose TEXT in HWND, as if its keys had been typed (SCS_SETSTR)."
+  (with-input-context hwnd
+    (lambda (context)
+      (cffi:with-foreign-string (string text :encoding :utf-16le)
+        (cffi:foreign-funcall "ImmSetCompositionStringW" :pointer context :uint32 9 :pointer string
+                                                         :uint32 (* 2 (length text))
+                                                         :pointer (cffi:null-pointer) :uint32 0 :int32)))))
+
+(defun notify-composition (hwnd action)
+  "NI_COMPOSITIONSTR with ACTION: 1 commits the composition (CPS_COMPLETE)."
+  (with-input-context hwnd
+    (lambda (context)
+      (cffi:foreign-funcall "ImmNotifyIME" :pointer context :uint32 #x15 :uint32 action :uint32 0 :int32))))
+
+(defun composition-text (hwnd)
+  "What the input method is composing in HWND (GCS_COMPSTR), or NIL if it has no input context."
+  (with-input-context hwnd
+    (lambda (context)
+      (unless (cffi:null-pointer-p context)
+        (let ((size (cffi:foreign-funcall "ImmGetCompositionStringW" :pointer context :uint32 8
+                                                                    :pointer (cffi:null-pointer) :uint32 0 :int32)))
+          (if (<= size 0)
+              ""
+              (cffi:with-foreign-object (buffer :uint8 size)
+                (cffi:foreign-funcall "ImmGetCompositionStringW" :pointer context :uint32 8
+                                                                :pointer buffer :uint32 size :int32)
+                (cffi:foreign-string-to-lisp buffer :count size :encoding :utf-16le))))))))
+
+(defun candidates-place (hwnd)
+  "Where the input method was told to put its candidates in HWND: CANDIDATEFORM's style, point and
+area, as a list of pixels."
+  (with-input-context hwnd
+    (lambda (context)
+      (cffi:with-foreign-object (form :int32 8)
+        (dotimes (i 8) (setf (cffi:mem-aref form :int32 i) 0))
+        (cffi:foreign-funcall "ImmGetCandidateWindow" :pointer context :uint32 0 :pointer form :int32)
+        (loop :for i :from 1 :below 8 :collect (cffi:mem-aref form :int32 i))))))
+
+(defun caret-rect (context)
+  (coerce (app-instance:context-text-input-rect context) 'list))
+
+(defun check-input-method ()
+  (let* ((host (bolt:open-window #'make-typing-app :title "Win32 input method" :width 400 :height 120))
+         (hwnd (hwnd host))
+         (window (windows-host:win-host-window host))
+         (context (host:host-context host))
+         (japanese (code-char #x306b)))
+    (flet ((holds (text) (wait-for (lambda () (string= *field-text* text)) 3))
+           (press (y)
+             (let ((scale (window:window-scale window)))
+               (win32:post-message hwnd win32:+wm-lbuttondown+ win32:+mk-lbutton+
+                                   (lparam (round (* 40 scale)) (round (* y scale))))
+               (win32:post-message hwnd win32:+wm-lbuttonup+ 0 (lparam (round (* 40 scale)) (round (* y scale)))))))
+      (check "the input method's window opens" (host:wait-for-first-frame host))
+      (check "and comes to the front" (bring-to-front hwnd))
+      (host:wait-for-idle host)
+      (check "a window where nothing takes text has no input context: keys are the app's"
+             (with-input-context hwnd #'cffi:null-pointer-p))
+      (press 14)
+      (check "a press in the field gives the window the input method"
+             (and (wait-for (lambda () (app-instance:context-text-input-p context)))
+                  (wait-for (lambda () (not (with-input-context hwnd #'cffi:null-pointer-p))))))
+      (let* ((previous (ui (lambda () (cffi:foreign-funcall "GetKeyboardLayout" :uint32 0 :pointer))))
+             (layout (ui (lambda ()
+                           (cffi:with-foreign-string (name "00000411" :encoding :utf-16le)
+                             (cffi:foreign-funcall "ActivateKeyboardLayout"
+                                                   :pointer (cffi:foreign-funcall "LoadKeyboardLayoutW" :pointer name
+                                                                                  :uint32 1 :pointer)
+                                                   :uint32 0 :pointer)
+                             (cffi:foreign-funcall "GetKeyboardLayout" :uint32 0 :pointer))))))
+        (when (check "Japanese is an input language of the person signed in (Settings, Time & language)"
+                     (= #x411 (ldb (byte 16 0) (cffi:pointer-address layout)))
+                     (format nil "the layout is ~x" (cffi:pointer-address layout)))
+          (host:wait-for-idle host)
+          (let ((before (caret-rect context))
+                (scale (window:window-scale window)))
+            (compose hwnd (coerce (list japanese (code-char #x307b) (code-char #x3093)) 'string))
+            (check "what is being composed is shown in the field, the caret after it, and is not its text yet"
+                   (and (wait-for (lambda () (> (first (caret-rect context)) (+ (first before) 10))) 3)
+                        (string= *field-text* ""))
+                   (format nil "~a to ~a, ~s" before (caret-rect context) *field-text*))
+            (host:wait-for-idle host)
+            (destructuring-bind (x y width height) (caret-rect context)
+              (let ((left (round (* x scale))) (top (round (* y scale)))
+                    (right (round (* (+ x (max width 1)) scale))) (bottom (round (* (+ y height) scale))))
+                (check "the candidates are put below the caret, keeping clear of it"
+                       (equal (candidates-place hwnd) (list #x80 left bottom left top right bottom))
+                       (format nil "~a, the caret ~a at ~a" (candidates-place hwnd) (caret-rect context) scale))))
+            (notify-composition hwnd 1)
+            (check "a composition committed goes into the field once"
+                   (holds (coerce (list japanese (code-char #x307b) (code-char #x3093)) 'string))
+                   *field-text*)
+            (host:wait-for-idle host)
+            ;; Emptied, as Escape empties it. Microsoft's IME commits it instead now and then (it
+            ;; did one time in five here, and on CPS_CANCEL as well), which a window then types,
+            ;; as Windows's own text box does: that try says nothing, its text is taken out again,
+            ;; and the drop is tried again, up to three times.
+            (let* ((committed (caret-rect context))
+                   (before (coerce (list japanese (code-char #x307b) (code-char #x3093)) 'string))
+                   (tries '()))
+              (check "a composition dropped leaves the field as it was"
+                     (loop :repeat 3
+                           :do (compose hwnd (string (code-char #x304b)))
+                               (wait-for (lambda () (and (equal (composition-text hwnd) (string (code-char #x304b)))
+                                                         (> (first (caret-rect context)) (+ (first committed) 5))))
+                                         3)
+                               (host:wait-for-idle host)
+                               (compose hwnd "")
+                               (let ((dropped (wait-for (lambda () (equal (caret-rect context) committed)) 3)))
+                                 (push (list *field-text* (caret-rect context)) tries)
+                                 (when (and dropped (string= *field-text* before))
+                                   (return t))
+                                 (when (string= *field-text* (concatenate 'string before (string (code-char #x304b))))
+                                   ;; The IME committed it: out it goes.
+                                   (send-keys #x08)
+                                   (holds before)
+                                   (host:wait-for-idle host))))
+                     (format nil "~s, the caret was ~a" (reverse tries) committed)))
+            ;; The keyboard goes elsewhere with a composition going on. The IME may commit it as the
+            ;; press comes, as it does in Windows's own text box, or the window drops it: either
+            ;; way it is over, once.
+            (compose hwnd (string (code-char #x3066)))
+            (wait-for (lambda () (string= (composition-text hwnd) (string (code-char #x3066)))) 3)
+            (host:wait-for-idle host)
+            (press 100)
+            (let* ((before (coerce (list japanese (code-char #x307b) (code-char #x3093)) 'string))
+                   (ended (and (wait-for (lambda () (not (app-instance:context-text-input-p context))))
+                               (wait-for (lambda () (with-input-context hwnd #'cffi:null-pointer-p)) 3)
+                               (progn (host:wait-for-idle host) t)))
+                   (left *field-text*))
+              (check "a press off the field ends what was being composed, and the input method goes"
+                     (and ended (or (string= left before)
+                                    (string= left (concatenate 'string before (string (code-char #x3066))))))
+                     left)
+              (press 14)
+              (wait-for (lambda () (not (with-input-context hwnd #'cffi:null-pointer-p))) 3)
+              (check "and none of it comes back when the field takes the keyboard again"
+                     (and (equal (composition-text hwnd) "")
+                          (progn (sleep 0.3) (host:wait-for-idle host) (string= *field-text* left)))
+                     (format nil "~s, ~s, was ~s" (composition-text hwnd) *field-text* left)))))
+        (ui (lambda () (cffi:foreign-funcall "ActivateKeyboardLayout" :pointer previous :uint32 0 :pointer))))
+      (bolt:close-window host)
+      (check "the input method's window closes" (wait-for (lambda () (not (host:host-open-p host))))))))
 
 (defun redefined ()
   "Compiled again by the check of hot reload."
@@ -834,6 +1028,7 @@ and does to it, one line each: a kind, then what it found, split by bars.")
     ;; events heard, from a thread where COM was never started, as in an app that opens no dialog.
     (check-screen-reader)
     (check-keyboard)
+    (check-input-method)
     (check-file-dialogs)
     (check-menus)
     (let ((read (bolt:load-image (asdf:system-relative-pathname "almighty-bolt"

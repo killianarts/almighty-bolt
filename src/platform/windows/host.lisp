@@ -36,9 +36,9 @@
 ;;; it, when a REPL opens the window); its frames are drawn by the Direct3D 11 renderer into a
 ;;; flip-model swap chain.
 ;;;
-;;; Not here yet: the keyboard and input methods, image files, the clipboard, file dialogs, menus and
-;;; screen readers. The context measures text with DirectWrite, and draws it and images through the
-;;; renderer's atlases.
+;;; The keyboard and input methods (window, ime), image files (wic), the clipboard, file dialogs,
+;;; menus and screen readers (uia) are each in a file of their own under src/platform/windows/. The
+;;; context measures text with DirectWrite, and draws it and images through the renderer's atlases.
 
 (defvar *clear-color* '(0 0 0 1)
   "The colour a window is cleared to before its frame is drawn: red, green, blue and alpha, 0 to 1.")
@@ -228,6 +228,8 @@ took input asks the other windows for one (see REQUEST-OTHER-FRAMES)."
                                       (float scale 1f0))))
           ;; The pointer takes the shape the frame said, for what is under it.
           (window:set-window-cursor window (app-instance:context-cursor (host:host-context host)))
+          ;; The input method is the window's while the app takes text, its candidates by the caret.
+          (window:follow-text-input window)
           ;; The window's menu bar has the app's menus (each window has its own on Windows).
           (window:set-window-menus window (app-instance:app-menus (host:host-app host)))
           ;; What a screen reader reads may have changed.
@@ -324,9 +326,9 @@ through a message-only window (see ui-queue).")
   "The bridge that shows a screen reader what HOST's WINDOW shows: the tree of the app the host has
 when it is asked (the app may have been made again), and a press that is a click there, posted so
 that UI Automation's call returns first."
-  (flet ((later (click)
-           (lambda (x y)
-             (let ((thunk (lambda () (funcall click host x y))))
+  (flet ((later (act)
+           (lambda (&rest arguments)
+             (let ((thunk (lambda () (apply act host arguments))))
                (if (ui-queue:queue-running-p)
                    (ui-queue:run-on-ui-thread-later thunk)
                    (funcall thunk))))))
@@ -334,6 +336,7 @@ that UI Automation's call returns first."
                      :tree (lambda () (app-instance:accessibility-tree (host:host-app host)))
                      :press (later #'host:click-at)
                      :secondary-press (later #'host:secondary-click-at)
+                     :type-text (later #'host:type-at)
                      :scale (lambda () (window:window-scale window)))))
 
 (defmethod host:make-host-window ((platform windows-platform) instance &key title width height capacity
@@ -348,8 +351,12 @@ that UI Automation's call returns first."
                                      :on-paint (lambda () (when host (draw-window host)))
                                      :on-close (lambda () (when host (window-closed host)))
                                      :text-input (lambda ()
-                                                   (and host (app-instance:context-text-input-p
-                                                              (host:host-context host))))
+                                                   (when host
+                                                     (let* ((context (host:host-context host))
+                                                            (rect (app-instance:context-text-input-rect context)))
+                                                       (values (app-instance:context-text-input-p context)
+                                                               (aref rect 0) (aref rect 1)
+                                                               (aref rect 2) (aref rect 3)))))
                                      :get-object (lambda (wparam lparam)
                                                    (and host (win-host-bridge host)
                                                         (uia:answer-get-object (win-host-bridge host)
