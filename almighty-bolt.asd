@@ -68,7 +68,8 @@
                    (:file "ui-queue")
                    (:file "window")
                    (:file "clipboard")
-                   (:file "wic")))))
+                   (:file "wic")
+                   (:file "file-dialog")))))
                (:module "text"
                 :serial t
                 :components

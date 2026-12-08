@@ -5,7 +5,9 @@
            #:release
            #:with-guid
            #:query-interface
-           #:with-out-pointer))
+           #:with-out-pointer
+           #:initialize-com
+           #:create-instance))
 
 (in-package #:almighty-bolt/platform/windows/com)
 
@@ -62,4 +64,26 @@ the object into."
 releases; an error naming WHAT if it has none."
   (with-out-pointer (out)
     (check-hresult (com-call object 0 :int32 :pointer iid :pointer out) what)
+    (cffi:mem-ref out :pointer)))
+
+(cffi:define-foreign-library ole32 (:windows "ole32.dll"))
+(cffi:use-foreign-library ole32)
+
+(defun initialize-com ()
+  "Start COM on this thread, in a single-threaded apartment, if it was not started: what the shell's
+dialogs need, and what the imaging component works in too. Started already in either kind of
+apartment, it is left as it is."
+  (cffi:foreign-funcall "CoInitializeEx" :pointer (cffi:null-pointer) :uint32 2 :int32)
+  nil)
+
+(defun create-instance (clsid iid what)
+  "A new object of the class whose id is the GUID CLSID, as its interface IID, made in this process
+(CoCreateInstance), which the caller releases; an error naming WHAT if it cannot be made. COM is
+started on the thread first."
+  (initialize-com)
+  (with-out-pointer (out)
+    ;; CLSCTX_INPROC_SERVER
+    (check-hresult (cffi:foreign-funcall "CoCreateInstance" :pointer clsid :pointer (cffi:null-pointer)
+                                                            :uint32 1 :pointer iid :pointer out :int32)
+                   what)
     (cffi:mem-ref out :pointer)))

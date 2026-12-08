@@ -10,6 +10,7 @@
                     (#:window #:almighty-bolt/platform/windows/window)
                     (#:clipboard #:almighty-bolt/platform/windows/clipboard)
                     (#:wic #:almighty-bolt/platform/windows/wic)
+                    (#:file-dialog #:almighty-bolt/platform/windows/file-dialog)
                     (#:device #:almighty-bolt/render/d3d11/device)
                     (#:renderer #:almighty-bolt/render/d3d11/renderer)
                     (#:image-atlas #:almighty-bolt/render/d3d11/image-atlas)
@@ -149,6 +150,16 @@ scale text must be drawn at)."
 
 (defun host-device (host)
   (renderer:renderer-device (host:host-renderer host)))
+
+(defmethod app-instance:context-choose-file ((context win-context) kind types name callback)
+  ;; The shell's dialog, for a context with a window; after the frame, since the dialog runs a loop
+  ;; of its own (the message posted is handled once the frame's message is done). After WIN-HOST,
+  ;; whose window it is in front of.
+  (if (win-context-windowed context)
+      (let ((owner (window:window-hwnd (win-host-window (app-instance:context-window context)))))
+        (ui-queue:run-on-ui-thread-later
+         (lambda () (funcall callback (file-dialog:choose-file owner kind types name)))))
+      (call-next-method)))
 
 ;;; --- drawing a frame ---
 

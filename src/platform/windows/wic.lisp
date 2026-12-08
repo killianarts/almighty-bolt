@@ -32,9 +32,6 @@
 (defconstant +stream-seek+ 5)
 (defconstant +stream-read+ 3)
 
-(cffi:define-foreign-library ole32 (:windows "ole32.dll"))
-(cffi:use-foreign-library ole32)
-
 (defmacro with-pixel-format-prgba ((var) &body body)
   `(com:with-guid (,var #x3cc4a650 #xa527 #x4d37 #xa9 #x16 #x31 #x42 #xc7 #xeb #xed #xba) ,@body))
 
@@ -48,17 +45,10 @@
        ,@(mapcar (lambda (var) `(com:release ,var)) (reverse vars)))))
 
 (defun make-factory ()
-  "A new IWICImagingFactory, which the caller releases. COM is started on this thread first, if it
-was not (any apartment will do: the factory is free-threaded)."
-  (cffi:foreign-funcall "CoInitializeEx" :pointer (cffi:null-pointer) :uint32 0 :int32)
+  "A new IWICImagingFactory, which the caller releases."
   (com:with-guid (clsid #xcacaf262 #x9370 #x4615 #xa1 #x3b #x9f #x55 #x39 #xda #x4c #x0a)
     (com:with-guid (iid #xec5ec8a9 #xc395 #x4314 #x9c #x77 #x54 #xd7 #xa9 #x35 #xff #x70)
-      (com:with-out-pointer (out)
-        ;; CLSCTX_INPROC_SERVER
-        (com:check-hresult (cffi:foreign-funcall "CoCreateInstance" :pointer clsid :pointer (cffi:null-pointer)
-                                                                    :uint32 1 :pointer iid :pointer out :int32)
-                           "Making the imaging factory")
-        (cffi:mem-ref out :pointer)))))
+      (com:create-instance clsid iid "Making the imaging factory"))))
 
 (defun make-out (call what)
   "The object a WIC method makes: CALL, a function of the place to write it, is called and its

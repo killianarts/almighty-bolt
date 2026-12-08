@@ -4,7 +4,7 @@
 ;;;; wheel at the right points; a resize; keys pressed (through SendInput, as a keyboard would) in a
 ;;;; text field, with Control as the key of shortcuts and of moving by a word, and AltGr typing; copy
 ;;;; and paste through the system's clipboard; the pointer's shape over a field and off it; an image
-;;;; file read; the app
+;;;; file read; the Save and Open dialogs, answered with keys; the app
 ;;;; made again when code is compiled; work handed to the windows' thread; and the loop stopping when
 ;;;; the window closes, and starting again. From the
 ;;;; repository root, on the desktop of a person who is signed in (a session over SSH has no desktop):
@@ -191,6 +191,73 @@ input, so a press of Alt comes first."
                                                  :encoding :utf-16le)
                (cffi:foreign-funcall "GlobalUnlock" :pointer handle :int32))))
       (cffi:foreign-funcall "CloseClipboard" :int32))))
+
+(defun send-text (string)
+  "Type STRING as characters (KEYEVENTF_UNICODE), whatever keys the layout has for them."
+  (cffi:with-foreign-object (buffer :uint8 (* 80 (length string)))
+    (dotimes (i (* 80 (length string))) (setf (cffi:mem-aref buffer :uint8 i) 0))
+    (loop :for c :across string
+          :for at :from 0 :by 80
+          :do (dolist (up '(0 2))
+                (let ((at (+ at (* 20 up))))
+                  (setf (cffi:mem-ref buffer :uint32 at) 1
+                        (cffi:mem-ref buffer :uint16 (+ at 10)) (char-code c)
+                        (cffi:mem-ref buffer :uint32 (+ at 12)) (logior 4 up)))))
+    (cffi:foreign-funcall "SendInput" :uint32 (* 2 (length string)) :pointer buffer :int32 40 :uint32)))
+
+(defvar *ask* nil "The dialog the dialogs app is to ask for on its next frame: :open or :save.")
+(defvar *chosen* nil "What the dialogs app's last dialog gave back.")
+(defparameter *save-name* (namestring (merge-pathnames "bolt-smoke-save" (uiop:temporary-directory))))
+
+(defun make-dialogs-app ()
+  (lambda ()
+    (let ((opened (bolt:open-file-dialog :id :open :show (eq *ask* :open) :types '("png")))
+          (saved (bolt:save-file-dialog :id :save :show (eq *ask* :save) :types '("txt")
+                                        :name (substitute #\\ #\/ *save-name*))))
+      (setf *ask* nil)
+      (when (or opened saved)
+        (setf *chosen* (or opened saved)))
+      (bolt:label "Dialogs" :id :dialogs))))
+
+(defun dialog-in-front-p (hwnd)
+  "True if a dialog of the system's (class #32770) is in front, and not HWND."
+  (let ((front (cffi:foreign-funcall "GetForegroundWindow" :pointer)))
+    (and (not (cffi:pointer-eq front hwnd))
+         (cffi:with-foreign-object (name :uint16 64)
+           (let ((count (cffi:foreign-funcall "GetClassNameW" :pointer front :pointer name :int32 64 :int32)))
+             (string= "#32770" (cffi:foreign-string-to-lisp name :count (* 2 count) :encoding :utf-16le)))))))
+
+(defun check-file-dialogs ()
+  (let* ((host (bolt:open-window #'make-dialogs-app :title "Win32 dialogs" :width 300 :height 100))
+         (hwnd (hwnd host))
+         (fixture (asdf:system-relative-pathname "almighty-bolt" "t/fixtures/images/test-image@2x.png")))
+    (flet ((ask (kind)
+             (setf *chosen* :none *ask* kind)
+             (host:request-host-frame host)
+             (wait-for (lambda () (dialog-in-front-p hwnd)) 10)))
+      (check "the dialogs window opens, in front" (and (host:wait-for-first-frame host) (bring-to-front hwnd)))
+      (check "the Save dialog opens in front of it, after the frame" (ask :save))
+      (sleep 0.5)
+      (send-keys #x0D)
+      (check "and Return there gives back the name offered, with the first type's extension"
+             (wait-for (lambda () (equal *chosen* (format nil "~a.txt" (substitute #\\ #\/ *save-name*)))) 10)
+             *chosen*)
+      (check "the Open dialog opens" (ask :open))
+      (sleep 0.5)
+      (send-text (substitute #\\ #\/ (namestring fixture)))
+      (send-keys #x0D)
+      (check "and the path typed there comes back"
+             (wait-for (lambda () (and (stringp *chosen*) (equal (truename *chosen*) (truename fixture)))) 10)
+             *chosen*)
+      (check "the Open dialog opens again" (ask :open))
+      ;; In front is not yet ready for keys: its folder view is still being filled.
+      (sleep 0.5)
+      (send-keys #x1B)
+      (check "and Escape cancels it: the window is in front again, and nothing comes back"
+             (and (wait-for (lambda () (cffi:pointer-eq (cffi:foreign-funcall "GetForegroundWindow" :pointer) hwnd)) 10)
+                  (progn (sleep 0.3) (eq *chosen* :none)))
+             *chosen*))
+    (bolt:close-window host)))
 
 (defun check-keyboard ()
   (let* ((host (bolt:open-window #'make-typing-app :title "Win32 keys" :width 400 :height 120))
@@ -449,6 +516,7 @@ input, so a press of Alt comes first."
           (host:close-host :host beside)
           (check "closing another leaves the loop running too" (eq (host:event-loop-state) :running)))))
     (check-keyboard)
+    (check-file-dialogs)
     (let ((read (bolt:load-image (asdf:system-relative-pathname "almighty-bolt"
                                                                 "t/fixtures/images/test-image@2x.png"))))
       (check "load-image reads a PNG, at the scale its name gives"
