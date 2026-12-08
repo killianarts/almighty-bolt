@@ -30,6 +30,14 @@
   (on-paint (constantly nil) :type function)
   ;; Called with no arguments when the window has been destroyed.
   (on-close (constantly nil) :type function)
+  ;; Called with no arguments: true while the app takes text, when a key that types is given to it as
+  ;; text (WM_CHAR) and not as a key.
+  (text-input (constantly nil) :type function)
+  ;; True after a key that types was given to the app as a key (a shortcut), until the next key goes
+  ;; down: the WM_CHAR TranslateMessage makes of it is not text.
+  (drop-char nil)
+  ;; The first half of a character outside the Basic Multilingual Plane, from the WM_CHAR before.
+  (high-surrogate nil)
   (scale 1d0 :type double-float)
   ;; True once WM_MOUSELEAVE has been asked for, after the pointer came in.
   (tracking nil)
@@ -64,6 +72,15 @@
 are not in them and are read from the keyboard's state."
   (logior (if (logtest wparam win32:+mk-shift+) event:+modifier-shift+ 0)
           (if (logtest wparam win32:+mk-control+) event:+modifier-control+ 0)
+          (if (win32:key-down-p win32:+vk-menu+) event:+modifier-alt+ 0)
+          (if (or (win32:key-down-p win32:+vk-lwin+) (win32:key-down-p win32:+vk-rwin+))
+              event:+modifier-super+
+              0)))
+
+(defun key-modifiers ()
+  "The library's modifier bits for a key message, from the keyboard's state when it was posted."
+  (logior (if (win32:key-down-p win32:+vk-shift+) event:+modifier-shift+ 0)
+          (if (win32:key-down-p win32:+vk-control+) event:+modifier-control+ 0)
           (if (win32:key-down-p win32:+vk-menu+) event:+modifier-alt+ 0)
           (if (or (win32:key-down-p win32:+vk-lwin+) (win32:key-down-p win32:+vk-rwin+))
               event:+modifier-super+
@@ -118,6 +135,69 @@ same button, near enough and soon enough to make a double click, and otherwise 1
   (when (zerop (buttons wparam))
     (win32:release-capture))
   (pointer window :up lparam wparam :button button :click-count (window-clicks window)))
+
+(defun named-key (virtual-key)
+  "The logical key of VIRTUAL-KEY if it is one that does not type (an arrow, Backspace, Return), as the
+library names it, or NIL."
+  (cond ((= virtual-key win32:+vk-back+) #\Backspace)
+        ((= virtual-key win32:+vk-tab+) #\Tab)
+        ((= virtual-key win32:+vk-return+) #\Return)
+        ((= virtual-key win32:+vk-escape+) #\Escape)
+        ((= virtual-key win32:+vk-prior+) event:+key-page-up+)
+        ((= virtual-key win32:+vk-next+) event:+key-page-down+)
+        ((= virtual-key win32:+vk-end+) event:+key-end+)
+        ((= virtual-key win32:+vk-home+) event:+key-home+)
+        ((= virtual-key win32:+vk-left+) event:+key-left+)
+        ((= virtual-key win32:+vk-up+) event:+key-up+)
+        ((= virtual-key win32:+vk-right+) event:+key-right+)
+        ((= virtual-key win32:+vk-down+) event:+key-down+)
+        ((= virtual-key win32:+vk-delete+) event:+key-delete-forward+)))
+
+(defun typed-character (text)
+  "The first character of TEXT if it is one a key puts into text, or NIL."
+  (and text (plusp (length text)) (graphic-char-p (char text 0)) (char text 0)))
+
+(defun key (window kind wparam lparam)
+  "The key message for VIRTUAL-KEY (WPARAM) going KIND, :down or :up. Its logical key is what the key
+types with Shift alone, as on macOS with Command held, so that Control-A is A and not U+0001. While
+the app takes text, a key that types without Control, Alt or the Windows key (or with AltGr, which
+Windows gives as Control and Alt, and which types) goes to the app as the text of the WM_CHAR that
+follows, and not as a key, as a Mac's view gives it to the input method; a key that is a command (an
+arrow, Return, a shortcut) goes as a key, and what it types after, if anything, is dropped."
+  (let* ((scan (ldb (byte 8 16) lparam))
+         (named (named-key wparam))
+         (modifiers (key-modifiers))
+         (logical (or named (typed-character (win32:key-text wparam scan :shift-only t))))
+         (alt-gr (and (null named)
+                      (event:modifier-down-p modifiers event:+modifier-control+)
+                      (event:modifier-down-p modifiers event:+modifier-alt+)
+                      (typed-character (win32:key-text wparam scan))))
+         (typing (and (eq kind :down) (null named) logical
+                      (funcall (window-text-input window))
+                      (or alt-gr (not (event:command-modifiers-p modifiers))))))
+    (when (eq kind :down)
+      (setf (window-drop-char window) (and logical (null named) (not typing))))
+    (unless typing
+      (deliver window (event:make-key-event :timestamp (clock:now-ns) :kind kind
+                                            :physical-key (logior scan (if (logbitp 24 lparam) #x100 0))
+                                            :logical-key logical
+                                            :modifiers modifiers
+                                            :repeat-p (and (eq kind :down) (logbitp 30 lparam)))))))
+
+(defun typed (window unit)
+  "WM_CHAR's UNIT of UTF-16: text for the app if it takes text and the key was not given to it as a
+key. Control characters (Backspace, Return, Control-A's U+0001) are keys, not text."
+  (cond ((<= #xD800 unit #xDBFF) (setf (window-high-surrogate window) unit))
+        ((or (window-drop-char window) (not (funcall (window-text-input window))))
+         (setf (window-high-surrogate window) nil))
+        (t
+         (let ((code (if (and (<= #xDC00 unit #xDFFF) (window-high-surrogate window))
+                         (+ #x10000 (ash (- (window-high-surrogate window) #xD800) 10) (- unit #xDC00))
+                         unit)))
+           (setf (window-high-surrogate window) nil)
+           (when (and (>= code #x20) (/= code #x7F) (not (<= #xD800 code #xDFFF)))
+             (deliver window (event:make-text-input-event :timestamp (clock:now-ns)
+                                                          :text (string (code-char code)))))))))
 
 (defun wheel (window hwnd wparam lparam across)
   "A wheel event for WM_MOUSEWHEEL (or, ACROSS, WM_MOUSEHWHEEL), in lines. Its position is on the
@@ -188,6 +268,17 @@ down, a positive DY; tilting it right moves the content left, a negative DX."
       ((= message win32:+wm-mbuttonup+) (release window 2 lparam wparam) 0)
       ((= message win32:+wm-mousewheel+) (wheel window hwnd wparam lparam nil) 0)
       ((= message win32:+wm-mousehwheel+) (wheel window hwnd wparam lparam t) 0)
+      ((= message win32:+wm-keydown+) (key window :down wparam lparam) 0)
+      ((= message win32:+wm-keyup+) (key window :up wparam lparam) 0)
+      ;; With Alt (and F10): the app has the key, and Windows too, for Alt-F4 and Alt-Space. Alt let
+      ;; go of by itself is not Windows's: it would enter the menu, which a window with no menu bar
+      ;; does not show, and the next key would go to it and not to the app.
+      ((= message win32:+wm-syskeydown+) (key window :down wparam lparam) (default))
+      ((= message win32:+wm-syskeyup+) (key window :up wparam lparam) 0)
+      ((= message win32:+wm-char+) (typed window (ldb (byte 16 0) wparam)) 0)
+      ;; What Alt and a key type: the window has no menu for it to choose in, so Windows would beep,
+      ;; except Alt-Space, its window menu.
+      ((= message win32:+wm-syschar+) (if (= wparam win32:+vk-space+) (default) 0))
       ((= message win32:+wm-close+)
        (win32:destroy-window hwnd)
        0)
@@ -217,17 +308,20 @@ down, a positive DY; tilting it right moves the content left, a negative DX."
 
 ;;; --- making, showing and closing a window ---
 
-(defun make-window (&key (title "almighty-bolt") (width 800) (height 600) event-handler on-paint on-close)
+(defun make-window (&key (title "almighty-bolt") (width 800) (height 600) event-handler on-paint on-close
+                      text-input)
   "A window, not shown yet, whose client area is WIDTH by HEIGHT points, called TITLE. EVENT-HANDLER is
-called with each of its events, ON-PAINT with no arguments when it is to be drawn, and ON-CLOSE when it
-has been destroyed. Call on the windows' thread."
+called with each of its events, ON-PAINT with no arguments when it is to be drawn, ON-CLOSE when it
+has been destroyed, and TEXT-INPUT, with no arguments, to ask whether the app takes text. Call on the
+windows' thread."
   (unless *dpi-aware*
     (win32:set-process-dpi-aware)
     (setf *dpi-aware* t))
   (win32:register-class "AlmightyBoltWindow" (cffi:callback window-procedure))
   (let* ((window (%make-window :event-handler (or event-handler (constantly nil))
                                :on-paint (or on-paint (constantly nil))
-                               :on-close (or on-close (constantly nil))))
+                               :on-close (or on-close (constantly nil))
+                               :text-input (or text-input (constantly nil))))
          (hwnd (let ((*creating* window))
                  (win32:create-window "AlmightyBoltWindow" title))))
     (setf (window-hwnd window) hwnd

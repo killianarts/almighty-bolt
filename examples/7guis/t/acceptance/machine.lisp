@@ -52,7 +52,7 @@
     (assert-equal "212" (field-value session "Fahrenheit"))
     (m:press-key session :backspace)
     (assert-equal "10" (field-value session "Celsius ="))
-    (m:press-key session "a" :modifiers '(:command))
+    (m:press-key session "a" :modifiers '(:shortcut))
     (m:type-text session "-40")
     (assert-equal "-40" (field-value session "Fahrenheit"))))
 

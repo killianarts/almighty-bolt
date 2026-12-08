@@ -20,7 +20,7 @@
 
 (defun replace-text (driver id text)
   (d:click driver id)
-  (d:press-key driver #\a :modifiers almighty-bolt/internals:+modifier-super+)
+  (d:press-key driver #\a :modifiers almighty-bolt/internals:+modifier-shortcut+)
   (if (plusp (length text))
       (d:type-text driver text)
       (d:press-key driver #\Backspace)))

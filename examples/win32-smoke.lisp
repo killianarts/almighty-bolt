@@ -1,8 +1,10 @@
 ;;;; Check, in a real window on Windows, what the Win32 platform gives the host: a window of the size
 ;;;; asked for, in points at the screen's scale; a frame drawn into its swap chain, read back; no frames
 ;;;; while nothing is asked for, and one when another thread asks; the mouse's presses, clicks and
-;;;; wheel at the right points; a resize; the app made again when code is compiled; work handed to the
-;;;; windows' thread; and the loop stopping when the window closes, and starting again. From the
+;;;; wheel at the right points; a resize; keys pressed (through SendInput, as a keyboard would) in a
+;;;; text field, with Control as the key of shortcuts and of moving by a word, and AltGr typing; the app
+;;;; made again when code is compiled; work handed to the windows' thread; and the loop stopping when
+;;;; the window closes, and starting again. From the
 ;;;; repository root, on the desktop of a person who is signed in (a session over SSH has no desktop):
 ;;;;   sbcl --non-interactive --no-sysinit --no-userinit --load examples/win32-smoke.lisp
 ;;;; It says "The Win32 check passed" when every check holds, and exits with 1 when one does not.
@@ -14,7 +16,8 @@
 
 (defpackage #:almighty-bolt-examples/win32-smoke
   (:use #:cl)
-  (:local-nicknames (#:host #:almighty-bolt/host)
+  (:local-nicknames (#:bolt #:almighty-bolt)
+                    (#:host #:almighty-bolt/host)
                     (#:app-instance #:almighty-bolt/app-instance)
                     (#:event #:almighty-bolt/event)
                     (#:ring #:almighty-bolt/ring)
@@ -106,6 +109,112 @@ their baseline 70 points down.")
   (let ((before (frames host)))
     (sleep 1.5)
     (= before (frames host))))
+
+;;; The keyboard, as a person's: SendInput puts keys in the input of the window in front, and Windows
+;;; makes the messages of them, WM_CHAR and the modifiers' state included, as it does of a keyboard's.
+
+(defvar *field-text* "" "What the text field of the typing app holds, as of its last frame.")
+(defvar *saves* 0 "How many times the typing app's Control-S shortcut was pressed.")
+
+(defun make-typing-app ()
+  (let ((text ""))
+    (lambda ()
+      (bolt:column (:gap 8)
+        (setf text (bolt:text-field text :id :field :width 300))
+        (setf *field-text* text)
+        (when (bolt:shortcut #\s :shortcut)
+          (incf *saves*))))))
+
+(defun send-keys (&rest strokes)
+  "Press and let go of keys, each stroke a virtual key or a list of them (held, in order, then let go
+of in the opposite order), as a keyboard would."
+  (let ((inputs '()))
+    (dolist (stroke strokes)
+      (let ((keys (if (listp stroke) stroke (list stroke))))
+        (dolist (key keys) (push (list key nil) inputs))
+        (dolist (key (reverse keys)) (push (list key t) inputs))))
+    (setf inputs (nreverse inputs))
+    ;; INPUT is 40 bytes on a 64-bit Windows: its type, then KEYBDINPUT at 8: wVk, wScan, dwFlags,
+    ;; time and dwExtraInfo.
+    (cffi:with-foreign-object (buffer :uint8 (* 40 (length inputs)))
+      (dotimes (i (* 40 (length inputs))) (setf (cffi:mem-aref buffer :uint8 i) 0))
+      (loop :for (key up) :in inputs
+            :for at :from 0 :by 40
+            :do (let ((extended (member key '(#x21 #x22 #x23 #x24 #x25 #x26 #x27 #x28 #x2E #xA5))))
+                  (setf (cffi:mem-ref buffer :uint32 at) 1
+                        (cffi:mem-ref buffer :uint16 (+ at 8)) key
+                        (cffi:mem-ref buffer :uint16 (+ at 10))
+                        (cffi:foreign-funcall "MapVirtualKeyW" :uint32 key :uint32 0 :uint32)
+                        (cffi:mem-ref buffer :uint32 (+ at 12))
+                        (logior (if extended 1 0) (if up 2 0)))))
+      (cffi:foreign-funcall "SendInput" :uint32 (length inputs) :pointer buffer :int32 40 :uint32))))
+
+(defun type-letters (string)
+  "Type STRING, of lowercase letters and spaces, as keys."
+  (apply #'send-keys (map 'list (lambda (c) (if (char= c #\Space) #x20 (char-code (char-upcase c)))) string)))
+
+(defun bring-to-front (hwnd)
+  "Make HWND the window in front, which has the keyboard. Windows lets a process do so only after
+input, so a press of Alt comes first."
+  (send-keys #x12)
+  (cffi:foreign-funcall "SetForegroundWindow" :pointer hwnd :int32)
+  (wait-for (lambda () (cffi:pointer-eq (cffi:foreign-funcall "GetForegroundWindow" :pointer) hwnd))))
+
+(defun check-keyboard ()
+  (let* ((host (bolt:open-window #'make-typing-app :title "Win32 keys" :width 400 :height 120))
+         (hwnd (hwnd host))
+         (context (host:host-context host)))
+    (flet ((holds (text) (wait-for (lambda () (string= *field-text* text)) 3)))
+      (check "the typing window opens" (host:wait-for-first-frame host))
+      (check "and comes to the front, with the keyboard" (bring-to-front hwnd))
+      (win32:post-message hwnd win32:+wm-lbuttondown+ win32:+mk-lbutton+
+                          (lparam (round (* 40 (window:window-scale (windows-host:win-host-window host))))
+                                  (round (* 14 (window:window-scale (windows-host:win-host-window host))))))
+      (win32:post-message hwnd win32:+wm-lbuttonup+ 0
+                          (lparam (round (* 40 (window:window-scale (windows-host:win-host-window host))))
+                                  (round (* 14 (window:window-scale (windows-host:win-host-window host))))))
+      (check "a press in the field gives it the keyboard, and the window takes text"
+             (wait-for (lambda () (app-instance:context-text-input-p context))))
+      (type-letters "hello world")
+      (check "letters typed go into the field once each" (holds "hello world") *field-text*)
+      (send-keys '(#x11 #x25))
+      (type-letters "big ")
+      (check "Control-Left moves back a word" (holds "hello big world") *field-text*)
+      (send-keys '(#x11 #x08))
+      (check "Control-Backspace deletes back a word" (holds "hello world") *field-text*)
+      (send-keys '(#x11 #x41))
+      (type-letters "x")
+      (check "Control-A selects all, and types nothing" (holds "x") *field-text*)
+      (send-keys '(#x10 #x59))
+      (check "Shift and a letter type the capital" (holds "xY") *field-text*)
+      (send-keys '(#x11 #x5A))
+      (check "Control-Z undoes" (wait-for (lambda () (string/= *field-text* "xY")) 3) *field-text*)
+      (send-keys '(#x11 #x59))
+      (check "and Control-Y redoes" (holds "xY") *field-text*)
+      (let ((before *saves*))
+        (send-keys '(#x11 #x53))
+        (check "Control-S is the app's shortcut, though the field has the keyboard, and types nothing"
+               (and (wait-for (lambda () (= *saves* (1+ before))) 3) (string= *field-text* "xY"))
+               (format nil "~d, ~s" *saves* *field-text*)))
+      ;; AltGr, in a German layout, where AltGr-Q is @: Windows gives it as Control and Alt held.
+      (let* ((layout (host:call-on-ui-thread host:*platform*
+                      (lambda ()
+                        (cffi:with-foreign-string (name "00000407" :encoding :utf-16le)
+                          (let ((layout (cffi:foreign-funcall "LoadKeyboardLayoutW" :pointer name
+                                                              :uint32 1 :pointer)))
+                            (cffi:foreign-funcall "ActivateKeyboardLayout" :pointer layout :uint32 0
+                                                                           :pointer)))))))
+        (send-keys '(#xA5 #x51))
+        (check "AltGr types the character it makes, as text (a German keyboard's AltGr-Q)"
+               (holds "xY@") *field-text*)
+        (host:call-on-ui-thread host:*platform*
+         (lambda () (cffi:foreign-funcall "ActivateKeyboardLayout" :pointer layout :uint32 0 :pointer))))
+      ;; Control-Space is a key, and the space Windows makes of it as well is not typed.
+      (send-keys '(#x11 #x20))
+      (type-letters "z")
+      (check "Control-Space types nothing" (holds "xY@z") *field-text*)
+      (bolt:close-window host)
+      (check "the typing window closes" (wait-for (lambda () (not (host:host-open-p host))))))))
 
 (defun redefined ()
   "Compiled again by the check of hot reload."
@@ -279,6 +388,7 @@ their baseline 70 points down.")
                         (host:host-open-p beside))))
           (host:close-host :host beside)
           (check "closing another leaves the loop running too" (eq (host:event-loop-state) :running)))))
+    (check-keyboard)
     ;; Hot reload, through the windows' queue.
     (compile 'redefined '(lambda () 2))
     (check "compiling a definition makes the app again"

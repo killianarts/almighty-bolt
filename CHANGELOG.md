@@ -68,6 +68,8 @@ are not listed.
 - `this-window`: in an app's function, the window it is in, to close it or open another beside it ([0.3](docs/releases/dev.md#more-than-one-window)).
 - `:cursor` on `canvas`: the shape the pointer has over it ([0.3](docs/releases/dev.md#input)).
 - `shortcut`, true in the frame a keyboard shortcut is pressed ([0.3](docs/releases/dev.md#input)).
+- `:shortcut` in `shortcut` and in the machine interface's `press_key`, and `+modifier-shortcut+`: the platform's key of shortcuts, Command on a Mac and Control on Windows and Linux ([0.3](docs/releases/dev.md#input)).
+- Option-Backspace and Option-Delete delete by a word in a field and a text area; `:word` on `text-delete-backward` and `text-delete-forward` ([0.3](docs/releases/dev.md#input)).
 - `:width`, `:height`, `:min-width`, `:min-height`, `:max-width` and `:max-height` on `column`, `row`, `stack`, `padding`, `panel` and `center` ([0.3](docs/releases/dev.md#layout)).
 - `:border-color` and `:border-width` on `panel` and `pressable`, and `push-rounded-stroke` for a canvas ([0.3](docs/releases/dev.md#rendering)).
 - `:weight :bold` and `:font` on `label` and `paragraph` ([0.3](docs/releases/dev.md#text)).

@@ -81,17 +81,23 @@ after what was put in."
       (text-replace state (text-state-selection-start state) (text-state-selection-end state)
                     text)))
 
-(defun text-delete-backward (state)
-  "STATE without the selection, or without the character before the caret."
-  (cond ((text-state-selection-p state) (text-insert state ""))
-        ((zerop (text-state-caret state)) state)
-        (t (text-replace state (1- (text-state-caret state)) (text-state-caret state) ""))))
+(defun text-delete-backward (state &key word)
+  "STATE without the selection, or without the character before the caret (with WORD, the part of a
+word before it, and the spaces between)."
+  (let ((caret (text-state-caret state)))
+    (cond ((text-state-selection-p state) (text-insert state ""))
+          ((zerop caret) state)
+          (t (text-replace state (if word (word-start (text-state-string state) caret) (1- caret))
+                           caret "")))))
 
-(defun text-delete-forward (state)
-  "STATE without the selection, or without the character after the caret."
-  (cond ((text-state-selection-p state) (text-insert state ""))
-        ((= (text-state-caret state) (length (text-state-string state))) state)
-        (t (text-replace state (text-state-caret state) (1+ (text-state-caret state)) ""))))
+(defun text-delete-forward (state &key word)
+  "STATE without the selection, or without the character after the caret (with WORD, the part of a
+word after it, and the spaces before)."
+  (let ((caret (text-state-caret state))
+        (string (text-state-string state)))
+    (cond ((text-state-selection-p state) (text-insert state ""))
+          ((= caret (length string)) state)
+          (t (text-replace state caret (if word (word-end string caret) (1+ caret)) "")))))
 
 (defun word-character-p (character)
   (or (alphanumericp character) (char= character #\_)))
@@ -202,29 +208,33 @@ of the private use characters that name keys with no character."
 (defun edit-text (state event)
   "What the key event EVENT does to the text STATE, as two values: the new state, and
 true if the key was one that edits (so that nothing else should act on it). Typing a
-character, Backspace, forward delete, the arrows (with Shift to select and Option to
-move by a word), Home, End, and Command-A are handled; Tab, Return and Escape are not,
-since what they mean is up to the field. Only keys going down count."
+character, Backspace and forward delete, the arrows (with Shift to select; with the platform's
++MODIFIER-WORD+, Option on macOS and Control elsewhere, these move and delete by a word), Home, End,
+and the
+shortcut that selects everything (Command-A, or Control-A) are handled; on macOS Command with an
+arrow goes to the start or end. Tab, Return and Escape are not, since what they mean is up to the
+field. Only keys going down count."
   (check-type event event:key-event)
   (if (not (eq (event:key-event-kind event) :down))
       (values state nil)
       (let* ((key (event:key-event-logical-key event))
              (modifiers (event:key-event-modifiers event))
              (shift (event:modifier-down-p modifiers event:+modifier-shift+))
-             (word (event:modifier-down-p modifiers event:+modifier-alt+))
-             (command (event:modifier-down-p modifiers event:+modifier-super+))
-             (control (event:modifier-down-p modifiers event:+modifier-control+)))
+             (word (event:modifier-down-p modifiers event:+modifier-word+))
+             (to-end (and (eql event:+modifier-shortcut+ event:+modifier-super+)
+                          (event:modifier-down-p modifiers event:+modifier-super+))))
         (cond
           ((null key) (values state nil))
-          ((eql key #\Backspace) (values (text-delete-backward state) t))
-          ((eql key event:+key-delete-forward+) (values (text-delete-forward state) t))
+          ((eql key #\Backspace) (values (text-delete-backward state :word word) t))
+          ((eql key event:+key-delete-forward+) (values (text-delete-forward state :word word) t))
           ((eql key event:+key-left+)
-           (values (text-move state (if command :start :left) :extend shift :word word) t))
+           (values (text-move state (if to-end :start :left) :extend shift :word word) t))
           ((eql key event:+key-right+)
-           (values (text-move state (if command :end :right) :extend shift :word word) t))
+           (values (text-move state (if to-end :end :right) :extend shift :word word) t))
           ((eql key event:+key-home+) (values (text-move state :start :extend shift) t))
           ((eql key event:+key-end+) (values (text-move state :end :extend shift) t))
-          ((and command (char-equal key #\a)) (values (text-select-all state) t))
-          ((or command control) (values state nil))
+          ((and (event:shortcut-modifiers-p modifiers) (char-equal key #\a))
+           (values (text-select-all state) t))
+          ((event:command-modifiers-p modifiers) (values state nil))
           ((printable-p key) (values (text-insert state (string key)) t))
           (t (values state nil))))))

@@ -749,8 +749,7 @@ text nearest them and the character they are over."
               (modifiers (core:key-event-modifiers event)))
           (when (and (eq (core:key-event-kind event) :down)
                      (characterp character)
-                     (core:modifier-down-p modifiers core:+modifier-super+)
-                     (not (core:modifier-down-p modifiers core:+modifier-control+)))
+                     (core:shortcut-modifiers-p modifiers))
             (cond ((char-equal character #\a)
                    (ui:consume-key ui event)
                    (setf (selection-state-state selection)
@@ -977,8 +976,7 @@ made spaces if SINGLE-LINE and line feeds if not."
         (modifiers (core:key-event-modifiers event)))
     (if (not (and (eq (core:key-event-kind event) :down)
                   (characterp key)
-                  (core:modifier-down-p modifiers core:+modifier-super+)
-                  (not (core:modifier-down-p modifiers core:+modifier-control+))
+                  (core:shortcut-modifiers-p modifiers)
                   (member key '(#\c #\x #\v) :test #'char-equal)))
         (values state nil)
         (values (cond ((char-equal key #\v)
@@ -1104,24 +1102,25 @@ method is typing, and what it composes, once committed, an edit of its own."
 (defun key-edit-kind (event)
   (let ((key (core:key-event-logical-key event))
         (modifiers (core:key-event-modifiers event)))
-    (cond ((or (core:modifier-down-p modifiers core:+modifier-super+)
-               (core:modifier-down-p modifiers core:+modifier-control+))
-           :other)
+    (cond ((core:command-modifiers-p modifiers) :other)
           ((or (eql key #\Backspace) (eql key core:+key-delete-forward+)) :deleting)
           ((and (characterp key) (graphic-char-p key)) :typing)
           (t :other))))
 
 (defun undo-key (event)
-  "The key EVENT as :undo (Command-Z) or :redo (Command-Shift-Z), or NIL (for any other event too)."
+  "The key EVENT as :undo (the shortcut key with Z: Command-Z, or Control-Z) or :redo (with Shift as
+well; on Windows and Linux Control-Y too), or NIL (for any other event too)."
   (let ((key (and (typep event 'core:key-event) (core:key-event-logical-key event)))
         (modifiers (if (typep event 'core:key-event) (core:key-event-modifiers event) 0)))
     (and (typep event 'core:key-event)
          (eq (core:key-event-kind event) :down)
          (characterp key)
-         (char-equal key #\z)
-         (core:modifier-down-p modifiers core:+modifier-super+)
-         (not (core:modifier-down-p modifiers core:+modifier-control+))
-         (if (core:modifier-down-p modifiers core:+modifier-shift+) :redo :undo))))
+         (core:shortcut-modifiers-p modifiers)
+         (cond ((char-equal key #\z)
+                (if (core:modifier-down-p modifiers core:+modifier-shift+) :redo :undo))
+               #-darwin
+               ((and (char-equal key #\y) (not (core:modifier-down-p modifiers core:+modifier-shift+)))
+                :redo)))))
 
 (defun edit-with-history (editable state event edit)
   "What the key EVENT does to the text STATE of EDITABLE, as two values, the new state and true if the
@@ -1216,8 +1215,8 @@ field was laid out last."
                    &key (id (required-id 'text-field)) tooltip labelled-by
                      (width 180) invalid (enabled t) (flex 0) font)
   "An editable line showing STRING, in FONT (see LABEL; the theme's body font if not given). Returns the text now, whether the person changed it this
-frame, and whether Return was pressed. Command-C, Command-X and Command-V copy, cut and paste
-(a line break that is pasted becomes a space). Pass what it returned back in the next frame; if the
+frame, and whether Return was pressed. The shortcut key (Command on a Mac, Control elsewhere) with C,
+X and V copies, cuts and pastes (a line break that is pasted becomes a space). Pass what it returned back in the next frame; if the
 application passes something else, that is what is shown."
   (let* ((ui ui:*ui*)
          (box (ui:open-box ui :text-field :id id :tooltip tooltip :labelled-by labelled-by))
@@ -1460,7 +1459,12 @@ key was one for the area."
          (key (core:key-event-logical-key event))
          (modifiers (core:key-event-modifiers event))
          (shift (core:modifier-down-p modifiers core:+modifier-shift+))
-         (command (core:modifier-down-p modifiers core:+modifier-super+))
+         ;; Command with an arrow goes to an end on macOS; elsewhere Control with one moves by a
+         ;; word, which EDIT-TEXT does, and Home and End go to the ends of the line.
+         (command #+darwin (core:modifier-down-p modifiers core:+modifier-super+) #-darwin nil)
+         (line-ends #-darwin (and (member key (list core:+key-home+ core:+key-end+))
+                                  (not (core:modifier-down-p modifiers core:+modifier-control+)))
+                    #+darwin nil)
          (down (eq (core:key-event-kind event) :down)))
     (flet ((lines ()
              (area-lines context area (core:text-state-string state) (area-inner-width area width))))
@@ -1472,11 +1476,13 @@ key was one for the area."
         ;; The x it keeps to is kept for the next Up or Down; any other key forgets it (TEXT-AREA).
         ((or (eql key core:+key-up+) (eql key core:+key-down+))
          (values (area-move-vertically context area (lines) (eql key core:+key-down+) shift) t))
-        ((and (or (eql key core:+key-left+) (eql key core:+key-right+)) command)
+        ((or line-ends (and (or (eql key core:+key-left+) (eql key core:+key-right+)) command))
          ;; The start or the end of the line the caret is on.
          (let* ((lines (lines))
                 (line (svref lines (area-line-of lines (core:text-state-caret state)))))
-           (values (core:text-place-caret state (if (eql key core:+key-left+) (car line) (cdr line))
+           (values (core:text-place-caret state (if (member key (list core:+key-left+ core:+key-home+))
+                                                    (car line)
+                                                    (cdr line))
                                           :extend shift)
                    t)))
         (t
@@ -2708,18 +2714,23 @@ so that two editors side by side do not both undo.")
 
 (defun shortcut (key &rest modifiers)
   "True in the frame KEY (a character, or one of the +KEY-...+ codes) is pressed with exactly
-MODIFIERS held: :command, :shift, :option and :control. The key is taken, so nothing described after
-this sees it. A widget described before it that has the keyboard takes the keys it uses first (a text
-field takes Command-A, -C, -V, -X and -Z). The menu bar's keys (Command-H, -M, -Q and -W) never
-reach the app. In a pane of a dock, it is heard only while the pane is the active one: the one last
+MODIFIERS held: :shortcut, the platform's key of shortcuts (Command on macOS, Control on Windows and
+Linux), and :shift, :option (Alt), :control and :command (the Windows key elsewhere). The key is taken,
+so nothing described after this sees it. A widget described before it that has the keyboard takes the
+keys it uses first (a text field takes the shortcut key with A, C, V, X and Z). The menu bar's keys
+(Command-H, -M, -Q and -W) never reach the app. In a pane of a dock, it is heard only while the pane is the active one: the one last
 pressed in, or that has the keyboard."
   (let ((ui ui:*ui*)
-        (want (loop :for modifier :in modifiers
-                    :sum (ecase modifier
-                           (:command core:+modifier-super+)
-                           (:shift core:+modifier-shift+)
-                           (:option core:+modifier-alt+)
-                           (:control core:+modifier-control+))))
+        ;; LOGIOR, not a sum: :shortcut and :control are the same key on Windows.
+        (want (reduce #'logior modifiers
+                      :key (lambda (modifier)
+                             (ecase modifier
+                               (:shortcut core:+modifier-shortcut+)
+                               (:command core:+modifier-super+)
+                               (:shift core:+modifier-shift+)
+                               (:option core:+modifier-alt+)
+                               (:control core:+modifier-control+)))
+                      :initial-value 0))
         (held (logior core:+modifier-super+ core:+modifier-shift+ core:+modifier-alt+ core:+modifier-control+)))
     (dolist (event (and *shortcuts-heard* (copy-list (ui:ui-keys ui))) nil)
       (let ((pressed (core:key-event-logical-key event)))

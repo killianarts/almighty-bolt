@@ -75,6 +75,29 @@
            #:+vk-menu+
            #:+vk-lwin+
            #:+vk-rwin+
+           #:+vk-shift+
+           #:+vk-control+
+           #:+vk-back+
+           #:+vk-tab+
+           #:+vk-return+
+           #:+vk-escape+
+           #:+vk-space+
+           #:+vk-prior+
+           #:+vk-next+
+           #:+vk-end+
+           #:+vk-home+
+           #:+vk-left+
+           #:+vk-up+
+           #:+vk-right+
+           #:+vk-down+
+           #:+vk-delete+
+           #:+wm-keydown+
+           #:+wm-keyup+
+           #:+wm-char+
+           #:+wm-syskeydown+
+           #:+wm-syskeyup+
+           #:+wm-syschar+
+           #:key-text
            #:+wheel-delta+
            #:+sm-cxdoubleclk+
            #:+sm-cydoubleclk+))
@@ -169,6 +192,29 @@
 (defconstant +vk-menu+ #x12)
 (defconstant +vk-lwin+ #x5B)
 (defconstant +vk-rwin+ #x5C)
+(defconstant +vk-shift+ #x10)
+(defconstant +vk-control+ #x11)
+(defconstant +vk-back+ #x08)
+(defconstant +vk-tab+ #x09)
+(defconstant +vk-return+ #x0D)
+(defconstant +vk-escape+ #x1B)
+(defconstant +vk-space+ #x20)
+(defconstant +vk-prior+ #x21)
+(defconstant +vk-next+ #x22)
+(defconstant +vk-end+ #x23)
+(defconstant +vk-home+ #x24)
+(defconstant +vk-left+ #x25)
+(defconstant +vk-up+ #x26)
+(defconstant +vk-right+ #x27)
+(defconstant +vk-down+ #x28)
+(defconstant +vk-delete+ #x2E)
+
+(defconstant +wm-keydown+ #x0100)
+(defconstant +wm-keyup+ #x0101)
+(defconstant +wm-char+ #x0102)
+(defconstant +wm-syskeydown+ #x0104)
+(defconstant +wm-syskeyup+ #x0105)
+(defconstant +wm-syschar+ #x0106)
 
 (defconstant +wheel-delta+ 120 "What one notch of a mouse wheel is worth in a wheel message.")
 
@@ -420,3 +466,33 @@ person sees there, with every window composed."
          (let ((color (cffi:foreign-funcall "GetPixel" :pointer dc :int32 x :int32 y :uint32)))
            (values (ldb (byte 8 0) color) (ldb (byte 8 8) color) (ldb (byte 8 16) color)))
       (cffi:foreign-funcall "ReleaseDC" :pointer (cffi:null-pointer) :pointer dc :int32))))
+
+(defun key-text (virtual-key scan-code &key shift-only)
+  "What the key VIRTUAL-KEY (at SCAN-CODE) types in the keyboard's layout, as a string, or NIL if it
+types nothing: with the modifiers held now, or, if SHIFT-ONLY, with Shift alone if it is held (what
+the key is, as a shortcut, whatever Control and Alt do to it). A dead key gives the character it
+would put by itself. The keyboard's state, with a dead key pressed before, is left as it is (flag 4,
+Windows 10 1607 and later), so the WM_CHAR that TranslateMessage makes of the key is not changed."
+  (cffi:with-foreign-objects ((state :uint8 256) (buffer :uint16 8))
+    (if shift-only
+        (progn
+          (dotimes (i 256) (setf (cffi:mem-aref state :uint8 i) 0))
+          (when (key-down-p +vk-shift+)
+            (setf (cffi:mem-aref state :uint8 +vk-shift+) #x80)))
+        (cffi:foreign-funcall "GetKeyboardState" :pointer state :int32))
+    (let ((count (cffi:foreign-funcall "ToUnicodeEx" :uint32 virtual-key :uint32 scan-code
+                                       :pointer state :pointer buffer :int32 8 :uint32 4
+                                       :pointer (cffi:foreign-funcall "GetKeyboardLayout" :uint32 0
+                                                                      :pointer)
+                                       :int32)))
+      (when (/= count 0)
+        (let ((units (loop :for i :below (min 8 (abs count))
+                           :collect (cffi:mem-aref buffer :uint16 i))))
+          (with-output-to-string (out)
+            (loop :while units
+                  :do (let ((unit (pop units)))
+                        (if (and (<= #xD800 unit #xDBFF) units (<= #xDC00 (first units) #xDFFF))
+                            (write-char (code-char (+ #x10000 (ash (- unit #xD800) 10)
+                                                      (- (pop units) #xDC00)))
+                                        out)
+                            (write-char (code-char unit) out))))))))))

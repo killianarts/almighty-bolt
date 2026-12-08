@@ -291,7 +291,10 @@ through a message-only window (see ui-queue).")
                                      :event-handler (lambda (event)
                                                       (when host (host:host-deliver-event host event)))
                                      :on-paint (lambda () (when host (draw-window host)))
-                                     :on-close (lambda () (when host (window-closed host)))))
+                                     :on-close (lambda () (when host (window-closed host)))
+                                     :text-input (lambda ()
+                                                   (and host (app-instance:context-text-input-p
+                                                              (host:host-context host))))))
          (hwnd (window:window-hwnd window)))
     (setf host (make-host instance device :capacity capacity :kept-state kept-state
                                           :scale (window:window-scale window))

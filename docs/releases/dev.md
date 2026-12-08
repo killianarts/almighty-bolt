@@ -352,7 +352,8 @@ A theme that gives the spacing works out every size again, except those it gives
 
 - A `list-box` whose selected row is out of its window shows it: on its first frame, and when the app selects a row other than the one it selected before (say, from a search field beside it). While the selection stays the same, the list stays where the wheel put it. Before, a list opened at its top whatever was selected.
 
-- `(shortcut #\s :command)` is true in the frame its keys are pressed, for the app's own keyboard shortcuts: `(when (bolt:shortcut #\s :command) (save))`. It takes the key, and the modifiers held must be the ones given.
+- `(shortcut #\s :shortcut)` is true in the frame its keys are pressed, for the app's own keyboard shortcuts: `(when (bolt:shortcut #\s :shortcut) (save))`. It takes the key, and the modifiers held must be the ones given. `:shortcut` is the platform's key of shortcuts, Command on a Mac and Control on Windows and Linux (`+modifier-shortcut+`), so an app's shortcuts are the ones people expect on each; `:command` is still the Command key. `press_key` of the machine interface takes `"shortcut"` among its modifiers too.
+- Option-Backspace and Option-Delete delete a word, before or after the caret, in a field and a text area (Control-Backspace and Control-Delete on Windows and Linux), as Option with an arrow moves by one. `text-delete-backward` and `text-delete-forward` take `:word`.
 - VoiceOver shows a `context-menu`: on what can be pressed in its area it offers Show Menu (VO-Shift-M), which opens the menu there as a secondary press does, and then reads its items. The semantic tree marks those things `:menu t`. Before, a context menu could be opened only with the pointer.
 - `canvas` takes `:cursor`, the shape the pointer has over it: a crosshair to draw with, a pointing hand over something that can be pressed, a hand to drag with, arrows to resize. The app can give another each frame.
 

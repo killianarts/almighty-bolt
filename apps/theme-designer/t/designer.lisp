@@ -153,8 +153,8 @@
   (multiple-value-bind (screen session) (open-designer)
     (m:set-value session 140 :id :accent-hue)
     (m:click session :id :source)
-    (m:press-key session :a :modifiers '(:super))
-    (m:press-key session :c :modifiers '(:super))
+    (m:press-key session :a :modifiers '(:shortcut))
+    (m:press-key session :c :modifiers '(:shortcut))
     (let ((copied (core:context-clipboard-text (screen-context screen))))
       (assert-equal (shown-text session :source) copied)
       (assert-true (search ":accent" copied)))))
@@ -171,11 +171,11 @@
         (assert-eql 14f0 (- (width :sample-button) before))))))
 
 (defun press-keys (screen key &rest modifiers)
-  "KEY pressed with MODIFIERS (:command, :shift), and the frames after it."
+  "KEY pressed with MODIFIERS (:shortcut, :shift), and the frames after it."
   (core:handle-event (screen-app screen)
                      (core:make-key-event :timestamp 0 :kind :down :logical-key key
-                                          :modifiers (logior (if (member :command modifiers)
-                                                                 core:+modifier-super+ 0)
+                                          :modifiers (logior (if (member :shortcut modifiers)
+                                                                 core:+modifier-shortcut+ 0)
                                                              (if (member :shift modifiers)
                                                                  core:+modifier-shift+ 0))))
   (dotimes (i 3) (draw screen)))
@@ -200,12 +200,12 @@
                       (shown-text session :source))
         (assert-false (s:node-property (m:find-node session :id :undo) :enabled))
         ;; Redo, by its key, puts them back in order.
-        (press-keys screen #\z :command :shift)
+        (press-keys screen #\z :shortcut :shift)
         (assert-eql blue (middle-color screen :sample-button))
-        (press-keys screen #\z :command :shift)
+        (press-keys screen #\z :shortcut :shift)
         (assert-eql light (middle-color screen :sample-button))
         ;; And Undo by its key; a change after it leaves nothing to redo.
-        (press-keys screen #\z :command)
+        (press-keys screen #\z :shortcut)
         (assert-eql blue (middle-color screen :sample-button))
         (m:set-value session 12 :id :radius)
         (assert-false (s:node-property (m:find-node session :id :redo) :enabled))

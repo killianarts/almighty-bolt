@@ -48,6 +48,7 @@
                 #:+modifier-control+
                 #:+modifier-shift+
                 #:+modifier-super+
+                #:+modifier-shortcut+
                 #:+key-delete-forward+
                 #:+key-down+
                 #:+key-end+
@@ -195,6 +196,7 @@
            #:context-index-at-x
            #:key-event-kind #:key-event-logical-key #:key-event-modifiers #:modifier-down-p
            #:+modifier-alt+ #:+modifier-control+ #:+modifier-shift+ #:+modifier-super+
+           #:+modifier-shortcut+
            #:+key-delete-forward+ #:+key-down+ #:+key-end+ #:+key-home+ #:+key-left+
            #:+key-page-down+ #:+key-page-up+ #:+key-right+ #:+key-up+
            #:+points-per-line+ #:set-text-input-caret

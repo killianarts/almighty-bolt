@@ -79,9 +79,7 @@
                                                                             selected-row))))
                      ((or (eql key #\Backspace) (eql key bolt:+key-delete-forward+))
                       (model:sheet-set sheet selected-column selected-row ""))
-                     ((or (bolt:modifier-down-p modifiers bolt:+modifier-super+)
-                          (bolt:modifier-down-p modifiers bolt:+modifier-control+))
-                      nil)
+                     ((bolt:modifier-down-p modifiers bolt:+modifier-shortcut+) nil)
                      (t (multiple-value-bind (new edited) (bolt:edit-text (bolt:make-text-state "") event)
                           (when edited
                             (setf editing new))))))))

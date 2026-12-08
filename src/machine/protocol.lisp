@@ -122,7 +122,8 @@ same id in two panels: (find-node session :id :show :within :gregorian-search)."
       (setf bits (logior bits
                          (ecase (intern (string-upcase (string modifier)) :keyword)
                            (:shift core:+modifier-shift+)
-                           (:control core:+modifier-control+)
+                           (:shortcut core:+modifier-shortcut+)
+                           ((:control :ctrl) core:+modifier-control+)
                            ((:alt :option) core:+modifier-alt+)
                            ((:super :command :cmd :meta) core:+modifier-super+)))))))
 
@@ -153,7 +154,8 @@ same id in two panels: (find-node session :id :show :within :gregorian-search)."
                         (t (refuse 'cannot "There is no key called ~s." key))))))))))
 
 (defun press-key (session key &key modifiers)
-  "Press KEY (see KEY-CHARACTER) with MODIFIERS (a list of :shift, :control, :alt, :super) down."
+  "Press KEY (see KEY-CHARACTER) with MODIFIERS (a list of :shortcut, the platform's key of shortcuts,
+:shift, :control, :alt, :super) down."
   (deliver session (core:make-key-event :timestamp (core:now-ns) :kind :down
                                         :logical-key (key-character key)
                                         :modifiers (modifier-bits modifiers)))
@@ -296,7 +298,7 @@ value is, press the option of a choice, pick the item of a list."
        (multiple-value-bind (x y) (middle node)
          (press-at session x y))
        (deliver session (core:make-key-event :timestamp (core:now-ns) :kind :down :logical-key #\a
-                                             :modifiers core:+modifier-super+))
+                                             :modifiers core:+modifier-shortcut+))
        (if (zerop (length value))
            (deliver session (core:make-key-event :timestamp (core:now-ns) :kind :down
                                                  :logical-key #\Backspace :modifiers 0))

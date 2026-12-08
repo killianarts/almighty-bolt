@@ -3014,7 +3014,7 @@ released unless RELEASE."
   "Command-C, and what is on the clipboard then."
   (core:handle-event (screen-app screen)
                      (core:make-key-event :timestamp 0 :kind :down :logical-key #\c
-                                          :modifiers core:+modifier-super+))
+                                          :modifiers core:+modifier-shortcut+))
   (draw screen)
   (core:context-clipboard-text (screen-context screen)))
 
@@ -3125,7 +3125,7 @@ released unless RELEASE."
     ;; Command-A selects all, and it is shown so, from the first character.
     (core:handle-event (screen-app screen)
                        (core:make-key-event :timestamp 0 :kind :down :logical-key #\a
-                                            :modifiers core:+modifier-super+))
+                                            :modifiers core:+modifier-shortcut+))
     (draw screen)
     (assert-equal (format nil "first line~%second line") (copied screen))
     (assert-eql (values (glyph-point screen :notes 0 0)) (selection-left screen :notes))
@@ -3161,17 +3161,33 @@ released unless RELEASE."
 ;;; --- undo ---
 
 (defun key (screen key &rest modifiers)
-  "Press KEY (a character or a key code) with MODIFIERS (:command, :shift)."
+  "Press KEY (a character or a key code) with MODIFIERS (:shortcut, :shift, and :word, the key of
+moving by a word: Option on a Mac, Control elsewhere)."
   (core:handle-event (screen-app screen)
                      (core:make-key-event :timestamp 0 :kind :down :logical-key key
-                                          :modifiers (logior (if (member :command modifiers)
-                                                                 core:+modifier-super+ 0)
+                                          :modifiers (logior (if (member :shortcut modifiers)
+                                                                 core:+modifier-shortcut+ 0)
                                                              (if (member :shift modifiers)
-                                                                 core:+modifier-shift+ 0))))
+                                                                 core:+modifier-shift+ 0)
+                                                             (if (member :word modifiers)
+                                                                 core:+modifier-word+ 0))))
   (draw screen))
 
 (defun value-of (screen id)
   (s:node-value (node-of screen id)))
+
+(define-test backspace-and-delete-with-the-word-key-delete-a-word ()
+  ;; Option on a Mac, Control on Windows, where the Win32 check presses it on a keyboard.
+  (let ((screen (show 'make-selecting)))
+    (click screen :line)
+    (key screen core:+key-end+)
+    (key screen #\Backspace :word)
+    (assert-equal "hello brave " (value-of screen :line))
+    (key screen core:+key-home+)
+    (key screen core:+key-delete-forward+ :word)
+    (assert-equal " brave " (value-of screen :line))
+    (key screen #\Backspace :word)
+    (assert-equal " brave " (value-of screen :line))))
 
 (define-test command-z-undoes-a-run-of-typing-a-run-of-deleting-and-a-paste-each-as-one ()
   (let ((screen (show 'make-selecting)))
@@ -3181,25 +3197,25 @@ released unless RELEASE."
     (key screen #\Backspace)
     (key screen #\Backspace)
     (core:context-set-clipboard-text (screen-context screen) "!")
-    (key screen #\v :command)
+    (key screen #\v :shortcut)
     (assert-equal "hello brave world n!" (value-of screen :line))
-    (key screen #\z :command)
+    (key screen #\z :shortcut)
     (assert-equal "hello brave world n" (value-of screen :line))
-    (key screen #\z :command)
+    (key screen #\z :shortcut)
     (assert-equal "hello brave world now" (value-of screen :line))
-    (key screen #\z :command)
+    (key screen #\z :shortcut)
     (assert-equal "hello brave world" (value-of screen :line))
     ;; Nothing more to undo.
-    (key screen #\z :command)
+    (key screen #\z :shortcut)
     (assert-equal "hello brave world" (value-of screen :line))
     ;; Redone, one at a time, in order.
-    (key screen #\z :command :shift)
+    (key screen #\z :shortcut :shift)
     (assert-equal "hello brave world now" (value-of screen :line))
-    (key screen #\z :command :shift)
+    (key screen #\z :shortcut :shift)
     (assert-equal "hello brave world n" (value-of screen :line))
     ;; A new edit forgets what was undone.
     (type-text screen "o")
-    (key screen #\z :command :shift)
+    (key screen #\z :shortcut :shift)
     (assert-equal "hello brave world no" (value-of screen :line))))
 
 (define-test moving-the-caret-ends-a-run-of-typing ()
@@ -3210,9 +3226,9 @@ released unless RELEASE."
     (key screen core:+key-left+)
     (type-text screen "c")
     (assert-equal "hello brave worldacb" (value-of screen :line))
-    (key screen #\z :command)
+    (key screen #\z :shortcut)
     (assert-equal "hello brave worldab" (value-of screen :line))
-    (key screen #\z :command)
+    (key screen #\z :shortcut)
     (assert-equal "hello brave world" (value-of screen :line))
     ;; And so does a press in the field.
     (type-text screen "d")
@@ -3220,26 +3236,26 @@ released unless RELEASE."
       (presses screen x y 1))
     (type-text screen "e")
     (assert-equal "ehello brave worldd" (value-of screen :line))
-    (key screen #\z :command)
+    (key screen #\z :shortcut)
     (assert-equal "hello brave worldd" (value-of screen :line))))
 
 (define-test in-a-text-area-return-is-an-edit-of-its-own-and-text-the-app-gives-starts-again ()
   (let ((screen (show 'make-selecting)))
     (click screen :notes)
-    (key screen core:+key-end+ :command)
+    (key screen core:+key-end+ :shortcut)
     (type-text screen "six")
     (key screen #\Return)
     (type-text screen "seven")
-    (key screen #\z :command)
+    (key screen #\z :shortcut)
     (assert-equal (format nil "one two~%three four~%fivesix~%") (value-of screen :notes))
-    (key screen #\z :command)
+    (key screen #\z :shortcut)
     (assert-equal (format nil "one two~%three four~%fivesix") (value-of screen :notes))
     ;; The app puts text of its own in the field: what was typed before it is not undone into it.
     (click screen :line)
     (type-text screen "x")
     (click screen :reset)
     (click screen :line)
-    (key screen #\z :command)
+    (key screen #\z :shortcut)
     (assert-equal "reset" (value-of screen :line))))
 
 ;;; --- text from the input method ---
@@ -3294,7 +3310,7 @@ left, left to right."
     (assert-equal "ét" (value-of screen :first))
     (assert-equal "[ét]" (text-in screen :got))
     ;; Typing that came as text is one run, as typing that came as keys is.
-    (key screen #\z :command)
+    (key screen #\z :shortcut)
     (assert-equal "" (value-of screen :first))
     (click screen :notes)
     (typed screen (format nil "a~%b"))
@@ -3327,9 +3343,9 @@ left, left to right."
     (assert-false (underlines-in screen :first))
     ;; What was committed is one edit, undone whole, and what is typed after it another.
     (typed screen "x")
-    (key screen #\z :command)
+    (key screen #\z :shortcut)
     (assert-equal "[a日本]" (text-in screen :got))
-    (key screen #\z :command)
+    (key screen #\z :shortcut)
     (assert-equal "[a]" (text-in screen :got))))
 
 (define-test a-composition-committed-empty-leaves-the-field-as-it-was ()
@@ -3537,30 +3553,30 @@ left, left to right."
     (lambda ()
       (column (:gap 10)
         (setf typed (text-field typed :id :field))
-        (when (shortcut #\s :command)
+        (when (shortcut #\s :shortcut)
           (incf saves))
         ;; Taken by the one above: never true.
-        (when (shortcut #\s :command)
+        (when (shortcut #\s :shortcut)
           (setf saves 100))
-        (when (shortcut #\z :command)
+        (when (shortcut #\z :shortcut)
           (setf typed "the app's undo"))
         (label (format nil "~d saves" saves) :id :saves)))))
 
 (define-test a-shortcut-is-true-when-its-keys-are-pressed-and-a-field-keeps-its-own ()
   (let ((screen (show 'make-saving)))
-    (key screen #\s :command)
+    (key screen #\s :shortcut)
     (assert-equal "1 saves" (text-in screen :saves))
     ;; Not with another modifier, nor without Command: typed in the field, an s is a letter.
-    (key screen #\s :command :shift)
+    (key screen #\s :shortcut :shift)
     (assert-equal "1 saves" (text-in screen :saves))
     (click screen :field)
     (type-text screen "as")
     (assert-equal "1 saves" (text-in screen :saves))
     (assert-equal "as" (value-of screen :field))
-    (key screen #\s :command)
+    (key screen #\s :shortcut)
     (assert-equal "2 saves" (text-in screen :saves))
     ;; Command-Z is the field's, which has the keyboard and is described first.
-    (key screen #\z :command)
+    (key screen #\z :shortcut)
     (assert-equal "" (value-of screen :field))))
 
 (define-test the-edit-menu-gives-the-app-the-keys-of-its-commands ()
@@ -3658,7 +3674,7 @@ left, left to right."
     (lambda ()
       (column (:gap 8)
         ;; A shortcut and not a button, so that the panel's colour is all that changes.
-        (when (shortcut #\k :command) (setf clear t))
+        (when (shortcut #\k :shortcut) (setf clear t))
         (label "Command-K clears it" :id :how)
         (panel (:id :pane :all 20 :color (and clear (pack-color 0 0 0 0)))
           (label "x" :id :inside))))))
@@ -3672,7 +3688,7 @@ left, left to right."
       ;; given.
       (core:handle-event (screen-app screen)
                          (core:make-key-event :timestamp 0 :kind :down :logical-key #\k
-                                              :modifiers core:+modifier-super+))
+                                              :modifiers core:+modifier-shortcut+))
       (draw screen)
       (assert-eql 0 (color-at screen (+ x 4) (+ y 4))))))
 
@@ -3747,7 +3763,7 @@ left, left to right."
     (lambda ()
       (column (:gap 8)
         ;; A shortcut, so that the panel's height is all that changes.
-        (when (shortcut #\t :command) (setf taller t))
+        (when (shortcut #\t :shortcut) (setf taller t))
         (column (:id :least :min-height 60)
           (label "x" :id :x))
         (column (:id :narrow :max-width 120)
@@ -3782,7 +3798,7 @@ left, left to right."
     ;; Given another height, it is that height from the next frame.
     (core:handle-event (screen-app screen)
                        (core:make-key-event :timestamp 0 :kind :down :logical-key #\t
-                                            :modifiers core:+modifier-super+))
+                                            :modifiers core:+modifier-shortcut+))
     (draw screen)
     (assert-eql 90f0 (fourth (bounds-of screen :fixed)))))
 
@@ -3792,7 +3808,7 @@ left, left to right."
   (session-let ((uniform t))
     (lambda ()
       (column (:gap 8)
-        (when (shortcut #\u :command) (setf uniform nil))
+        (when (shortcut #\u :shortcut) (setf uniform nil))
         (grid (:id :month :columns 3 :gap 4 :row-heights (if uniform :uniform :auto) :width 300)
           (dotimes (i 6)
             (panel (:id i :all 2)
@@ -3827,7 +3843,7 @@ left, left to right."
       ;; and the cells of a row are still one height.
       (core:handle-event (screen-app screen)
                          (core:make-key-event :timestamp 0 :kind :down :logical-key #\u
-                                              :modifiers core:+modifier-super+))
+                                              :modifiers core:+modifier-shortcut+))
       (draw screen)
       (assert-true (< (fourth (s:node-bounds (cell 0))) (fourth (s:node-bounds (cell 4)))))
       (assert-eql (fourth (s:node-bounds (cell 3))) (fourth (s:node-bounds (cell 4))))
@@ -4144,7 +4160,7 @@ left, left to right."
   (session-let ((bold nil))
     (lambda ()
       (column (:gap 8)
-        (when (shortcut #\b :command) (setf bold t))
+        (when (shortcut #\b :shortcut) (setf bold t))
         (label "Time" :id :time :weight :bold)
         (label "Time" :id :plain-time)
         (column (:id :narrow :max-width 90)
@@ -4159,7 +4175,7 @@ left, left to right."
     (let ((regular (fourth (bounds-of screen :note))))
       (core:handle-event (screen-app screen)
                          (core:make-key-event :timestamp 0 :kind :down :logical-key #\b
-                                              :modifiers core:+modifier-super+))
+                                              :modifiers core:+modifier-shortcut+))
       (draw screen)
       ;; Broken again in the bold font: a line more.
       (assert-eql (* 1.5 regular) (fourth (bounds-of screen :note))))))
@@ -4170,7 +4186,7 @@ left, left to right."
   (session-let ((marked nil))
     (lambda ()
       (column (:gap 8)
-        (when (shortcut #\m :command) (setf marked t))
+        (when (shortcut #\m :shortcut) (setf marked t))
         (panel (:id :today :all 6 :border-color (if marked :text :accent) :border-width 2)
           (label "Today" :id :today-label))))))
 
@@ -4191,7 +4207,7 @@ left, left to right."
       ;; Its colour changed, and nothing else: drawn again in the new one.
       (core:handle-event (screen-app screen)
                          (core:make-key-event :timestamp 0 :kind :down :logical-key #\m
-                                              :modifiers core:+modifier-super+))
+                                              :modifiers core:+modifier-shortcut+))
       (draw screen)
       (assert-equal (list (list 2f0 (theme:theme-text theme))) (strokes-at screen x y)))))
 
@@ -4533,10 +4549,10 @@ process.)"
         (dock (:id :editors :layout '(:split :horizontal 170 (:tabs :left :left) (:tabs :right :right))
                :flex 1)
           (:left "Left"
-           (when (shortcut #\z :command) (incf left))
+           (when (shortcut #\z :shortcut) (incf left))
            (button "In the left" :id :left-button))
           (:right "Right"
-           (when (shortcut #\z :command) (incf right))
+           (when (shortcut #\z :shortcut) (incf right))
            (text-field "" :id :right-field)))
         (label (format nil "~d ~d" left right) :id :undone)))))
 
@@ -4550,25 +4566,25 @@ process.)"
                  (pointer screen :up x y :button 0)
                  (draw screen)))))
       ;; The first pane, until another is pressed in.
-      (key screen #\z :command)
+      (key screen #\z :shortcut)
       (assert-equal "1 0" (text-in screen :undone))
       (press-in :right-field)
-      (key screen #\z :command)
+      (key screen #\z :shortcut)
       (assert-equal "1 1" (text-in screen :undone))
       (press-in :left-button)
-      (key screen #\z :command)
+      (key screen #\z :shortcut)
       (assert-equal "2 1" (text-in screen :undone))
       ;; The keyboard is where Tab takes it: past the field (which had it) round to the left
       ;; button, then on (by the divider, which is in neither pane) to the field on the right,
       ;; each pane with it.
       (key screen #\Tab)
-      (key screen #\z :command)
+      (key screen #\z :shortcut)
       (assert-equal "3 1" (text-in screen :undone))
       (loop :repeat 6
             :until (s:node-property (node-of screen :right-field) :focused)
             :do (key screen #\Tab))
       (assert-true (s:node-property (node-of screen :right-field) :focused))
-      (key screen #\z :command)
+      (key screen #\z :shortcut)
       (assert-equal "3 2" (text-in screen :undone)))))
 
 ;;; --- a font for every element ---
@@ -5684,7 +5700,7 @@ rectangle that is its rectangle."
             (when (button "Inner" :id :inner)
               (push :inner *surface-log*))
             ;; Each of these takes input whatever is under the pointer or has the keyboard.
-            (when (shortcut #\k :command)
+            (when (shortcut #\k :shortcut)
               (push :shortcut *surface-log*))
             (when (dialog (:id :dialog :open t :title "A dialog")
                     (when (button "In the dialog" :id :in-dialog)
@@ -6138,8 +6154,9 @@ the others."
 (defun command-option-i (screen)
   (core:handle-event (screen-app screen)
                      (core:make-key-event :timestamp 0 :kind :down :logical-key #\i
-                                          :modifiers (logior core:+modifier-super+
-                                                             core:+modifier-alt+)))
+                                          :modifiers (logior core:+modifier-shortcut+
+                                                             #+darwin core:+modifier-alt+
+                                                             #-darwin core:+modifier-shift+)))
   (draw screen))
 
 (defvar *own-i* 0)
@@ -6147,7 +6164,7 @@ the others."
 (defun make-own-i ()
   "An app whose own shortcut is Command-Option-I."
   (lambda ()
-    (when (shortcut #\i :command :option) (incf *own-i*))
+    (when (shortcut #\i :shortcut #+darwin :option #-darwin :shift) (incf *own-i*))
     (label "I" :id :i)))
 
 (define-test command-option-i-opens-the-inspector-only-while-the-app-is-developed ()
@@ -6376,13 +6393,13 @@ the others."
     ;; The field has the slider's value to start with.
     (assert-equal "5.0" (draft-of both))
     (in-panel both #'click :inspector-draft)
-    (in-panel both #'key #\a :command)
+    (in-panel both #'key #\a :shortcut)
     (in-panel both #'type-text "lots")
     (in-panel both #'click :inspector-set)
     (assert-true (search "\"lots\" is not a number." (inspector-says both)))
     (assert-eq '() *asked*)
     (in-panel both #'click :inspector-draft)
-    (in-panel both #'key #\a :command)
+    (in-panel both #'key #\a :shortcut)
     (in-panel both #'type-text "3")
     (in-panel both #'click :inspector-set)
     (do-asked both)
@@ -6393,7 +6410,7 @@ the others."
         (both (inspecting 'make-locked)))
     (pick both :volume)
     (in-panel both #'click :inspector-draft)
-    (in-panel both #'key #\a :command)
+    (in-panel both #'key #\a :shortcut)
     (in-panel both #'type-text "50")
     (in-panel both #'click :inspector-set)
     (do-asked both)
@@ -6429,7 +6446,7 @@ the others."
 
 (defun type-into (inspecting id text)
   (in-panel inspecting #'click id)
-  (in-panel inspecting #'key #\a :command)
+  (in-panel inspecting #'key #\a :shortcut)
   (in-panel inspecting #'type-text text))
 
 (defun change-theme (inspecting setting value)

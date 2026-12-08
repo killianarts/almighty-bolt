@@ -426,9 +426,9 @@ the studio puts them in panes."
               (bolt:scroll (:id :preview-page)
                 (preview theme samples))))
           (lambda ()
-            (when (bolt:shortcut #\z :command)
+            (when (bolt:shortcut #\z :shortcut)
               (step-back))
-            (when (bolt:shortcut #\z :command :shift)
+            (when (bolt:shortcut #\z :shortcut :shift)
               (step-forward))))))))
 
 (defun make-designer ()

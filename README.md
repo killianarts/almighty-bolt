@@ -185,7 +185,7 @@ returns the id of what it was on: for a designer). Containers
 take `:width`, `:height` and `:min-`/`:max-` of each, and a `spacer` takes the free room of its
 row or column. A still app draws nothing and costs no
 CPU; an animation asks for its next frame with `(bolt:ask-for-frame)`, and
-`(when (bolt:shortcut #\s :command) (save))` is a keyboard shortcut. The
+`(when (bolt:shortcut #\s :shortcut) (save))` is a keyboard shortcut (Command-S on a Mac, Control-S elsewhere). The
 options of each, `:flex` and `:labelled-by` are in
 [docs/reference.md](docs/reference.md#widgets).
 

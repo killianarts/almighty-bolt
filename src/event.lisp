@@ -16,6 +16,11 @@
            #:+modifier-control+
            #:+modifier-alt+
            #:+modifier-super+
+           #:+modifier-shortcut+
+           #:+modifier-word+
+           #:+modifier-secondary-press+
+           #:shortcut-modifiers-p
+           #:command-modifiers-p
            #:modifier-down-p
            #:pointer-event
            #:make-pointer-event
@@ -110,6 +115,34 @@
 (defun modifier-down-p (modifiers flag)
   "True if the modifier FLAG is set in the bit set MODIFIERS."
   (logtest modifiers flag))
+
+;;; What the modifiers mean differs between the platforms, and the library asks for the meaning, not
+;;; the key: an app written on one platform then answers to the keys people use on another.
+
+(defconstant +modifier-shortcut+ #+darwin +modifier-super+ #-darwin +modifier-control+
+  "The modifier of shortcuts (Copy, Save, Undo): Command on macOS, Control on Windows and Linux.")
+
+(defconstant +modifier-word+ #+darwin +modifier-alt+ #-darwin +modifier-control+
+  "Held with an arrow (or Backspace), moves (or deletes) by a word: Option on macOS, Control
+elsewhere.")
+
+(defconstant +modifier-secondary-press+ #+darwin +modifier-control+ #-darwin 0
+  "Held with a press of the primary button, makes it a secondary press, as the other button's is:
+Control on macOS; nothing elsewhere, where Control-click is a click.")
+
+(defun shortcut-modifiers-p (modifiers)
+  "True if MODIFIERS make a key a shortcut: +MODIFIER-SHORTCUT+ held, and not the platform's other
+modifier of commands (Control on macOS; Alt elsewhere, since Control and Alt together are AltGr,
+which types characters)."
+  (and (modifier-down-p modifiers +modifier-shortcut+)
+       (not (modifier-down-p modifiers #+darwin +modifier-control+ #-darwin +modifier-alt+))))
+
+(defun command-modifiers-p (modifiers)
+  "True if MODIFIERS make a key a command and not typing: on macOS Command or Control (Option types
+characters there), elsewhere Control, Alt or the Windows key (a key's character typed with AltGr
+arrives without them)."
+  (modifier-down-p modifiers #+darwin (logior +modifier-super+ +modifier-control+)
+                             #-darwin (logior +modifier-control+ +modifier-alt+ +modifier-super+)))
 
 (defstruct (event (:constructor nil))
   "Base of every event."

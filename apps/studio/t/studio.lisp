@@ -165,11 +165,11 @@ inside every clip it is in."
     (assert-equal "studio-test" (s:node-value (m:find-node session :id :name :within :settings)))))
 
 (defun press-keys (screen key &rest modifiers)
-  "KEY pressed with MODIFIERS (:command, :shift), and the frames after it."
+  "KEY pressed with MODIFIERS (:shortcut, :shift), and the frames after it."
   (core:handle-event (screen-app screen)
                      (core:make-key-event :timestamp 0 :kind :down :logical-key key
-                                          :modifiers (logior (if (member :command modifiers)
-                                                                 core:+modifier-super+ 0)
+                                          :modifiers (logior (if (member :shortcut modifiers)
+                                                                 core:+modifier-shortcut+ 0)
                                                              (if (member :shift modifiers)
                                                                  core:+modifier-shift+ 0))))
   (dotimes (i 3) (draw screen)))
@@ -193,13 +193,13 @@ inside every clip it is in."
       (assert-true (search ":radius 12" (source)))
       (assert-true (shown-p session :button-1 :canvas))
       ;; Command-Z goes to the theme designer, used last: the view keeps its button.
-      (press-keys screen #\z :command)
+      (press-keys screen #\z :shortcut)
       (assert-false (search ":radius" (source)))
       (assert-true (shown-p session :button-1 :canvas))
       ;; Pressed in the GUI designer, Command-Z is its own.
       (m:set-value session 12 :id :radius :within :settings)
       (m:click session :id :canvas)
-      (press-keys screen #\z :command)
+      (press-keys screen #\z :shortcut)
       (assert-false (shown-p session :button-1 :canvas))
       (assert-true (search ":radius 12" (source))))))
 
@@ -307,7 +307,7 @@ inside every clip it is in."
              (assert-equal "Add two" (s:node-name (inner :plus)))
              (assert-equal "Count 1" (s:node-name (inner :count)))
              ;; Undone in the designer: the running app is as it was.
-             (press-keys screen #\z :command)
+             (press-keys screen #\z :shortcut)
              (assert-equal "Add one" (s:node-name (inner :plus))))
         (almighty-bolt/ui/views:set-view 'tiny-view *tiny-view*)))))
 
@@ -432,11 +432,11 @@ ACROSS of the way along it."
              (setf (core:context-appearance (screen-context screen)) :light)
              (run-in-studio session 'make-viewed :mode "Design")
              (dotimes (i 3) (draw screen))
-             ;; Command-press, designing: the app has it, and nothing is picked.
+             ;; A press with the shortcut key, designing: the app has it, and nothing is picked.
              (multiple-value-bind (x y) (in-running screen :plus 1/2)
                (pointer screen :move x y)
-               (pointer screen :down x y core:+modifier-super+)
-               (pointer screen :up x y core:+modifier-super+)
+               (pointer screen :down x y core:+modifier-shortcut+)
+               (pointer screen :up x y core:+modifier-shortcut+)
                (dotimes (i 3) (draw screen)))
              (assert-equal "Count 1" (inner :count))
              (assert-false (shown-p session :selected-what))

@@ -88,6 +88,11 @@
                 #:+modifier-control+
                 #:+modifier-alt+
                 #:+modifier-super+
+                #:+modifier-shortcut+
+                #:+modifier-word+
+                #:+modifier-secondary-press+
+                #:shortcut-modifiers-p
+                #:command-modifiers-p
                 #:modifier-down-p
                 #:pointer-event
                 #:make-pointer-event
@@ -415,6 +420,11 @@
            #:+modifier-control+
            #:+modifier-alt+
            #:+modifier-super+
+           #:+modifier-shortcut+
+           #:+modifier-word+
+           #:+modifier-secondary-press+
+           #:shortcut-modifiers-p
+           #:command-modifiers-p
            #:modifier-down-p
            #:pointer-event
            #:make-pointer-event

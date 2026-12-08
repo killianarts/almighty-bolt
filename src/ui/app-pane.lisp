@@ -436,13 +436,13 @@ into and the index among that container's widgets. The :id is required."
          (state (ui:state-of ui key #'make-app-pane-state))
          (rect (ui:rect-of ui key))
          (hot (= (ui:ui-hot ui) key))
-         ;; A press with Command down, designing, tries the widget: the inner app has it, and
-         ;; what follows until it is let go of.
+         ;; A press with the shortcut key down (Command, or Control), designing, tries the widget:
+         ;; the inner app has it, and what follows until it is let go of.
          (trying (and (eq mode :design)
                       (or (app-pane-state-trying state)
                           (and hot (ui:ui-pressed ui)
                                (event:modifier-down-p (ui:ui-press-modifiers ui)
-                                                      event:+modifier-super+)))))
+                                                      event:+modifier-shortcut+)))))
          (design (and (eq mode :design) (not trying)))
          (zoom (float zoom 1f0))
          (outer (ui:ui-context ui))

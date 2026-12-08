@@ -224,11 +224,11 @@ lay things out, with no id and no name, are left out and what is in them is not 
            (apply #'m:type-text session (required arguments "text") (target session arguments))
            (after session "Typed.")))
    (list "press_key"
-         "Press a key, such as Enter, Tab, Escape, Backspace, Delete, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Home, End, PageUp, PageDown, Space, or a letter, with modifiers held down (for example key a with super selects all in a field)."
+         "Press a key, such as Enter, Tab, Escape, Backspace, Delete, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Home, End, PageUp, PageDown, Space, or a letter, with modifiers held down (for example key a with shortcut selects all in a field: shortcut is the platform's key of shortcuts, Command on macOS and Control elsewhere)."
          (schema :properties (obj "key" (obj "type" "string" "description" "The key's name, or one character.")
                                   "modifiers" (obj "type" "array"
                                                    "items" (obj "type" "string"
-                                                                "enum" (vector "shift" "control" "alt" "super"))
+                                                                "enum" (vector "shortcut" "shift" "control" "alt" "super"))
                                                    "description" "Modifier keys held down while it is pressed."))
                  :required '("key"))
          (lambda (session arguments)

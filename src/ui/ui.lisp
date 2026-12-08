@@ -585,9 +585,11 @@ were left."
                 (setf (ui-pointer-x ui) -1000f0 (ui-pointer-y ui) -1000f0 (ui-moved ui) t))
                (:down
                 ;; A press of the primary button with Control down is a secondary press, as a Mac
-                ;; takes it. (Its release, with no press of the primary before it, does nothing.)
+                ;; takes it (+MODIFIER-SECONDARY-PRESS+; elsewhere it is a press). (Its release, with
+                ;; no press of the primary before it, does nothing.)
                 (cond ((or (not (eql (core:pointer-event-button event) 0))
-                           (core:modifier-down-p (core:pointer-event-modifiers event) core:+modifier-control+))
+                           (core:modifier-down-p (core:pointer-event-modifiers event)
+                                                 core:+modifier-secondary-press+))
                        (setf (ui-pointer-x ui) x (ui-pointer-y ui) y
                              (ui-secondary-pressed ui) t))
                       (changed-button (return))

@@ -931,12 +931,12 @@ longer has: then ask first (Save Anyway does it)."
             (unless (eq now selected)
               (select now))))
         (lambda ()
-          (when (bolt:shortcut #\z :command)
+          (when (bolt:shortcut #\z :shortcut)
             (step-back))
-          (when (bolt:shortcut #\z :command :shift)
+          (when (bolt:shortcut #\z :shortcut :shift)
             (step-forward))
           ;; Command-G: the selected widget in a column of its own, where it was.
-          (when (and (bolt:shortcut #\g :command) selected
+          (when (and (bolt:shortcut #\g :shortcut) selected
                      (designer-view:find-by-id view selected))
             (let ((id (designer-view:fresh-id view :column)))
               (change (designer-view:replace-node

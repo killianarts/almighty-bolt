@@ -433,7 +433,7 @@ event changed shows in it."
   (multiple-value-bind (screen session) (open-designer)
     (declare (ignore screen))
     (m:click session :id :sign-in :within :canvas)
-    (m:press-key session :g :modifiers '(:super))
+    (m:press-key session :g :modifiers '(:shortcut))
     ;; In the row, first, as the button was: a column with the button in it, selected.
     (assert-equal "Column :column-1" (shown-name session :selected-what))
     (let ((rows (outline-rows session)))
@@ -441,7 +441,7 @@ event changed shows in it."
                       ("BTN :forgot" 2))
                     (last rows 4)))
     ;; One step, which Command-Z takes back.
-    (m:press-key session :z :modifiers '(:super))
+    (m:press-key session :z :modifiers '(:shortcut))
     (assert-equal '(("ROW :actions · 2" 1) ("BTN :sign-in" 2) ("BTN :forgot" 2))
                   (last (outline-rows session) 3))))
 
@@ -450,9 +450,9 @@ event changed shows in it."
     (declare (ignore screen))
     (m:click session :id :forgot :within :canvas)
     (m:click session :id :remove :within :toolbar)
-    (m:press-key session :z :modifiers '(:super))
+    (m:press-key session :z :modifiers '(:shortcut))
     (assert-true (in-view session :forgot))
-    (m:press-key session :z :modifiers '(:super :shift))
+    (m:press-key session :z :modifiers '(:shortcut :shift))
     (assert-false (in-view session :forgot))))
 
 ;;; --- the view in the app ---

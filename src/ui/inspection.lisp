@@ -77,7 +77,8 @@ the innermost, and a float before the screen under it), and where it is: three v
 ;;; --- what it takes before the app ---
 
 (defun inspection-take-input (ui instance)
-  "Take from the frame's input, before the app's function, what is the inspector's: Command-Option-I,
+  "Take from the frame's input, before the app's function, what is the inspector's: Command-Option-I
+(Control-Shift-I on Windows and Linux, since Control and Alt together are AltGr there),
 which calls *INSPECTOR-OPENER* with INSTANCE (if INSTANCE is not NIL: the app may have tools), and
 while it picks, Escape and the press that picks; then note where the outlines go, from the frame
 before, whose boxes the ui still has. Called on the first build of a frame. Returns true if it took
@@ -85,7 +86,7 @@ any of the frame's input: then the frame builds again, and the other windows (th
 drawn after it, as after any frame that took input."
   (let ((ui:*ui* ui)
         (taken nil))
-    (when (and instance *inspector-opener* (widgets:shortcut #\i :command :option))
+    (when (and instance *inspector-opener* (widgets:shortcut #\i :shortcut #+darwin :option #-darwin :shift))
       (setf taken t)
       (funcall *inspector-opener* instance))
     (let ((inspection (ui:ui-inspection ui)))

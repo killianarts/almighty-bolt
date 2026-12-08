@@ -205,13 +205,15 @@ thing in it that can have it, and Tab goes round inside it. Escape dismisses it
   (setf asking nil))
 ```
 
-`shortcut` is a function too: `(bolt:shortcut #\s :command)` is true in the
-frame that Command-S is pressed, and takes the key, so nothing described after
-it sees it. The modifiers, `:command`, `:shift`, `:option` and `:control`, must
-be the ones held, no more; the key is a character or a `+key-...+` code. A
-widget described before it that has the keyboard takes the keys it uses first (a
-text field, Command-A, -C, -V, -X and -Z), and the menu bar's (Command-H, -M, -Q
-and -W) never reach the app. In a pane of a `dock`, a shortcut is heard only
+`shortcut` is a function too: `(bolt:shortcut #\s :shortcut)` is true in the
+frame that Command-S is pressed (Control-S on Windows and Linux), and takes the
+key, so nothing described after it sees it. `:shortcut` is the platform's key of
+shortcuts, `+modifier-shortcut+`; the others are `:shift`, `:option` (Alt),
+`:control` and `:command` (the Command key, which is the Windows key on Windows).
+The modifiers must be the ones held, no more; the key is a character or a
+`+key-...+` code. A widget described before it that has the keyboard takes the
+keys it uses first (a text field, the shortcut key with A, C, V, X and Z), and
+the menu bar's (Command-H, -M, -Q and -W) never reach the app. In a pane of a `dock`, a shortcut is heard only
 while the pane is the active one, so two editors side by side do not both undo.
 
 The window has the menu bar of a Mac app: the application's menu (Hide, Hide
