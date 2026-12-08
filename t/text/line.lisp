@@ -126,6 +126,17 @@ autorelease pool."
       (assert-false (close-to (width "System" 400 "iiii") (width "System" 400 "MMMM")))
       (assert-false (equal (face "System Mono" 400) (face "System Mono" 700))))))
 
+(define-test the-fonts-the-librarys-theme-names-are-on-every-platform ()
+  ;; The theme's text is in Helvetica and its code in Menlo, which macOS has. Windows has neither,
+  ;; and gives Arial, whose letters are Helvetica's widths, so that a window is laid out as on the
+  ;; Mac, and a monospaced font for Menlo.
+  (with-text-engine
+    (let ((helvetica (font:make-font "Helvetica" 16))
+          (menlo (font:make-font "Menlo" 13)))
+      (assert-true (close-to 36.46 (line:measure-text helvetica "Hello") 0.05)
+                   (line:measure-text helvetica "Hello"))
+      (assert-true (close-to (line:measure-text menlo "iiii") (line:measure-text menlo "MMMM"))))))
+
 (define-test the-width-of-two-letters-is-about-the-sum-of-their-widths ()
   ;; Kerning moves them a little, so this is not exact.
   (with-fonts (sans mono)

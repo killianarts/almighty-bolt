@@ -1,13 +1,17 @@
-(defpackage #:almighty-bolt/render/metal/draw-text
+(defpackage #:almighty-bolt/render/draw-text
   (:use #:cl)
-  (:local-nicknames (#:line #:almighty-bolt/text/line)
-                    (#:atlas #:almighty-bolt/render/metal/glyph-atlas)
+  (:local-nicknames #+darwin (#:line #:almighty-bolt/text/line)
+                    #+darwin (#:atlas #:almighty-bolt/render/metal/glyph-atlas)
+                    #+win32 (#:line #:almighty-bolt/text/directwrite/line)
+                    #+win32 (#:atlas #:almighty-bolt/render/d3d11/glyph-atlas)
                     (#:dl #:almighty-bolt/display-list))
   (:export #:push-line))
 
-(in-package #:almighty-bolt/render/metal/draw-text)
+(in-package #:almighty-bolt/render/draw-text)
 
-;;; Turn a shaped line into glyph commands.
+;;; Turn a shaped line into glyph commands: one file for both platforms, whose text engines' lines
+;;; (Core Text's and DirectWrite's) and renderers' glyph atlases (Metal's and Direct3D's) have the
+;;; same API.
 
 (defun push-line (display-list atlas line x baseline color &optional turn)
   "Append a glyph command for each glyph of LINE, which starts at X and whose

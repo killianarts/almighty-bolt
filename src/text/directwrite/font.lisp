@@ -152,10 +152,21 @@ the one nearest among all."
 Windows 11 (with weights from extra-light to bold), and Consolas, which every Windows since Vista
 has.")
 
+(defparameter *substitutes*
+  `(("Helvetica" "Arial") ("Helvetica Neue" "Arial") ("Arial" "Helvetica")
+    ("Menlo" ,@*monospaced-families*) ("Monaco" ,@*monospaced-families*)
+    ("SF Mono" ,@*monospaced-families*) ("Courier" "Courier New") ("Times" "Times New Roman")
+    ("Lucida Grande" "Segoe UI"))
+  "For a family Windows does not have that macOS does, the families to use instead, the first the
+system has: those whose letters have the same widths (Arial is Helvetica's), or at least the same
+kind (a monospaced one for Menlo). The library's own theme and many apps name macOS's fonts, and a
+font the system lacks would otherwise be the system's, which is not monospaced.")
+
 (defun resolve-family (name)
   "The family NAME stands for, and the collection it is in, as an IDWriteFontFamily the caller
 releases: one loaded from a file before one of the system's; the system's own font for \"System\"
-and a monospaced one for \"System Mono\"; the system's own font when there is no family called NAME."
+and a monospaced one for \"System Mono\"; for a name the system lacks, one of its *SUBSTITUTES*;
+the system's own font when there is none of those."
   (flet ((find-it (name)
            (let ((loaded (and *loaded-collection* (find-family *loaded-collection* name))))
              (if loaded
@@ -173,7 +184,10 @@ and a monospaced one for \"System Mono\"; the system's own font when there is no
            (multiple-value-bind (family collection) (find-it name)
              (if family
                  (values family collection)
-                 (find-it (system-ui-family))))))))
+                 (loop :for each :in (rest (assoc name *substitutes* :test #'string-equal))
+                       :do (multiple-value-bind (family collection) (find-it each)
+                             (when family (return (values family collection))))
+                       :finally (return (find-it (system-ui-family))))))))))
 
 (defun family-name (family)
   "The name of FAMILY."

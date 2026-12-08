@@ -1,45 +1,154 @@
-(defpackage #:almighty-bolt/t/render/metal/draw-text
+(defpackage #:almighty-bolt/t/render/draw-text
   (:use #:cl #:lisp-unit2)
-  (:local-nicknames (#:objc #:almighty-bolt/platform/macos/objc)
-                    (#:device #:almighty-bolt/render/metal/device)
-                    (#:target #:almighty-bolt/render/metal/target)
-                    (#:renderer #:almighty-bolt/render/metal/renderer)
-                    (#:atlas #:almighty-bolt/render/metal/glyph-atlas)
-                    (#:draw #:almighty-bolt/render/metal/draw-text)
-                    (#:font #:almighty-bolt/text/font)
-                    (#:line #:almighty-bolt/text/line)
-                    (#:dl #:almighty-bolt/display-list)
-                    (#:cf #:almighty-bolt/text/core-foundation)))
+  (:local-nicknames #+darwin (#:objc #:almighty-bolt/platform/macos/objc)
+                    #+darwin (#:device #:almighty-bolt/render/metal/device)
+                    #+darwin (#:target #:almighty-bolt/render/metal/target)
+                    #+darwin (#:renderer #:almighty-bolt/render/metal/renderer)
+                    #+darwin (#:atlas #:almighty-bolt/render/metal/glyph-atlas)
+                    #+darwin (#:font #:almighty-bolt/text/font)
+                    #+darwin (#:line #:almighty-bolt/text/line)
+                    #+darwin (#:cf #:almighty-bolt/text/core-foundation)
+                    #+win32 (#:com #:almighty-bolt/platform/windows/com)
+                    #+win32 (#:device #:almighty-bolt/render/d3d11/device)
+                    #+win32 (#:renderer #:almighty-bolt/render/d3d11/renderer)
+                    #+win32 (#:atlas #:almighty-bolt/render/d3d11/glyph-atlas)
+                    #+win32 (#:font #:almighty-bolt/text/directwrite/font)
+                    #+win32 (#:line #:almighty-bolt/text/directwrite/line)
+                    #+win32 (#:dwrite #:almighty-bolt/text/directwrite/dwrite)
+                    (#:draw #:almighty-bolt/render/draw-text)
+                    (#:dl #:almighty-bolt/display-list)))
 
-(in-package #:almighty-bolt/t/render/metal/draw-text)
+(in-package #:almighty-bolt/t/render/draw-text)
 
-;;; Text drawn through the whole path: Core Text shapes it, Core Graphics
-;;; rasterizes the glyphs into the atlas, the display list holds one command per
-;;; glyph, and the renderer draws them. The checks are against where the text was
-;;; measured to be, not against exact pixels, which differ between versions of
-;;; macOS.
+;;; Text drawn through the whole path: the text engine shapes it (Core Text, or DirectWrite), the
+;;; glyphs are rasterized into the atlas, the display list holds one command per glyph, and the
+;;; renderer draws them (Metal, or Direct3D 11's WARP). The same tests for both. The checks are
+;;; against where the text was measured to be, and against where the system draws a glyph, not
+;;; against exact pixels, which differ between versions of the systems.
 
 (defconstant +scale+ 2)
 
-(defmacro with-text-scene ((device renderer font-var) &body body)
-  `(objc:with-masked-float-traps
-     (objc:with-autorelease-pool
-       (let* ((,device (device:default-device))
-              (,renderer (renderer:make-renderer ,device target:+pixel-format-bgra8-unorm+
-                                                 :capacity 1024 :scale +scale+))
-              (,font-var (font:make-font "Helvetica" 24)))
-         (declare (ignorable ,device ,renderer ,font-var))
-         ,@body))))
+;;; --- what differs between the platforms: making a renderer and a font, drawing into a target that
+;;; is read back, and how the system itself draws a glyph ---
+
+#+darwin
+(progn
+  (defmacro with-text-scene ((device renderer font-var) &body body)
+    `(objc:with-masked-float-traps
+       (objc:with-autorelease-pool
+         (let* ((,device (device:default-device))
+                (,renderer (renderer:make-renderer ,device target:+pixel-format-bgra8-unorm+
+                                                   :capacity 1024 :scale +scale+))
+                (,font-var (font:make-font "Helvetica" 24)))
+           (declare (ignorable ,device ,renderer ,font-var))
+           ,@body))))
+
+  (defun make-target (device width height)
+    (target:make-offscreen-target device width height :clear-color '(0d0 0d0 0d0 1d0)))
+
+  (defun draw (renderer display-list target width height)
+    (renderer:render-display-list renderer display-list (target:offscreen-target-descriptor target)
+                                  0 width height +scale+))
+
+  (defun target-pixels (device target)
+    (declare (ignore device))
+    (target:read-pixels target))
+
+  (defun release-target (target)
+    (declare (ignore target))
+    nil)
+
+  (defmacro in-a-frame (&body body)
+    `(objc:with-autorelease-pool ,@body))
+
+  (defun system-coverage (font-address glyph x baseline width height)
+    "What Core Graphics itself draws for GLYPH of the font at FONT-ADDRESS, with its origin at X and
+BASELINE (points, y down), in a WIDTH by HEIGHT points bitmap at +SCALE+ pixels a point: a byte of
+coverage for each pixel, row by row from the top. The atlas is held to this."
+    (let* ((pixel-width (* width +scale+))
+           (pixel-height (* height +scale+))
+           (pixels (make-array (* pixel-width pixel-height)
+                               :element-type '(unsigned-byte 8) :initial-element 0)))
+      (sb-alien:with-alien ((glyph-id (sb-alien:unsigned 16))
+                            (origin (array sb-alien:double 2)))
+        (setf glyph-id glyph
+              (sb-alien:deref origin 0) (float x 1d0)
+              (sb-alien:deref origin 1) (float (- height baseline) 1d0))
+        (sb-sys:with-pinned-objects (pixels)
+          (let ((context (cf:ccall "CGBitmapContextCreate" :ulong
+                                   (:pointer (sb-sys:sap-int (sb-sys:vector-sap pixels)))
+                                   (:ulong pixel-width) (:ulong pixel-height)
+                                   (:ulong 8) (:ulong pixel-width)
+                                   (:ulong 0) (:uint 7))))       ; alpha only
+            (cf:ccall "CGContextScaleCTM" :void (:ulong context) (:double (float +scale+ 1d0))
+                      (:double (float +scale+ 1d0)))
+            (cf:ccall "CGContextSetShouldAntialias" :void (:ulong context) (:bool t))
+            (cf:ccall "CGContextSetAllowsFontSmoothing" :void (:ulong context) (:bool nil))
+            (cf:ccall "CGContextSetShouldSmoothFonts" :void (:ulong context) (:bool nil))
+            (cf:ccall "CTFontDrawGlyphs" :void
+                      (:ulong font-address)
+                      (:pointer (sb-sys:sap-int (sb-alien:alien-sap (sb-alien:addr glyph-id))))
+                      (:pointer (sb-sys:sap-int (sb-alien:alien-sap origin)))
+                      (:ulong 1)
+                      (:ulong context))
+            (cf:ccall "CGContextRelease" :void (:ulong context)))))
+      pixels)))
+
+#+win32
+(progn
+  (defvar *device* nil "The WARP device the tests draw with, with the debug layer if it is installed.")
+
+  (defmacro with-text-scene ((device renderer font-var) &body body)
+    ;; Every call the renderer makes is checked by the debug layer, which must find nothing.
+    `(let* ((,device (or *device* (setf *device* (device:make-device :driver :warp :debug t))))
+            (,renderer (renderer:make-renderer ,device :capacity 1024 :scale +scale+))
+            (,font-var (font:make-font "Arial" 24)))
+       (unwind-protect (let ((,device ,device) (,renderer ,renderer) (,font-var ,font-var))
+                         (declare (ignorable ,device ,renderer ,font-var))
+                         ,@body)
+         (renderer:release-renderer ,renderer)
+         (assert-eql 0 (device:report-debug-messages ,device)))))
+
+  (defun make-target (device width height)
+    (device:make-offscreen-target device width height))
+
+  (defun draw (renderer display-list target width height)
+    (renderer:render-display-list renderer display-list (device:offscreen-target-view target)
+                                  (* width +scale+) (* height +scale+) width height +scale+
+                                  :clear-color '(0 0 0 1)))
+
+  (defun target-pixels (device target)
+    (device:read-pixels device target))
+
+  (defun release-target (target)
+    (device:release-offscreen-target target))
+
+  (defmacro in-a-frame (&body body)
+    `(progn ,@body))
+
+  (defun system-coverage (run-font glyph x baseline width height)
+    "What DirectWrite itself draws for GLYPH of RUN-FONT, with its origin at X and BASELINE (points,
+y down, both whole pixels at +SCALE+), in a WIDTH by HEIGHT points bitmap at +SCALE+ pixels a point:
+a byte of coverage for each pixel, row by row from the top. The atlas is held to this."
+    (let* ((pixel-width (* width +scale+))
+           (pixels (make-array (* pixel-width height +scale+) :element-type '(unsigned-byte 8)
+                                                              :initial-element 0))
+           (analysis (dwrite:make-glyph-run-analysis run-font glyph +scale+)))
+      (unwind-protect
+           (multiple-value-bind (left top right bottom) (dwrite:analysis-bounds analysis)
+             (dwrite:analysis-alpha analysis left top right bottom pixels pixel-width
+                                    (+ left (* x +scale+)) (+ top (* baseline +scale+))))
+        (com:release analysis))
+      pixels)))
 
 (defun render-text (device renderer display-list width height)
   "Draw DISPLAY-LIST at the scale the atlas was made for, on black, and return the pixels."
-  (let ((target (target:make-offscreen-target device (* width +scale+) (* height +scale+)
-                                              :clear-color '(0d0 0d0 0d0 1d0))))
-    (renderer:render-display-list renderer display-list
-                                  (target:offscreen-target-descriptor target)
-                                  0 width height +scale+)
-    (renderer:wait-for-last-frame renderer)
-    (target:read-pixels target)))
+  (let ((target (make-target device (* width +scale+) (* height +scale+))))
+    (unwind-protect
+         (progn (draw renderer display-list target width height)
+                (renderer:wait-for-last-frame renderer)
+                (target-pixels device target))
+      (release-target target))))
 
 (defun lit-box (pixels width height)
   "The box (left top right bottom, in pixels) that holds every pixel that is not
@@ -81,44 +190,12 @@ black, or NIL if there is none."
 
 ;;; --- the baseline ---
 
-(defun core-graphics-coverage (font-address glyph x baseline width height)
-  "What Core Graphics itself draws for GLYPH of the font at FONT-ADDRESS, with its origin at X and
-BASELINE (points, y down), in a WIDTH by HEIGHT points bitmap at +SCALE+ pixels a point: a byte of
-coverage for each pixel, row by row from the top. The atlas is held to this."
-  (let* ((pixel-width (* width +scale+))
-         (pixel-height (* height +scale+))
-         (pixels (make-array (* pixel-width pixel-height)
-                             :element-type '(unsigned-byte 8) :initial-element 0)))
-    (sb-alien:with-alien ((glyph-id (sb-alien:unsigned 16))
-                          (origin (array sb-alien:double 2)))
-      (setf glyph-id glyph
-            (sb-alien:deref origin 0) (float x 1d0)
-            (sb-alien:deref origin 1) (float (- height baseline) 1d0))
-      (sb-sys:with-pinned-objects (pixels)
-        (let ((context (cf:ccall "CGBitmapContextCreate" :ulong
-                                 (:pointer (sb-sys:sap-int (sb-sys:vector-sap pixels)))
-                                 (:ulong pixel-width) (:ulong pixel-height)
-                                 (:ulong 8) (:ulong pixel-width)
-                                 (:ulong 0) (:uint 7))))       ; alpha only
-          (cf:ccall "CGContextScaleCTM" :void (:ulong context) (:double (float +scale+ 1d0))
-                    (:double (float +scale+ 1d0)))
-          (cf:ccall "CGContextSetShouldAntialias" :void (:ulong context) (:bool t))
-          (cf:ccall "CGContextSetAllowsFontSmoothing" :void (:ulong context) (:bool nil))
-          (cf:ccall "CGContextSetShouldSmoothFonts" :void (:ulong context) (:bool nil))
-          (cf:ccall "CTFontDrawGlyphs" :void
-                    (:ulong font-address)
-                    (:pointer (sb-sys:sap-int (sb-alien:alien-sap (sb-alien:addr glyph-id))))
-                    (:pointer (sb-sys:sap-int (sb-alien:alien-sap origin)))
-                    (:ulong 1)
-                    (:ulong context))
-          (cf:ccall "CGContextRelease" :void (:ulong context)))))
-    pixels))
-
-(define-test every-glyph-is-drawn-where-core-graphics-draws-it ()
+(define-test every-glyph-is-drawn-where-the-system-draws-it ()
   ;; A glyph cut to the box of its own ink and set on a whole pixel is up to half a pixel off,
   ;; a different fraction for each glyph, so that some letters of a line stand a little higher
   ;; or lower than the rest. Drawn one at a time with the pen and the baseline on whole pixels,
-  ;; each has to come out as Core Graphics draws it there. White on black, so the red of a pixel
+  ;; each has to come out as the system (Core Graphics, or DirectWrite) draws it there. White on
+  ;; black, so the red of a pixel
   ;; is the coverage.
   (with-text-scene (device renderer font)
     (let ((atlas (renderer:renderer-atlas renderer))
@@ -128,9 +205,9 @@ coverage for each pixel, row by row from the top. The atlas is held to this."
                        (line (line:get-line font (string char))))
                   (draw:push-line list atlas line 20f0 40f0 (dl:pack-color 255 255 255))
                   (let* ((pixels (render-text device renderer list width height))
-                         (truth (core-graphics-coverage (aref (line:text-line-glyph-fonts line) 0)
-                                                        (aref (line:text-line-glyphs line) 0)
-                                                        20 40 width height))
+                         (truth (system-coverage (aref (line:text-line-glyph-fonts line) 0)
+                                                 (aref (line:text-line-glyphs line) 0)
+                                                 20 40 width height))
                          (worst (loop :for i :below (length truth)
                                       :maximize (abs (- (aref pixels (+ (* 4 i) 2))
                                                         (aref truth i))))))
@@ -288,33 +365,35 @@ and the lit box."
 ;;; note in the renderer tests).
 
 (defun draw-text-frames (renderer display-list target lines count)
-  (let ((pass (target:offscreen-target-descriptor target))
-        (atlas (renderer:renderer-atlas renderer)))
+  (let ((atlas (renderer:renderer-atlas renderer)))
     (dotimes (frame count)
-      (objc:with-autorelease-pool
+      (in-a-frame
         (dl:clear-display-list display-list)
         (let ((y 24f0))
           (declare (single-float y))
           (dolist (line lines)
             (draw:push-line display-list atlas line 10f0 y #xFFFFFFFF)
             (incf y 22f0)))
-        (renderer:render-display-list renderer display-list pass 0 400 200 +scale+)))
+        (draw renderer display-list target 400 200)))
     (renderer:wait-for-last-frame renderer)))
 
 (define-test drawing-text-already-seen-allocates-nothing ()
   (with-text-scene (device renderer font)
-    (let* ((target (target:make-offscreen-target device (* 400 +scale+) (* 200 +scale+)))
+    (let* ((target (make-target device (* 400 +scale+) (* 200 +scale+)))
            (display-list (dl:make-display-list :capacity 512))
            (lines (list (line:get-line font "The quick brown fox")
                         (line:get-line font "jumps over the lazy dog")
                         (line:get-line font "0123456789 !@#$%"))))
-      ;; Warm up: the first frame rasterizes every glyph.
-      (draw-text-frames renderer display-list target lines 5)
-      (let ((glyphs (atlas:glyph-atlas-count (renderer:renderer-atlas renderer)))
-            (before (sb-ext:get-bytes-consed)))
-        (draw-text-frames renderer display-list target lines 5000)
-        (let ((delta (- (sb-ext:get-bytes-consed) before)))
-          (assert-eql glyphs (atlas:glyph-atlas-count (renderer:renderer-atlas renderer)))
-          ;; 5000 frames of about 60 glyphs: 300,000 glyph commands. Even one byte
-          ;; each would be 300 KB.
-          (assert-true (< delta 300000) delta))))))
+      (unwind-protect
+           (progn
+             ;; Warm up: the first frame rasterizes every glyph.
+             (draw-text-frames renderer display-list target lines 5)
+             (let ((glyphs (atlas:glyph-atlas-count (renderer:renderer-atlas renderer)))
+                   (before (sb-ext:get-bytes-consed)))
+               (draw-text-frames renderer display-list target lines 5000)
+               (let ((delta (- (sb-ext:get-bytes-consed) before)))
+                 (assert-eql glyphs (atlas:glyph-atlas-count (renderer:renderer-atlas renderer)))
+                 ;; 5000 frames of about 60 glyphs: 300,000 glyph commands. Even one byte
+                 ;; each would be 300 KB.
+                 (assert-true (< delta 300000) delta))))
+        (release-target target)))))

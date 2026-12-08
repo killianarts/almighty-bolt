@@ -94,6 +94,7 @@
                   :components
                   ((:file "device")
                    (:file "rect-pipeline")
+                   (:file "glyph-atlas")
                    (:file "image-atlas")
                    (:file "renderer")))
                  (:module "metal"
@@ -105,8 +106,8 @@
                    (:file "glyph-atlas")
                    (:file "image-atlas")
                    (:file "rect-pipeline")
-                   (:file "renderer")
-                   (:file "draw-text")))))
+                   (:file "renderer")))
+                 (:file "draw-text")))
                ;; The host joins the platform, the text engine and the renderer,
                ;; so it loads after all three.
                (:module "macos-host"
@@ -213,11 +214,7 @@
                   :serial t
                   :components
                   ((:file "renderer")
-                   (:module "metal"
-                    :serial t
-                    :if-feature :darwin
-                    :components
-                    ((:file "draw-text"))))))))
+                   (:file "draw-text"))))))
   :perform (test-op (o s)
                     ;; Run every test package, then fail the build (and so
                     ;; `make test`) if any test failed or signalled an error.
@@ -234,7 +231,7 @@
                                                       :almighty-bolt/t/text/line
                                                       :almighty-bolt/t/text/glyph-raster
                                                       :almighty-bolt/t/render/renderer
-                                                      #+darwin :almighty-bolt/t/render/metal/draw-text)
+                                                      :almighty-bolt/t/render/draw-text)
                                    :collect (uiop:symbol-call :lisp-unit2 :run-tests
                                                               :package package)))
                            (bad (loop :for db :in results

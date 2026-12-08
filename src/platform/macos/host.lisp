@@ -19,7 +19,7 @@
                     (#:renderer #:almighty-bolt/render/metal/renderer)
                     (#:target #:almighty-bolt/render/metal/target)
                     (#:image-file #:almighty-bolt/render/image-file)
-                    (#:draw #:almighty-bolt/render/metal/draw-text)
+                    (#:draw #:almighty-bolt/render/draw-text)
                     (#:atlas #:almighty-bolt/render/metal/glyph-atlas)
                     (#:image-atlas #:almighty-bolt/render/metal/image-atlas))
   (:export #:mac-host

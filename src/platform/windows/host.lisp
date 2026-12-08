@@ -11,6 +11,8 @@
                     (#:device #:almighty-bolt/render/d3d11/device)
                     (#:renderer #:almighty-bolt/render/d3d11/renderer)
                     (#:image-atlas #:almighty-bolt/render/d3d11/image-atlas)
+                    (#:atlas #:almighty-bolt/render/d3d11/glyph-atlas)
+                    (#:draw #:almighty-bolt/render/draw-text)
                     (#:font #:almighty-bolt/text/directwrite/font)
                     (#:line #:almighty-bolt/text/directwrite/line))
   (:export #:win-host
@@ -28,9 +30,9 @@
 ;;; it, when a REPL opens the window); its frames are drawn by the Direct3D 11 renderer into a
 ;;; flip-model swap chain.
 ;;;
-;;; Not here yet: drawing text (the glyph atlas), the keyboard and input methods, image files, the
-;;; clipboard, file dialogs, menus and screen readers. The context measures text with DirectWrite and
-;;; draws images.
+;;; Not here yet: the keyboard and input methods, image files, the clipboard, file dialogs, menus and
+;;; screen readers. The context measures text with DirectWrite, and draws it and images through the
+;;; renderer's atlases.
 
 (defvar *clear-color* '(0 0 0 1)
   "The colour a window is cleared to before its frame is drawn: red, green, blue and alpha, 0 to 1.")
@@ -76,7 +78,17 @@ Direct3D renderer's image atlas. FONTS keeps the fonts made, by name and then by
   (line:caret-rect (line:get-line font string) index))
 
 (defmethod app-instance:context-forget-glyphs ((context win-context))
-  (image-atlas:clear-image-atlas (renderer:renderer-images (win-context-renderer context))))
+  ;; Nothing waits, as the Mac's must for the frame before: Direct3D runs the commands of the device's
+  ;; context in order, so the textures are emptied after the frames already handed to it have read
+  ;; them.
+  (let ((renderer (win-context-renderer context)))
+    (atlas:clear-glyph-atlas (renderer:renderer-atlas renderer))
+    (image-atlas:clear-image-atlas (renderer:renderer-images renderer))))
+
+(defmethod app-instance:context-push-text ((context win-context) display-list font string x baseline color
+                                           &optional turn)
+  (draw:push-line display-list (renderer:renderer-atlas (win-context-renderer context))
+                  (line:get-line font string) (float x 1f0) (float baseline 1f0) color turn))
 
 (defmethod app-instance:context-push-image ((context win-context) display-list image x y width height
                                             &key tint (opacity 1))
@@ -97,11 +109,13 @@ Direct3D renderer's image atlas. FONTS keeps the fonts made, by name and then by
   (window nil)
   (swap-chain nil))
 
-(defun make-host (instance device &key (capacity 65536) (ring-capacity 4096) (image-atlas-size 2048)
-                                    phases (kept-state (kept:make-kept-state)))
+(defun make-host (instance device &key (capacity 65536) (ring-capacity 4096) (scale 2) (atlas-size 1024)
+                                    (image-atlas-size 2048) phases (kept-state (kept:make-kept-state)))
   "A host for INSTANCE drawing with the Direct3D DEVICE, with no window yet (see the macOS MAKE-HOST,
-whose arguments these are)."
-  (let* ((renderer (renderer:make-renderer device :capacity capacity :image-atlas-size image-atlas-size))
+whose arguments these are: SCALE is the pixels a point the glyph atlas is rasterized at, which is the
+scale text must be drawn at)."
+  (let* ((renderer (renderer:make-renderer device :capacity capacity :scale scale :atlas-size atlas-size
+                                                  :image-atlas-size image-atlas-size))
          (context (let ((context (make-win-context :width 0f0 :height 0f0 :scale 1f0 :renderer renderer)))
                     (setf (app-instance:context-phases-p context) (and phases t))
                     context))
@@ -269,14 +283,19 @@ through a message-only window (see ui-queue).")
 
 (defmethod host:make-host-window ((platform windows-platform) instance &key title width height capacity
                                                                            kept-state)
+  ;; The window first, whose scale the glyph atlas is rasterized at (as on macOS, the scale it has
+  ;; when it is made); what it says before the host is made goes nowhere.
   (let* ((device (device:default-device))
-         (host (make-host instance device :capacity capacity :kept-state kept-state))
+         (host nil)
          (window (window:make-window :title title :width width :height height
-                                     :event-handler (lambda (event) (host:host-deliver-event host event))
-                                     :on-paint (lambda () (draw-window host))
-                                     :on-close (lambda () (window-closed host))))
+                                     :event-handler (lambda (event)
+                                                      (when host (host:host-deliver-event host event)))
+                                     :on-paint (lambda () (when host (draw-window host)))
+                                     :on-close (lambda () (when host (window-closed host)))))
          (hwnd (window:window-hwnd window)))
-    (setf (win-host-window host) window)
+    (setf host (make-host instance device :capacity capacity :kept-state kept-state
+                                          :scale (window:window-scale window))
+          (win-host-window host) window)
     (multiple-value-bind (pixel-width pixel-height) (window:window-pixel-size window)
       (setf (win-host-swap-chain host) (device:make-swap-chain device hwnd pixel-width pixel-height)))
     (device:report-debug-messages device)

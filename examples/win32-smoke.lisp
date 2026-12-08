@@ -18,6 +18,7 @@
                     (#:app-instance #:almighty-bolt/app-instance)
                     (#:event #:almighty-bolt/event)
                     (#:ring #:almighty-bolt/ring)
+                    (#:atlas #:almighty-bolt/render/d3d11/glyph-atlas)
                     (#:dl #:almighty-bolt/display-list)
                     (#:image #:almighty-bolt/image)
                     (#:win32 #:almighty-bolt/platform/windows/win32)
@@ -59,12 +60,27 @@
                                            (replace pixels '(0 200 0 255) :start1 (* 4 i)))))
   "An image of four by four green pixels, at one pixel a point.")
 
+(defparameter *label* "Hello, Windows"
+  "The words the app draws, in white in the system's font at 20 points, from 10 points in and with
+their baseline 70 points down.")
+
 (defmethod app-instance:frame ((probe probe) context display-list)
   ;; A rectangle from 10, 10 to 50, 30 and the image from 60, 10 to 80, 30, in points, on the clear
-  ;; colour.
+  ;; colour, and the label under them.
   (dl:push-rect display-list 10 10 40 20 (dl:pack-color 200 40 90))
   (app-instance:context-push-image context display-list *green* 60 10 20 20)
+  (app-instance:context-push-text context display-list (app-instance:context-font context "System" 20)
+                                  *label* 10 70 (dl:pack-color 255 255 255))
   nil)
+
+(defun label-box (host)
+  "The box the label was measured to fill, in pixels: left, top, right and bottom."
+  (let* ((context (host:host-context host))
+         (scale (app-instance:context-scale context)))
+    (multiple-value-bind (width ascent descent)
+        (app-instance:context-measure context (app-instance:context-font context "System" 20) *label*)
+      (list (floor (* 10 scale)) (floor (* (- 70 ascent) scale))
+            (ceiling (* (+ 10 width) scale)) (ceiling (* (+ 70 descent) scale))))))
 
 (defun rgb-at (pixels width x y)
   "The red, green and blue of the pixel at X, Y of PIXELS (blue, green, red, alpha), as a list."
@@ -136,7 +152,25 @@
              (format nil "~a" (rgb-at pixels width 40 40)))
       (check "and the app's image, through the context's atlas"
              (equal (rgb-at pixels width 140 40) '(0 200 0))
-             (format nil "~a" (rgb-at pixels width 140 40))))
+             (format nil "~a" (rgb-at pixels width 140 40)))
+      (destructuring-bind (left top right bottom) (label-box host)
+        (let ((lit 0) (white 0) (outside 0))
+          ;; Two pixels of antialiasing are allowed past the box, then a band of clear.
+          (loop :for y :from (- top 8) :below (+ bottom 8)
+                :do (loop :for x :from (- left 8) :below (+ right 8)
+                          :for rgb := (rgb-at pixels width x y)
+                          :for inside := (and (<= (- left 2) x (+ right 2)) (<= (- top 2) y (+ bottom 2)))
+                          :unless (equal rgb '(51 102 153))
+                            :do (if inside (incf lit) (incf outside))
+                          :when (equal rgb '(255 255 255))
+                            :do (incf white)))
+          (check "the app's label is drawn in the box it was measured to fill, and not past it"
+                 (and (> lit (* 0.1 (- right left) (- bottom top))) (zerop outside))
+                 (format nil "~d lit, ~d outside, box ~a" lit outside (list left top right bottom)))
+          (check "its stems are its colour, whole" (> white 50) (format nil "~d white" white))))
+      (check "the glyph atlas is rasterized at the window's scale"
+             (= (atlas:glyph-atlas-scale (renderer:renderer-atlas (host:host-renderer host)))
+                (app-instance:context-scale (host:host-context host)))))
     ;; Frames only when asked.
     (check "the window makes no frames when nothing is asked" (at-rest-p host))
     (let ((before (frames host)))
@@ -155,7 +189,18 @@
                 (green (multiple-value-list (win32:screen-pixel (- 140 origin-x) (- 40 origin-y)))))
             (check "and the app's rectangle and image in it" (and (equal rect '(200 40 90))
                                                                  (equal green '(0 200 0)))
-                   (format nil "~a ~a" rect green))))))
+                   (format nil "~a ~a" rect green)))
+          ;; Every third pixel of the label's box, on the screen and in the frame read back.
+          (multiple-value-bind (width height pixels) (host:frame-pixels host)
+            (declare (ignore height))
+            (destructuring-bind (left top right bottom) (label-box host)
+              (let ((differ (loop :for y :from top :below bottom :by 3
+                                  :sum (loop :for x :from left :below right :by 3
+                                             :count (not (equal (multiple-value-list
+                                                                 (win32:screen-pixel (- x origin-x) (- y origin-y)))
+                                                                (rgb-at pixels width x y)))))))
+                (check "and the label, as frame-pixels has it" (zerop differ)
+                       (format nil "~d pixels differ" differ))))))))
     ;; Work handed to the windows' thread.
     (check "call-on-ui-thread runs on the windows' thread and returns its values"
            (equal (multiple-value-list

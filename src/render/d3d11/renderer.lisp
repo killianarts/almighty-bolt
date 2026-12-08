@@ -4,6 +4,7 @@
                     (#:device #:almighty-bolt/render/d3d11/device)
                     (#:rect-pipeline #:almighty-bolt/render/d3d11/rect-pipeline)
                     (#:image-atlas #:almighty-bolt/render/d3d11/image-atlas)
+                    (#:atlas #:almighty-bolt/render/d3d11/glyph-atlas)
                     (#:instances #:almighty-bolt/render/instances)
                     (#:dl #:almighty-bolt/display-list))
   (:export #:renderer
@@ -11,6 +12,7 @@
            #:release-renderer
            #:renderer-device
            #:renderer-capacity
+           #:renderer-atlas
            #:renderer-images
            #:renderer-shader-compile-ns
            #:renderer-pipeline-ns
@@ -26,9 +28,6 @@
 ;;; has the same clip, in order, each with its scissor rectangle. The instance buffer is mapped with
 ;;; WRITE_DISCARD each frame, so the driver gives a fresh one while the GPU still reads the last, and
 ;;; nothing waits for the frame before.
-;;;
-;;; The glyph atlas is not here yet: it comes with DirectWrite. Until then the shader's glyph texture
-;;; and boxes are a texture of one pixel and a buffer of one box, which no command names.
 
 (defconstant +context-vs-set-constant-buffers+ 7)
 (defconstant +context-ps-set-shader-resources+ 8)
@@ -62,12 +61,8 @@
   (instance-buffer nil :read-only t)
   (constant-buffer nil :read-only t)
   (capacity 0 :type fixnum :read-only t)
+  (atlas nil :read-only t)
   (images nil :read-only t)
-  ;; Until the glyph atlas: a texture of one pixel, a buffer of one box, and their views.
-  (glyph-texture nil :read-only t)
-  (glyph-view nil :read-only t)
-  (glyph-uv-buffer nil :read-only t)
-  (glyph-uv-view nil :read-only t)
   (runs (instances:make-runs) :read-only t))
 
 (defun renderer-shader-compile-ns (renderer)
@@ -76,32 +71,25 @@
 (defun renderer-pipeline-ns (renderer)
   (rect-pipeline:pipeline-states-ns (renderer-pipeline renderer)))
 
-(defun make-renderer (device &key (capacity 65536) (image-atlas-size 2048))
-  "A renderer on DEVICE that draws up to CAPACITY commands a frame, with an image atlas
-IMAGE-ATLAS-SIZE pixels square. Compiles the shaders, which takes a few milliseconds."
-  (let ((glyph-texture (device:make-texture device 1 1 +usage-default+ +bind-shader-resource+ 0
-                                            :format device:+format-r8-unorm+))
-        (glyph-uv-buffer (device:make-buffer device 16 +usage-default+ +bind-shader-resource+)))
-    (%make-renderer :device device
-                    :pipeline (rect-pipeline:make-pipeline device)
-                    :instance-buffer (device:make-buffer device (* capacity instances:+instance-bytes+)
-                                                         +usage-dynamic+ +bind-vertex-buffer+
-                                                         :cpu-access +cpu-access-write+)
-                    :constant-buffer (device:make-buffer device 16 +usage-default+ +bind-constant-buffer+)
-                    :capacity capacity
-                    :images (image-atlas:make-image-atlas device :size image-atlas-size)
-                    :glyph-texture glyph-texture
-                    :glyph-view (device:texture-view device glyph-texture)
-                    :glyph-uv-buffer glyph-uv-buffer
-                    :glyph-uv-view (device:buffer-view device glyph-uv-buffer
-                                                       device:+format-r32g32b32a32-float+ 1))))
+(defun make-renderer (device &key (capacity 65536) (scale 2) (atlas-size 1024) (image-atlas-size 2048))
+  "A renderer on DEVICE that draws up to CAPACITY commands a frame. Its glyph atlas is ATLAS-SIZE
+pixels square, rasterized at SCALE pixels a point, which is the scale that text must be drawn at; its
+image atlas is IMAGE-ATLAS-SIZE pixels square. Compiles the shaders, which takes a few milliseconds."
+  (%make-renderer :device device
+                  :pipeline (rect-pipeline:make-pipeline device)
+                  :instance-buffer (device:make-buffer device (* capacity instances:+instance-bytes+)
+                                                       +usage-dynamic+ +bind-vertex-buffer+
+                                                       :cpu-access +cpu-access-write+)
+                  :constant-buffer (device:make-buffer device 16 +usage-default+ +bind-constant-buffer+)
+                  :capacity capacity
+                  :atlas (atlas:make-glyph-atlas device :scale scale :width atlas-size :height atlas-size)
+                  :images (image-atlas:make-image-atlas device :size image-atlas-size)))
 
 (defun release-renderer (renderer)
   (rect-pipeline:release-pipeline (renderer-pipeline renderer))
+  (atlas:release-glyph-atlas (renderer-atlas renderer))
   (image-atlas:release-image-atlas (renderer-images renderer))
-  (mapc #'com:release (list (renderer-instance-buffer renderer) (renderer-constant-buffer renderer)
-                            (renderer-glyph-view renderer) (renderer-glyph-texture renderer)
-                            (renderer-glyph-uv-view renderer) (renderer-glyph-uv-buffer renderer)))
+  (mapc #'com:release (list (renderer-instance-buffer renderer) (renderer-constant-buffer renderer)))
   nil)
 
 (defun wait-for-last-frame (renderer)
@@ -163,14 +151,14 @@ IMAGE-ATLAS-SIZE pixels square. Compiles the shaders, which takes a few millisec
       (setf (cffi:mem-aref pointers :pointer 0) (renderer-constant-buffer renderer))
       (com:com-call context +context-vs-set-constant-buffers+ :void :uint32 0 :uint32 1 :pointer pointers)
       ;; The boxes of the glyphs and the images, which the vertex shader reads as t2 and t3.
-      (setf (cffi:mem-aref pointers :pointer 0) (renderer-glyph-uv-view renderer)
+      (setf (cffi:mem-aref pointers :pointer 0) (atlas:glyph-atlas-uv-view (renderer-atlas renderer))
             (cffi:mem-aref pointers :pointer 1) (image-atlas:image-atlas-uv-view images))
       (com:com-call context +context-vs-set-shader-resources+ :void :uint32 2 :uint32 2 :pointer pointers)
       (com:com-call context +context-ps-set-shader+ :void
                     :pointer (rect-pipeline:pipeline-pixel-shader pipeline) :pointer (cffi:null-pointer)
                     :uint32 0)
       ;; The glyph and image textures, t0 and t1, and their samplers.
-      (setf (cffi:mem-aref pointers :pointer 0) (renderer-glyph-view renderer)
+      (setf (cffi:mem-aref pointers :pointer 0) (atlas:glyph-atlas-view (renderer-atlas renderer))
             (cffi:mem-aref pointers :pointer 1) (image-atlas:image-atlas-view images))
       (com:com-call context +context-ps-set-shader-resources+ :void :uint32 0 :uint32 2 :pointer pointers)
       (setf (cffi:mem-aref pointers :pointer 0) (rect-pipeline:pipeline-nearest-sampler pipeline)
