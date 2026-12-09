@@ -14,6 +14,7 @@ are not listed.
 
 ### Added
 
+- The studio's REPL is a transcript, as the prototype's: the prompt and what is being typed on the line after the last answer, not in a field under it; the rail stops above the bottom panel, which is as wide as the window ([0.3](docs/releases/dev.md#the-studios-repl-a-transcript)).
 - `bolt:*mark-color*` and `bolt:*tag-font*`: the colour a design surface or an app pane marks the selected widget with, and its tag's font; the studio marks it in the window's text colour, its tag in small capitals, as the prototype does ([0.3](docs/releases/dev.md#the-selection-marked-in-black-and-white)).
 - The studio's canvas is a stage, as the prototype's: the studio's grey with a cross every 48 points, the app's window in the middle of it, edged and casting a shadow, and under it what the canvas is ([0.3](docs/releases/dev.md#the-studios-canvas-a-stage)).
 - The studio's canvas says how the app is shown in its header, as the prototype does: WINDOW 480 × 360 ■ 100% ■ THEME :SYSTEM ■ LIVE DATA, each word a setting, and DESIGN | RUN; the app to run is typed in the window bar over the canvas, beside the view's name ([0.3](docs/releases/dev.md#the-studios-canvas-bar)).
@@ -102,6 +103,7 @@ are not listed.
 
 ### Changed
 
+- A column (or row) with `:cross-align :stretch` that nothing bounds across makes each child as wide (or tall) as its widest, where before it stretched nothing ([0.3](docs/releases/dev.md#the-studios-repl-a-transcript)).
 - A `canvas` is painted at the size it was laid out at, not the size it asks for: a canvas given `:flex`, or held smaller by its container, gets its real width and height from the frame after it is laid out, which it asks for ([0.3](docs/releases/dev.md#the-studios-canvas-a-stage)).
 - What a container given a greatest size cuts off is out of sight to a screen reader and the machine interface too, as it is on the screen; the machine refuses to press it ([0.3](docs/releases/dev.md#the-studios-canvas-bar)).
 - The studio's canvas settings are named in capitals, as they are drawn: `"RUN"`, `":DARK"`, `"SAMPLE DATA"` for `set-value` ([0.3](docs/releases/dev.md#the-studios-canvas-bar)).

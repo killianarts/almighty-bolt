@@ -1017,7 +1017,12 @@ window): its app, after a few frames."
     (assert-equal "DESIGN ■ VIEW SIGN-IN ■ 9 WIDGETS" (name-of session :rail-words))
     (m:click session :id :add-button :within :left)
     (to-mode session "THEME")
-    (assert-equal "THEME ■ VIEW SIGN-IN ■ 10 WIDGETS" (name-of session :rail-words))))
+    (assert-equal "THEME ■ VIEW SIGN-IN ■ 10 WIDGETS" (name-of session :rail-words))
+    ;; Beside the mode's panes, and above the bottom panel, which is as wide as the window.
+    (destructuring-bind (x y w h) (s:node-bounds (m:find-node session :id :rail))
+      (declare (ignore x w))
+      (assert-true (<= (+ y h) (second (s:node-bounds (m:find-node session :id :bottom-panes))))))
+    (assert-eql 0.0 (first (s:node-bounds (m:find-node session :id :bottom-panes))))))
 
 (define-test the-outline-shows-under-the-catalogue-which-scrolls-by-itself ()
   (multiple-value-bind (screen session) (open-studio)
@@ -1102,6 +1107,11 @@ window): its app, after a few frames."
     (enter session "(+ 1 2)")
     (assert-equal '("cl-user> (+ 1 2)" "3") (repl-says session))
     (assert-equal "" (s:node-value (m:find-node session :id :repl-input)))
+    ;; The prompt again on the line after what it gave, as a terminal's.
+    (destructuring-bind (x y w h) (s:node-bounds (m:find-node session :id (list :returned 0)))
+      (declare (ignore x w))
+      (assert-true (< (- (second (s:node-bounds (m:find-node session :id :repl-prompt))) (+ y h))
+                      12)))
     ;; In the app's package, once it is run.
     (run-in-studio session 'make-viewed)
     (assert-equal "studio>" (name-of session :repl-prompt))

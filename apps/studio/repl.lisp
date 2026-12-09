@@ -61,9 +61,12 @@ by that name) that draws it, keeping what was typed and what it gave."
       (let* ((package (or (and package-name (find-package (string-upcase package-name)))
                           (find-package "CL-USER")))
              (prompt (format nil "~a>" (short-name package))))
+        ;; A transcript, as a terminal's: what was typed after its prompt, and what it gave, and
+        ;; the prompt again after the last, with what is being typed on its line.
         (bolt:column (:id :repl :flex 1 :fill t :cross-align :stretch :gap 6)
           (chrome:section-header :repl-heading "REPL")
           (bolt:scroll (:id :repl-scroll :flex 1 :follow t)
+           (bolt:column (:id :repl-transcript :gap 2 :cross-align :stretch)
             (bolt:column (:id :repl-lines :gap 2 :cross-align :stretch)
               (loop :for (where typed printed returned error) :in (reverse entries)
                     :for i :from 0
@@ -79,10 +82,10 @@ by that name) that draws it, keeping what was typed and what it gave."
                             (when (plusp (length returned))
                               (bolt:paragraph returned :id (list :returned i) :font :code
                                                        :selectable t))))))
-          (bolt:row (:id :repl-input-row :gap 6 :cross-align :center :fill t)
+          (bolt:row (:id :repl-input-row :gap 0 :cross-align :center :fill t)
             (bolt:label prompt :id :repl-prompt :font :code)
             (multiple-value-bind (text changed submitted)
-                (bolt:text-field input :id :repl-input :flex 1 :font :code
+                (bolt:text-field input :id :repl-input :flex 1 :font :code :plain t
                                        :labelled-by :repl-prompt)
               (when changed
                 (setf input text
@@ -92,7 +95,7 @@ by that name) that draws it, keeping what was typed and what it gave."
                   (push (list (short-name package) text printed returned error) entries))
                 (push text history)
                 (setf input ""
-                      back nil))))
+                      back nil)))))
           ;; The forms typed before: Up goes back through them, Down forward, to what is being
           ;; typed.
           (when (and history (bolt:shortcut bolt:+key-up+))

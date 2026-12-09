@@ -348,7 +348,10 @@ Containers take their options in a list and their children after it:
 other), `padding` (`:all :left :top :right :bottom`), `panel` (padding with a
 background: `:color :radius`, and an edge, `:border-color` and `:border-width`,
 1 if not given), `center`, `grid`, `pressable`, `scroll`, `lazy-list`, `split`,
-`context-menu`, `popover`, `dialog` and `design-surface`.
+`context-menu`, `popover`, `dialog` and `design-surface`. `:cross-align :stretch`
+makes each child as wide (in a column) as the column is given; where nothing
+bounds that (a column in a row), as wide as its widest child, so that a mark
+under a tab's words is as wide as they are.
 
 `pressable` (`:id :tooltip :enabled :selected :name :look :color :border-color
 :border-width :radius :gap`, the padding keys and the sizes below) is a

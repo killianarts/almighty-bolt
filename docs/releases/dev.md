@@ -118,6 +118,14 @@ Over the studio is its title bar, as the prototype draws it: its name; the modes
 
 Down the left of the studio is its rail: a dot that is green while a view is live, and, turned to read upwards, the mode, the view and how many widgets it has. The designer's sections have the studio's headers, a title, its kana, a line and a count, as "CATALOGUE カタログ ── 27". Under the panes, in every mode, is a bottom panel of its own panes, which the person arranges and makes taller: the REPL, the problems (what does not fit between the live view and the code that wires it, counted on its tab), the events and the agent. Along the bottom, the status bar says what was last done, where the view is saved, how many of its widgets are wired, how many problems there are and how many steps Undo can take back. The GUI designer's parts take `*heading*`, a function that draws their headings, which the studio gives.
 
+### The studio's REPL, a transcript
+
+The REPL reads as a terminal does: each form after its prompt, what it printed and returned under it, and the prompt again on the next line, where what you type goes, with no field drawn round it until it has the keyboard. The rail down the left now stops above the bottom panel, which runs the width of the window, as in the prototype. The bottom panel's chosen tab is underlined.
+
+From the library:
+
+- A column with `:cross-align :stretch` inside a row (where nothing bounds its width) now makes each child as wide as its widest. Before, it stretched nothing there, so an empty panel meant as a mark under a tab's words was no width at all.
+
 ### The selection marked in black and white
 
 The selected widget on the canvas was marked in the theme's blue ring. Now, as in the prototype, its corner brackets and its tag are in the window's text colour, and the tag reads in capitals: BUTTON :SIGN-IN ■ WIRED. The GUI designer's own window keeps the ring.

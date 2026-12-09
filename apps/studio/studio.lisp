@@ -468,15 +468,17 @@ a bar of three parts, the latest on the right, and the last in words."
                     ;; a child with no flex as much height as it likes, and a part's own flex would
                     ;; then have nothing to share). A designer's keys come after its part, so that a
                     ;; text field with the keyboard undoes its own typing first.
-                    ;; The rail, the mode's panes over the bottom panel, and the status bar.
-                    (bolt:row (:id :studio-body :flex 1 :fill t :cross-align :stretch)
-                      (chrome:rail mode facts)
-                      (bolt:panel (:id :rail-line :color (studio-theme:tool-color :line) :radius 0 :width 1))
-                      (setf bottom-size
-                            (bolt:split (:id :bottom-split :direction :vertical :size bottom-size
-                                         :keep :second :min 120 :flex 1)
-                                        (mode-panes)
-                                        (bottom-panel facts))))
+                    ;; The rail beside the mode's panes, over the bottom panel, which is as wide
+                    ;; as the window, as the prototype draws them; and the status bar.
+                    (setf bottom-size
+                          (bolt:split (:id :bottom-split :direction :vertical :size bottom-size
+                                       :keep :second :min 120 :flex 1)
+                                      (bolt:row (:id :studio-body :flex 1 :fill t :cross-align :stretch)
+                                        (chrome:rail mode facts)
+                                        (bolt:panel (:id :rail-line :color (studio-theme:tool-color :line)
+                                                     :radius 0 :width 1))
+                                        (mode-panes))
+                                      (bottom-panel facts)))
                     (bolt:panel (:id :status-line :color (studio-theme:tool-color :line) :radius 0 :height 1))
                     (chrome:status-bar (status-parts facts))
                     ;; The view to edit in front, in Design, on the canvas with the app it is in.

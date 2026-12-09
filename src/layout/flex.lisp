@@ -138,6 +138,18 @@ its children, and no flex allocates after that (see WITH-LAYOUT-SCRATCH)."
                  (dotimes (i count)
                    (setf cross-extent
                          (max cross-extent (aref scratch (+ base (* 2 i) 1)))))
+                 ;; Stretched with no upper limit across: as wide (or tall) as the widest child,
+                 ;; each child measured again at that, its own length along the flex kept.
+                 (when (and (eq cross-align :stretch) (constraints:unbounded-p max-cross))
+                   (let ((cross (constraints:constrain cross-extent
+                                                       (if horizontal min-h min-w) max-cross)))
+                     (dotimes (i count)
+                       (when (< (aref scratch (+ base (* 2 i) 1)) cross)
+                         (let ((main (aref scratch (+ base (* 2 i)))))
+                           (if horizontal
+                               (funcall measure i main main cross cross)
+                               (funcall measure i cross cross main main))
+                           (setf (aref scratch (+ base (* 2 i) 1)) cross))))))
                  (multiple-value-bind (width height)
                      (let ((main (if (and fill bounded-main) max-main allocated)))
                        (if horizontal

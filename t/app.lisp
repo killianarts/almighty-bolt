@@ -4735,6 +4735,25 @@ process.)"
     (m:click session :id :on-right)
     (assert-equal "near on-right" (text-in screen :pressed))))
 
+;;; --- stretched where nothing bounds the width ---
+
+(defun make-underlined-tabs ()
+  (lambda ()
+    (row (:id :tabs-row :gap 12)
+      (dolist (word '("Short" "A good deal longer"))
+        (column (:id (list :tab word) :gap 4 :cross-align :stretch)
+          (label word :id (list :word word))
+          ;; A mark under the words, with nothing in it: as wide as they are.
+          (panel (:id (list :mark word) :height 2 :radius 0 :color :text)))))))
+
+(define-test a-column-that-stretches-in-a-row-makes-each-child-as-wide-as-its-widest ()
+  (let ((screen (show 'make-underlined-tabs)))
+    (dolist (word '("Short" "A good deal longer"))
+      (let ((words (third (s:node-bounds (node-of screen (list :word word)))))
+            (mark (third (s:node-bounds (node-of screen (list :mark word))))))
+        (assert-true (plusp words) word)
+        (assert-eql words mark word)))))
+
 ;;; --- a canvas painted at the size it is laid out at ---
 
 (defvar *painted* nil "The width and height the canvas of MAKE-SHARED-CANVAS was last painted at.")
