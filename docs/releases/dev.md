@@ -118,6 +118,12 @@ Over the studio is its title bar, as the prototype draws it: its name; the modes
 
 Down the left of the studio is its rail: a dot that is green while a view is live, and, turned to read upwards, the mode, the view and how many widgets it has. The designer's sections have the studio's headers, a title, its kana, a line and a count, as "CATALOGUE カタログ ── 27". Under the panes, in every mode, is a bottom panel of its own panes, which the person arranges and makes taller: the REPL, the problems (what does not fit between the live view and the code that wires it, counted on its tab), the events and the agent. Along the bottom, the status bar says what was last done, where the view is saved, how many of its widgets are wired, how many problems there are and how many steps Undo can take back. The GUI designer's parts take `*heading*`, a function that draws their headings, which the studio gives.
 
+### The selection marked in black and white
+
+The selected widget on the canvas was marked in the theme's blue ring. Now, as in the prototype, its corner brackets and its tag are in the window's text colour, and the tag reads in capitals: BUTTON :SIGN-IN ■ WIRED. The GUI designer's own window keeps the ring.
+
+From the library: `bolt:*mark-color*` (a colour or a theme's colour name; `nil`, the ring) and `bolt:*tag-font*`, bound around a design surface or an app pane, set how it marks the selection.
+
 ### The studio's canvas, a stage
 
 The canvas is drawn as the prototype draws it. Behind the app is the studio's grey (a step off its background), with a small cross every 48 points. On it the app's window sits in the middle, its bar over it, edged and casting a shadow, in the theme the bar picks. Under the window a caption says what the canvas is: drawn by the library, live; drop a widget to insert it; Command-click to try it.

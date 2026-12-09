@@ -145,7 +145,7 @@ event changed shows in it."
           (assert-false (eql (bolt:theme-setting dark :ring) (edge)))
           (pointer screen :up (+ x 10) (+ y (/ h 2)))
           (assert-equal "BUTTON :FORGOT" (selected-what session))
-          (assert-equal "Button :forgot · not wired" (shown-name session :selection-tag-text))
+          (assert-equal "BUTTON :FORGOT ■ NOT WIRED" (shown-name session :selection-tag-text))
           ;; The tag is over the widget, not on it.
           (destructuring-bind (tx ty tw th)
               (s:node-bounds (m:find-node session :id :selection-tag-text))

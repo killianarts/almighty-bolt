@@ -547,13 +547,23 @@ ACROSS of the way along it."
              (assert-equal "BUTTON :PLUS" (selected-what session))
              ;; Marked where the app draws it: a bracket just outside its corner, and a tag that
              ;; says it and that the code wires it.
-             (assert-equal "Button :plus · wired"
+             (assert-equal "BUTTON :PLUS ■ WIRED"
                            (s:node-name (m:find-node session :id :selection-tag-text)))
+             ;; In the window's text colour, as the studio draws in black and white, not the
+             ;; theme's ring.
+             (destructuring-bind (x y w h)
+                 (s:node-bounds (m:find-node session :id :selection-tag-text))
+               (declare (ignore w h))
+               (assert-eql (bolt:theme-setting (bolt:find-theme (core:context-appearance
+                                                                 (screen-context screen)))
+                                               :text)
+                           (color-at screen (- x 2) (+ y 1))))
+             ;; And its brackets.
              (multiple-value-bind (px py) (core:lookup-target (screen-app screen) :running)
                (multiple-value-bind (x y) (core:lookup-target studio:*running* :plus)
                  (assert-eql (bolt:theme-setting (bolt:find-theme (core:context-appearance
                                                                    (screen-context screen)))
-                                                 :ring)
+                                                 :text)
                              (color-at screen (+ px x -1) (+ py y -1)))))
              ;; Another widget of the view, picked as the view is live.
              (press-in-running screen :count)

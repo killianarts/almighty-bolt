@@ -176,7 +176,11 @@ a bar of three parts, the latest on the right, and the last in words."
                            (chrome:backdrop :canvas-backdrop)
                            (setf *running*
                                  (bolt:with-theme ((or look (bolt:appearance)))
-                                   (let ((gui-designer:*window-lights* :rings))
+                                   ;; The selection marked in the window's text colour, its tag
+                                   ;; in the studio's small capitals.
+                                   (let ((gui-designer:*window-lights* :rings)
+                                         (bolt:*mark-color* :text)
+                                         (bolt:*tag-font* chrome:+small+))
                                      (funcall canvas :app (and (eq data :live) constructor)
                                                      :zoom zoom :mode canvas-mode :appearance look
                                                      :sizes nil :title #'window-title

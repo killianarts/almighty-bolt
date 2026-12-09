@@ -872,7 +872,7 @@ view or the views have changed (asking may collect the garbage)."
 that draws the view wires it."
                (let ((node (and selected (designer-view:find-by-id view selected))))
                  (and node
-                      (format nil "~a ~(~s~) · ~:[not wired~;wired~]"
+                      (format nil "~:@(~a ~s~) ■ ~:[NOT WIRED~;WIRED~]"
                               (catalogue:entry-title (catalogue:find-entry
                                                       (designer-view:node-kind node)))
                               selected

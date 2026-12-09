@@ -6,9 +6,19 @@
                     (#:drag #:almighty-bolt/ui/drag)
                     (#:widgets #:almighty-bolt/ui/widgets))
   (:export #:design-surface
-           #:mark-selection))
+           #:mark-selection
+           #:*mark-color*
+           #:*tag-font*))
 
 (in-package #:almighty-bolt/ui/design-surface)
+
+(defvar *mark-color* nil
+  "The colour a designer marks the selected widget with (its corner brackets, and its tag, whose
+words are in the background's colour), as a colour or a theme's colour name; NIL, the theme's ring.
+A tool bound to a look of its own (a studio in black and white) gives :text.")
+
+(defvar *tag-font* nil
+  "The font of the words of the tag over the selected widget, or NIL for the label's at size 11.")
 
 ;;; A design surface shows widgets as they look, and none of them works: it is where a designer
 ;;; draws the view being designed. What is described in it is laid out and drawn as anywhere else,
@@ -66,7 +76,8 @@ this frame: a widget that has changed its size is outlined as it is now."
 COLOR round it, and over its top left, if TAG is given, a tag that says it (the widget, its id,
 whether it is wired). Round the box ANCHOR, where it is in this frame, or the place X, Y, W, H in
 the window."
-  (let ((ui ui:*ui*))
+  (let ((ui ui:*ui*)
+        (color (if *mark-color* (theme:theme-color *mark-color*) color)))
     (multiple-value-bind (float open)
         (ui:open-float ui :outline owner :selected
                        (if anchor
@@ -90,8 +101,11 @@ the window."
               (box:box-n1 float) 3f0
               (box:box-pad-left float) 6f0 (box:box-pad-right float) 6f0
               (box:box-pad-top float) 2f0 (box:box-pad-bottom float) 2f0)
-        (widgets:label tag :id :selection-tag-text :size 11
-                           :color (theme:theme-background theme:*theme*))
+        (if *tag-font*
+            (widgets:label tag :id :selection-tag-text :font *tag-font*
+                               :color (theme:theme-background theme:*theme*))
+            (widgets:label tag :id :selection-tag-text :size 11
+                               :color (theme:theme-background theme:*theme*)))
         (ui:close-float ui open)))))
 
 (defun thing-under (ui surface first x y)
