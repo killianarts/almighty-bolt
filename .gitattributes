@@ -1,0 +1,5 @@
+# Every text file is checked out with LF line ends, on Windows too. Git for Windows converts to CR LF
+# by default, and the Lisp reads a CR as part of the text: a FORMAT string with a tilde at the end
+# of a line becomes "~" and Return, which FORMAT does not know, and a string over several lines
+# holds CRs.
+* text=auto eol=lf
