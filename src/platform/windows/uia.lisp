@@ -5,6 +5,7 @@
                     (#:screen-reader #:almighty-bolt/screen-reader))
   (:export #:make-bridge
            #:answer-get-object
+           #:root-element
            #:release-bridge))
 
 (in-package #:almighty-bolt/platform/windows/uia)
@@ -718,6 +719,15 @@ then on the bridge follows what the window shows."
     (cffi:foreign-funcall "UiaReturnRawElementProvider"
                           :pointer (screen-reader:bridge-target bridge) :uint64 wparam :int64 lparam
                           :pointer (interface-pointer (root-provider bridge) +simple+) :int64)))
+
+(defun root-element (bridge)
+  "The provider of BRIDGE's window as its IRawElementProviderSimple, as WM_GETOBJECT gives it to UI
+Automation, for a client in this process (the tests), which releases it. From then on the bridge
+follows what the window shows."
+  (setf (screen-reader:bridge-watched bridge) t)
+  (let ((root (root-provider bridge)))
+    (add-reference root)
+    (interface-pointer root +simple+)))
 
 (defun release-bridge (bridge)
   "The window is being destroyed: UI Automation is told it has nothing more from it, every provider of

@@ -24,6 +24,8 @@
                     #+darwin (#:window #:almighty-bolt/platform/macos/window)
                     #+darwin (#:view #:almighty-bolt/platform/macos/view)
                     #+darwin (#:a11y #:almighty-bolt/platform/macos/accessibility)
+                    #+win32 (#:uia #:almighty-bolt/platform/windows/uia)
+                    #+win32 (#:com #:almighty-bolt/platform/windows/com)
                     (#:screen-reader #:almighty-bolt/screen-reader)))
 
 (in-package #:almighty-bolt/t/app)
@@ -6599,3 +6601,448 @@ the others."
            (assert-eql (parse-color "#ff0000") (middle-color (app-of both) :plain-ink))
            (assert-eql (theme-setting dark :button) (middle-color (panel-of both) :inspector-pick)))
       (setf (gethash :dark theme::*themes*) dark))))
+
+
+;;; --- what Narrator reads, through UI Automation's providers ---
+;;;
+;;; The app is drawn as above and given a bridge as the Windows host gives one, with no window: every
+;;; place is the app's in points, times the scale (2 here). Everything is then asked as UI Automation
+;;; asks it, through the providers' tables of methods: the window's element and its children
+;;; (Navigate), each one's properties, its control patterns, and what they do. What Narrator does
+;;; with the answers is for a person to try. The numbers are uiautomationcore.h's and
+;;; uiautomationclient.h's.
+
+#+win32
+(defparameter *uia-interfaces*
+  ;; Each interface's id, as DEFINE_GUID writes it.
+  '((:simple #xd6dd68d1 #x86fd #x4332 #x86 #x66 #x9a #xbe #xde #xa2 #xd2 #x4c)
+    (:simple-2 #xa0a839a9 #x8da1 #x4a82 #x80 #x6a #x8e #x0d #x44 #xe7 #x9f #x56)
+    (:fragment #xf7063da8 #x8359 #x439c #x92 #x97 #xbb #xc5 #x29 #x9a #x7d #x87)
+    (:fragment-root #x620ce2a5 #xab8f #x40a9 #x86 #xcb #xde #x3c #x75 #x59 #x9b #x58)))
+
+#+win32
+(defparameter *uia-patterns*
+  '(:invoke 10000 :value 10002 :range-value 10003 :expand-collapse 10005 :selection-item 10010
+    :toggle 10015))
+
+#+win32
+(defparameter *uia-properties*
+  '(:control-type 30003 :name 30005 :has-keyboard-focus 30008 :keyboard-focusable 30009
+    :enabled 30010 :automation-id 30011 :help 30013))
+
+#+win32
+(defun uia-as (element interface)
+  "ELEMENT's INTERFACE (a key of *UIA-INTERFACES*), asked for as a client asks, or NIL if it has none."
+  (destructuring-bind (d1 d2 d3 &rest d4) (rest (assoc interface *uia-interfaces*))
+    (cffi:with-foreign-objects ((iid :uint8 16) (out :pointer))
+      (setf (cffi:mem-ref iid :uint32 0) d1 (cffi:mem-ref iid :uint16 4) d2 (cffi:mem-ref iid :uint16 6) d3)
+      (loop :for byte :in d4 :for offset :from 8 :do (setf (cffi:mem-ref iid :uint8 offset) byte))
+      (setf (cffi:mem-ref out :pointer) (cffi:null-pointer))
+      (and (zerop (com:com-call element 0 :int32 :pointer iid :pointer out))
+           (cffi:mem-ref out :pointer)))))
+
+#+win32
+(defmacro uia-out (element slot &rest types-and-arguments)
+  "What the method in SLOT of ELEMENT writes to its last argument, a pointer, and the HRESULT: the
+pointer is NIL if it is null or the call failed."
+  (let ((out (gensym "OUT")) (result (gensym "RESULT")) (pointer (gensym "POINTER")))
+    `(cffi:with-foreign-object (,out :pointer)
+       (setf (cffi:mem-ref ,out :pointer) (cffi:null-pointer))
+       (let ((,result (com:com-call ,element ,slot :int32 ,@types-and-arguments :pointer ,out)))
+         (values (let ((,pointer (cffi:mem-ref ,out :pointer)))
+                   (and (zerop ,result) (not (cffi:null-pointer-p ,pointer)) ,pointer))
+                 ,result)))))
+
+#+win32
+(defun uia-root (reader)
+  (uia:root-element (reader-bridge reader)))
+
+#+win32
+(defun uia-navigate (element direction)
+  "The element in DIRECTION (:parent, :next, :previous, :first-child, :last-child) of ELEMENT, as its
+IRawElementProviderSimple, or NIL."
+  (let ((found (uia-out (uia-as element :fragment) 3
+                        :int32 (position direction '(:parent :next :previous :first-child :last-child)))))
+    (and found (uia-as found :simple))))
+
+#+win32
+(defun uia-children (element)
+  (loop :for child = (uia-navigate element :first-child) :then (uia-navigate child :next)
+        :while child
+        :collect child))
+
+#+win32
+(defun variant-value (variant)
+  "What the VARIANT at VARIANT holds: NIL for nothing, a string, an integer, a double, T or :FALSE."
+  (case (cffi:mem-ref variant :uint16 0)
+    (0 nil)
+    (8 (let ((bstr (cffi:mem-ref variant :pointer 8)))
+         (cffi:foreign-string-to-lisp bstr :count (cffi:mem-ref bstr :uint32 -4) :encoding :utf-16le)))
+    (3 (cffi:mem-ref variant :int32 8))
+    (5 (cffi:mem-ref variant :double 8))
+    (11 (if (zerop (cffi:mem-ref variant :int16 8)) :false t))
+    (t :something-else)))
+
+#+win32
+(defun uia-says (element property)
+  "ELEMENT's PROPERTY (a key of *UIA-PROPERTIES*), and the HRESULT of asking."
+  (cffi:with-foreign-object (variant :uint8 24)
+    (dotimes (i 24) (setf (cffi:mem-aref variant :uint8 i) 0))
+    (let ((result (com:com-call element 5 :int32 :int32 (getf *uia-properties* property) :pointer variant)))
+      (multiple-value-prog1 (values (and (zerop result) (variant-value variant)) result)
+        (cffi:foreign-funcall "VariantClear" :pointer variant :int32)))))
+
+#+win32
+(defun uia-named (reader id)
+  "The element, anywhere under the window's, whose AutomationId is ID's."
+  (let ((name (string-downcase (princ-to-string id))))
+    (labels ((search-in (element)
+               (dolist (child (uia-children element))
+                 (when (equal name (uia-says child :automation-id))
+                   (return-from uia-named child))
+                 (search-in child))))
+      (search-in (uia-root reader))
+      nil)))
+
+#+win32
+(defun uia-pattern (element pattern)
+  "ELEMENT's control PATTERN (a key of *UIA-PATTERNS*), or NIL if it does not have it."
+  (uia-out element 4 :int32 (getf *uia-patterns* pattern)))
+
+#+win32
+(defun pattern-of (element pattern)
+  (or (uia-pattern element pattern)
+      (error "~a has no ~a pattern." (uia-says element :automation-id) pattern)))
+
+#+win32
+(defmacro uia-do (element pattern slot &rest types-and-arguments)
+  "Call the method in SLOT of ELEMENT's PATTERN: its HRESULT."
+  `(com:com-call (pattern-of ,element ,pattern) ,slot :int32 ,@types-and-arguments))
+
+#+win32
+(defun uia-read (element pattern slot type)
+  "What the property method in SLOT of ELEMENT's PATTERN gives, of TYPE (:int32, :double, :pointer)."
+  (let ((provider (pattern-of element pattern)))
+    (cffi:with-foreign-object (out :uint64)
+      (setf (cffi:mem-ref out :uint64) 0)
+      (assert (zerop (com:com-call provider slot :int32 :pointer out)))
+      (cffi:mem-ref out type))))
+
+#+win32
+(defun uia-value (element)
+  "The Value pattern's Value: a field's text."
+  (let ((bstr (uia-read element :value 4 :pointer)))
+    (prog1 (cffi:foreign-string-to-lisp bstr :count (cffi:mem-ref bstr :uint32 -4) :encoding :utf-16le)
+      (cffi:foreign-funcall "SysFreeString" :pointer bstr :void))))
+
+#+win32
+(defun uia-set-value (element text)
+  "The Value pattern's SetValue with TEXT: its HRESULT."
+  (let ((bstr (cffi:with-foreign-string (wide text :encoding :utf-16le)
+                (cffi:foreign-funcall "SysAllocString" :pointer wide :pointer))))
+    (unwind-protect (uia-do element :value 3 :pointer bstr)
+      (cffi:foreign-funcall "SysFreeString" :pointer bstr :void))))
+
+#+win32
+(defun uia-rectangle (element)
+  "Where ELEMENT is on the screen, in pixels: left, top, width and height."
+  (cffi:with-foreign-object (rect :double 4)
+    (assert (zerop (com:com-call (uia-as element :fragment) 5 :int32 :pointer rect)))
+    (loop :for i :below 4 :collect (cffi:mem-aref rect :double i))))
+
+#+win32
+(defun uia-runtime-id (element)
+  "ELEMENT's runtime id, as a list of numbers."
+  (let ((array (uia-out (uia-as element :fragment) 4)))
+    (and array
+         ;; A SAFEARRAY: its data at 16, and its first bound's count at 24.
+         (prog1 (loop :for i :below (cffi:mem-ref array :uint32 24)
+                      :collect (cffi:mem-aref (cffi:mem-ref array :pointer 16) :int32 i))
+           (cffi:foreign-funcall "SafeArrayDestroy" :pointer array :int32)))))
+
+#+win32
+(defun hand (screen x y button)
+  "A press and release of BUTTON (0, or 1 the secondary) at X, Y, the pointer moved there first, and
+the frames that follow: what the host's press does."
+  (dolist (spec (list (list :move nil 0 0) (list :down button (if (zerop button) 1 2) 1) (list :up button 0 1)))
+    (destructuring-bind (kind button buttons clicks) spec
+      (core:handle-event (screen-app screen)
+                         (core:make-pointer-event :timestamp 0 :kind kind :x (float x 1d0) :y (float y 1d0)
+                                                  :button button :buttons buttons :click-count clicks))))
+  (dotimes (i 4) (draw screen)))
+
+#+win32
+(defun call-with-uia-reader (screen function)
+  "Call FUNCTION with a reader of SCREEN whose bridge is UI Automation's, as the Windows host makes it
+(no window), says that a client is listening and notes what it is asked to post."
+  (let* ((bridge (uia:make-bridge
+                  (cffi:null-pointer)
+                  :tree (lambda () (core:accessibility-tree (screen-app screen)))
+                  :press (lambda (x y) (hand screen x y 0))
+                  :secondary-press (lambda (x y) (hand screen x y 1))
+                  :type-text (lambda (x y text)
+                               (hand screen x y 0)
+                               (dolist (kind '(:down :up))
+                                 (core:handle-event (screen-app screen)
+                                                    (core:make-key-event :timestamp 0 :kind kind :logical-key #\a
+                                                                         :modifiers core:+modifier-shortcut+)))
+                               (core:handle-event (screen-app screen) (core:make-text-input-event :timestamp 0 :text text))
+                               (dotimes (i 4) (draw screen)))
+                  :scale (constantly 2)))
+         (reader (make-reader nil nil bridge screen)))
+    (setf (screen-reader:bridge-assistive bridge) (constantly t)
+          (screen-reader:bridge-poster bridge) (lambda (element kind &optional elements)
+                                                 (push (if elements (list element kind elements) (list element kind))
+                                                       (reader-told reader)))
+          (screen-reader:bridge-announcer bridge) (lambda (target text)
+                                                    (declare (ignore target))
+                                                    (push text (reader-spoken reader)))
+          (screen-after-draw screen) (lambda () (screen-reader:frame-presented bridge)))
+    (unwind-protect (funcall function reader)
+      (setf (screen-after-draw screen) nil)
+      (uia:release-bridge bridge))))
+
+#+win32
+(defmacro with-uia-reader ((reader screen) &body body)
+  `(call-with-uia-reader ,screen (lambda (,reader) ,@body)))
+
+#+win32
+(defconstant +uia-not-enabled+ (- #x80040200 #x100000000) "UIA_E_ELEMENTNOTENABLED.")
+#+win32
+(defconstant +uia-not-available+ (- #x80040201 #x100000000) "UIA_E_ELEMENTNOTAVAILABLE.")
+
+#+win32
+(define-test ui-automation-reads-the-counter-as-a-text-and-a-button ()
+  (let ((screen (show 'counter:make-counter)))
+    (with-uia-reader (reader screen)
+      (assert-equal 2 (length (uia-children (uia-root reader))))
+      (let ((count (uia-named reader :count))
+            (button (uia-named reader :count-button)))
+        (assert-equal 50020 (uia-says count :control-type))     ; Text
+        (assert-equal "0" (uia-says count :name))
+        (assert-equal 50000 (uia-says button :control-type))    ; Button
+        (assert-equal "Count" (uia-says button :name))
+        (assert-eql t (uia-says button :enabled))
+        ;; Each with the patterns that work it, and not others.
+        (assert-true (uia-pattern button :invoke))
+        (assert-false (uia-pattern button :toggle))
+        (assert-false (uia-pattern count :invoke))
+        ;; The window's element is their parent, and they are siblings.
+        (assert-equal "count-button" (uia-says (uia-navigate count :next) :automation-id))
+        (assert-equal "count" (uia-says (uia-navigate button :previous) :automation-id))
+        (assert-false (uia-navigate (uia-navigate count :parent) :parent))))))
+
+#+win32
+(define-test invoke-presses-the-button-as-a-hand-does-and-the-count-is-read-again ()
+  (let ((screen (show 'counter:make-counter)))
+    (with-uia-reader (reader screen)
+      (let ((button (uia-named reader :count-button)))
+        (assert-equal 0 (uia-do button :invoke 3))
+        (assert-equal "1" (uia-says (uia-named reader :count) :name))
+        (uia-do button :invoke 3)
+        (uia-do button :invoke 3)
+        (assert-equal "3" (uia-says (uia-named reader :count) :name))
+        (assert-equal "3" (text-in screen :count))))))
+
+#+win32
+(define-test ui-automation-has-each-element-where-its-widget-is-in-pixels ()
+  (let ((screen (show 'counter:make-counter)))
+    (with-uia-reader (reader screen)
+      (dolist (id '(:count :count-button))
+        (multiple-value-bind (x y width height) (core:lookup-target (screen-app screen) id)
+          (assert-equal (mapcar (lambda (v) (float (* 2 v) 1d0)) (list x y width height))
+                        (uia-rectangle (uia-named reader id))
+                        id)))
+      ;; A point finds what is under it, and the window where nothing is.
+      (multiple-value-bind (x y width height) (core:lookup-target (screen-app screen) :count-button)
+        (let ((root (uia-as (uia-root reader) :fragment-root)))
+          (assert-equal "count-button"
+                        (uia-says (uia-as (uia-out root 3 :double (float (* 2 (+ x (/ width 2))) 1d0)
+                                                   :double (float (* 2 (+ y (/ height 2))) 1d0))
+                                          :simple)
+                                  :automation-id))
+          (assert-false (uia-says (uia-as (uia-out root 3 :double 5000d0 :double 5000d0) :simple)
+                                  :automation-id)))))))
+
+#+win32
+(define-test ui-automation-keeps-the-same-elements-and-ids-from-frame-to-frame-and-reload-to-reload ()
+  (let ((screen (show 'counter:make-counter)))
+    (with-uia-reader (reader screen)
+      (let* ((button (uia-named reader :count-button))
+             (id (uia-runtime-id button)))
+        (assert-equal 2 (length id))
+        (uia-do button :invoke 3)
+        (assert-true (cffi:pointer-eq button (uia-named reader :count-button)))
+        (assert-equal id (uia-runtime-id (uia-named reader :count-button)))
+        (assert-false (equal id (uia-runtime-id (uia-named reader :count))))
+        (let ((new (core:with-kept-state ((screen-state screen))
+                     (app:make-app-instance 'counter:make-counter))))
+          (core:inherit-state new (screen-app screen))
+          (setf (screen-app screen) new)
+          (draw screen))
+        (assert-equal id (uia-runtime-id (uia-named reader :count-button)))
+        (assert-equal "1" (uia-says (uia-named reader :count) :name))))))
+
+#+win32
+(define-test a-disabled-button-says-so-to-ui-automation-and-refuses-invoke ()
+  (let ((screen (show 'make-disabled)))
+    (with-uia-reader (reader screen)
+      (let ((button (uia-named reader :nope)))
+        (assert-eq :false (uia-says button :enabled))
+        (assert-equal +uia-not-enabled+ (uia-do button :invoke 3))
+        (assert-equal '() (told reader))))))
+
+#+win32
+(define-test an-element-whose-widget-went-away-answers-ui-automation-that-it-is-not-there ()
+  (let ((screen (show 'make-vanishing)))
+    (with-uia-reader (reader screen)
+      (let ((here (uia-named reader :here))
+            (provider (uia-pattern (uia-named reader :here) :invoke)))
+        (uia-do (uia-named reader :next) :invoke 3)
+        (assert-true (uia-named reader :there))
+        (assert-equal +uia-not-available+ (nth-value 1 (uia-says here :name)))
+        (assert-equal +uia-not-available+ (com:com-call provider 3 :int32))
+        (assert-false (uia-navigate here :next))))))
+
+#+win32
+(define-test ui-automation-reads-a-field-and-check-boxes-and-types-into-the-field ()
+  (let ((screen (show 'todo:make-todo)))
+    (with-uia-reader (reader screen)
+      (let ((field (uia-named reader :draft))
+            (read-me (uia-named reader 1))
+            (open-window (uia-named reader 2)))
+        (assert-equal 50004 (uia-says field :control-type))      ; Edit
+        (assert-equal "" (uia-value field))
+        (assert-eql t (uia-says field :keyboard-focusable))
+        (assert-equal 50002 (uia-says read-me :control-type))    ; CheckBox
+        (assert-equal "Read the README" (uia-says read-me :name))
+        (assert-equal 1 (uia-read read-me :toggle 4 :int32))     ; ToggleState_On
+        (assert-equal 0 (uia-read open-window :toggle 4 :int32))
+        ;; SetValue types in place of what the field held.
+        (assert-equal 0 (uia-set-value field "Feed the cat"))
+        (assert-equal "Feed the cat" (uia-value field))
+        (assert-equal 0 (uia-set-value field "Feed the dog"))
+        (assert-equal "Feed the dog" (uia-value field))
+        (assert-equal 0 (uia-do open-window :toggle 3))
+        (assert-equal 1 (uia-read open-window :toggle 4 :int32))
+        (assert-equal "1 left" (text-in screen :left))
+        ;; Not a field: SetValue is not for it.
+        (assert-false (uia-pattern read-me :value))))))
+
+#+win32
+(define-test ui-automation-gives-a-field-the-keyboard-and-says-where-the-keyboard-is ()
+  (let ((screen (show 'todo:make-todo)))
+    (with-uia-reader (reader screen)
+      (let ((root (uia-as (uia-root reader) :fragment-root))
+            (field (uia-named reader :draft)))
+        (assert-false (uia-out root 4))
+        (assert-eq :false (uia-says field :has-keyboard-focus))
+        (assert-equal 0 (com:com-call (uia-as field :fragment) 7 :int32))   ; SetFocus
+        (assert-eql t (uia-says field :has-keyboard-focus))
+        (assert-equal "draft" (uia-says (uia-as (uia-out root 4) :simple) :automation-id))))))
+
+#+win32
+(define-test ui-automation-reads-a-switch-a-spinner-and-a-choice-and-picks-an-option ()
+  (let ((screen (show 'make-settings)))
+    (with-uia-reader (reader screen)
+      (let ((wifi (uia-named reader :wifi))
+            (delivery (uia-named reader :delivery)))
+        (assert-equal 50002 (uia-says wifi :control-type))           ; a switch is a CheckBox
+        (assert-equal 0 (uia-read wifi :toggle 4 :int32))
+        (uia-do wifi :toggle 3)
+        (assert-equal 1 (uia-read wifi :toggle 4 :int32))
+        (assert-equal "On" (uia-says (uia-named reader :wifi-note) :name))
+        (assert-equal 50012 (uia-says (uia-named reader :working) :control-type)) ; ProgressBar
+        (assert-equal 50026 (uia-says delivery :control-type))       ; Group
+        (let ((options (uia-children delivery)))
+          (assert-equal '("Standard" "Express" "Collect") (mapcar (lambda (o) (uia-says o :name)) options))
+          (assert-equal '(50013 50013 50013) (mapcar (lambda (o) (uia-says o :control-type)) options))
+          (assert-equal 1 (uia-read (first options) :selection-item 6 :int32))  ; IsSelected
+          (assert-equal 0 (uia-do (third options) :selection-item 3))         ; Select
+          (assert-equal 1 (uia-read (third options) :selection-item 6 :int32))
+          (assert-equal 0 (uia-read (first options) :selection-item 6 :int32)))))))
+
+#+win32
+(define-test ui-automation-reads-and-sets-a-slider-and-reads-a-progress-bar ()
+  (let ((screen (show 'make-gallery)))
+    (with-uia-reader (reader screen)
+      (let ((volume (uia-named reader :volume))
+            (progress (uia-named reader :progress)))
+        (assert-equal 50015 (uia-says volume :control-type))          ; Slider
+        (assert-equal 30d0 (uia-read volume :range-value 4 :double))
+        (assert-equal 0d0 (uia-read volume :range-value 7 :double))   ; Minimum
+        (assert-equal 100d0 (uia-read volume :range-value 6 :double)) ; Maximum
+        (assert-equal 0 (uia-read volume :range-value 5 :int32))      ; not read-only
+        (assert-equal 0 (uia-do volume :range-value 3 :double 70d0))
+        (assert-true (< 68 (uia-read volume :range-value 4 :double) 72))
+        (assert-equal 50012 (uia-says progress :control-type))        ; ProgressBar
+        (assert-equal 0.25d0 (uia-read progress :range-value 4 :double))
+        (assert-equal 1 (uia-read progress :range-value 5 :int32))))))  ; read-only
+
+#+win32
+(define-test ui-automation-opens-a-dropdown-and-chooses-a-row-of-its-menu ()
+  (let ((screen (show 'make-picker)))
+    (with-uia-reader (reader screen)
+      (let ((size (uia-named reader :size)))
+        (assert-equal 50003 (uia-says size :control-type))            ; ComboBox
+        (assert-equal "Medium" (uia-value size))
+        (assert-equal 0 (uia-read size :expand-collapse 5 :int32))    ; Collapsed
+        (told reader)
+        (assert-equal 0 (uia-do size :expand-collapse 3))             ; Expand
+        (assert-equal 1 (uia-read size :expand-collapse 5 :int32))
+        ;; Told once that it opened (the element told is the provider; the Win32 smoke hears what
+        ;; UI Automation makes of it).
+        (assert-equal 1 (count :expanded-changed (told reader) :key #'second))
+        ;; Open already, it stays open.
+        (uia-do size :expand-collapse 3)
+        (assert-equal 1 (uia-read size :expand-collapse 5 :int32))
+        (let ((large (find "Large" (uia-children (uia-root reader))
+                           :key (lambda (e) (uia-says e :name)) :test #'equal)))
+          (assert-equal 50011 (uia-says large :control-type))         ; MenuItem
+          (assert-equal 0 (uia-do large :invoke 3)))
+        (assert-equal "Large" (uia-value (uia-named reader :size)))
+        (assert-equal 0 (uia-read (uia-named reader :size) :expand-collapse 5 :int32))))))
+
+#+win32
+(define-test ui-automation-opens-a-menu-button-and-shows-a-context-menu ()
+  (let ((screen (show 'make-actions)))
+    (with-uia-reader (reader screen)
+      (let ((actions (uia-named reader :actions))
+            (inside (uia-named reader :press))
+            (outside (uia-named reader :outside)))
+        (assert-equal 50000 (uia-says actions :control-type))
+        (assert-equal 0 (uia-do actions :expand-collapse 3))
+        (assert-equal 1 (uia-read actions :expand-collapse 5 :int32))
+        (assert-equal 0 (uia-do actions :expand-collapse 4))          ; Collapse
+        (assert-equal 0 (uia-read actions :expand-collapse 5 :int32))
+        ;; What is in a context menu's area shows its menu; what is not has none to show.
+        (assert-false (uia-as outside :simple-2))
+        (let ((menu (uia-as inside :simple-2)))
+          (assert-true menu)
+          (assert-equal 0 (com:com-call menu 7 :int32)))               ; ShowContextMenu
+        (let ((paste (find "Paste" (uia-children (uia-root reader))
+                           :key (lambda (e) (uia-says e :name)) :test #'equal)))
+          (assert-equal 50011 (uia-says paste :control-type))
+          (uia-do paste :invoke 3))
+        (assert-equal "Paste" (uia-says (uia-named reader :last) :name))))))
+
+#+win32
+(define-test ui-automation-gives-a-tooltip-as-the-help-of-its-widget ()
+  (let ((screen (show 'make-tips)))
+    (with-uia-reader (reader screen)
+      (assert-equal "Save the document" (uia-says (uia-named reader :save) :help))
+      (assert-equal "Not now" (uia-says (uia-named reader :locked) :help))
+      (assert-false (uia-says (uia-named reader :no-tip) :help)))))
+
+#+win32
+(define-test a-closed-window-has-nothing-for-ui-automation ()
+  (let ((screen (show 'counter:make-counter))
+        (button nil)
+        (invoke nil))
+    (with-uia-reader (reader screen)
+      ;; Held, as a client holds what it was given.
+      (setf button (uia-named reader :count-button)
+            invoke (uia-pattern button :invoke)))
+    (assert-equal +uia-not-available+ (nth-value 1 (uia-says button :name)))
+    (assert-equal +uia-not-available+ (com:com-call invoke 3 :int32))
+    (assert-equal "0" (text-in screen :count))))
