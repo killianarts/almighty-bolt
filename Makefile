@@ -148,8 +148,9 @@ accessibility-smoke:
 	grep -q -e "The accessibility check passed" -e "The accessibility check was skipped" $$out && ! grep -q "FAIL" $$out; status=$$?; rm -f $$out; exit $$status
 
 # The studio in a real window, read and worked through the system's accessibility API as VoiceOver
-# does: the counter in the App pane at 100% and 200%, made again when its code is compiled, and a pane
-# moved by its tab's menu (apps/studio/smoke.lisp). Skipped, saying why, as the accessibility check is.
+# does (UI Automation's client, as Narrator does, on Windows): the counter in the App pane at 100%
+# and 200%, made again when its code is compiled, and a pane moved by its tab's menu
+# (apps/studio/smoke.lisp). Skipped, saying why, as the accessibility check is.
 studio-smoke:
 	@out=$$(mktemp); \
 	$(SBCL_APP) $(REGISTRY) --load apps/studio/smoke.lisp > $$out 2>&1; \

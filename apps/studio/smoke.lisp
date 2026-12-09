@@ -1,21 +1,26 @@
 ;;;; Check, in a real window, the studio as a screen reader and a person's hands use it: the counter
 ;;;; example run on the canvas, read through the system's accessibility API (AXUIElement, as
-;;;; VoiceOver reads it), pressed there at 100% and at 200%, made again when its code is compiled, and
-;;;; a pane moved by its tab's menu, shown as VoiceOver's Show Menu shows it. From the repository
+;;;; VoiceOver reads it, on a Mac; UI Automation's client, as Narrator reads it, on Windows), pressed
+;;;; there at 100% and at 200%, made again when its code is compiled, and a pane moved by its tab's
+;;;; menu, shown as VoiceOver's Show Menu (Narrator's Show Context Menu) shows it. From the repository
 ;;;; root:
 ;;;;   make studio-smoke
-;;;; It says "The studio check passed" when every check holds. The process has to be allowed to use
-;;;; the API (System Settings, Privacy & Security, Accessibility: the terminal it was started from);
-;;;; if it is not, it says that the check was skipped and why. What is left to a person: an input
-;;;; method's candidates by the caret, and how sharp text is at 200%.
+;;;; and on Windows, which has no make, as the Makefile's studio-smoke target runs it. It says "The
+;;;; studio check passed" when every check holds. On a Mac the process has to be allowed to use the
+;;;; API (System Settings, Privacy & Security, Accessibility: the terminal it was started from); if it
+;;;; is not, it says that the check was skipped and why. What is left to a person: an input method's
+;;;; candidates by the caret, and how sharp text is at 200%.
 
 (asdf:load-system "almighty-bolt-studio")
 (asdf:load-system "almighty-bolt-examples")
-(load (merge-pathnames "examples/ax-client.lisp" (uiop:getcwd)))
+(load (merge-pathnames #+darwin "examples/ax-client.lisp" #+win32 "examples/uia-client.lisp" (uiop:getcwd)))
 
 (defpackage #:almighty-bolt-studio/smoke
-  (:use #:cl #:almighty-bolt-examples/ax-client)
-  (:local-nicknames (#:m #:almighty-bolt/machine)
+  (:use #:cl #+darwin #:almighty-bolt-examples/ax-client)
+  (:local-nicknames #+win32 (#:uia #:almighty-bolt-examples/uia-client)
+                    #+win32 (#:window #:almighty-bolt/platform/windows/window)
+                    #+win32 (#:windows-host #:almighty-bolt/platform/windows/host)
+                    (#:m #:almighty-bolt/machine)
                     (#:s #:almighty-bolt/ui/semantics)
                     (#:bolt #:almighty-bolt)
                     (#:host-session #:almighty-bolt/machine/host-session)
@@ -51,6 +56,42 @@
            (and (<= (- ox 0.5) x) (<= (- oy 0.5) y)
                 (<= (+ x width) (+ ox ow 0.5)) (<= (+ y height) (+ oy oh 0.5)))))))
 
+;;; What the checks ask of the system's screen reader API, one way on each platform. Places are in
+;;; points on a Mac, in pixels on Windows; the checks compare them with each other.
+
+#+darwin
+(progn
+  (defun the-window () (application))
+  (defun find-in (window identifier) (anywhere window identifier))
+  (defun find-under (element identifier) (and element (named (everything-in element) identifier)))
+  (defun found-named (window name)
+    (find name (everything-in (window-elements window))
+          :key (lambda (element) (said element "AXDescription")) :test #'equal))
+  (defun button-p (element) (equal "AXButton" (said element "AXRole")))
+  (defun name-of (element) (said element "AXDescription"))
+  (defun value-of (element) (said element "AXValue"))
+  (defun frame-of (element) (and element (ax-frame element)))
+  (defun press (element) (and element (ax-perform element "AXPress")))
+  (defun show-menu (element) (and element (ax-perform element "AXShowMenu")))
+  (defun readable-window-p () (let ((window (window-elements (application))))
+                                (and window (equal "AXWindow" (said window "AXRole"))))))
+
+#+win32
+(progn
+  (defun the-window ()
+    (uia:window-element (window:window-hwnd (windows-host:win-host-window (host:running-host)))))
+  (defun find-in (window identifier) (uia:element-with-id window identifier))
+  (defun find-under (element identifier) (uia:element-with-id element identifier))
+  (defun found-named (window name) (uia:element-named window name))
+  (defun button-p (element) (eql uia:+button+ (uia:control-type element)))
+  (defun name-of (element) (uia:element-name element))
+  (defun value-of (element) (uia:element-value element))
+  (defun frame-of (element) (uia:element-frame element))
+  (defun press (element) (uia:invoke element))
+  (defun show-menu (element) (uia:show-context-menu element))
+  (defun trusted-p () t)
+  (defun readable-window-p () (and (the-window) t)))
+
 (defun redefine-counter (label)
   "Compile the counter example's MAKE-COUNTER with its button saying LABEL, as an edit and C-c C-c do."
   (let ((*package* (find-package "ALMIGHTY-BOLT-EXAMPLES/COUNTER")))
@@ -66,9 +107,12 @@
                    label)))))
 
 (defun checks (host)
-  (let ((application (application))
+  (let ((application (the-window))
         (session (host-session:open-session)))
-    (flet ((find-it (identifier) (anywhere application identifier))
+    (flet ((find-it (identifier) (find-in application identifier))
+           ;; The counter's count, in the pane it runs in: the studio's section headers have counts
+           ;; of their own, with the same id, before it.
+           (the-count () (find-under (find-in application "running") "count"))
            (settle () (host:wait-for-idle host)))
       ;; The counter, named on the canvas.
       (m:click session :id :canvas-pane)
@@ -79,78 +123,82 @@
              (wait-for (lambda () (find-it "count-button")) 5))
       (let ((button (find-it "count-button"))
             (pane (find-it "running")))
-        (check "its button is a button called by its words, as VoiceOver reads it"
-               (and button (equal "AXButton" (said button "AXRole"))
-                    (equal "Count" (said button "AXDescription")))
-               (and button (list (said button "AXRole") (said button "AXDescription"))))
+        (check "its button is a button called by its words, as a screen reader reads it"
+               (and button (button-p button) (equal "Count" (name-of button)))
+               (and button (list (button-p button) (name-of button))))
         (check "and it is inside the pane, where the pane shows it"
-               (inside-p (and button (ax-frame button)) (and pane (ax-frame pane)))
-               (list (and button (ax-frame button)) (and pane (ax-frame pane))))
+               (inside-p (frame-of button) (frame-of pane))
+               (list (frame-of button) (frame-of pane)))
         (check "the system presses it, and the counter counts"
-               (and button (ax-perform button "AXPress")
+               (and button (press button)
                     (progn (settle) (wait-for (lambda ()
-                                                (equal "1" (said (find-it "count") "AXValue")))
+                                                (equal "1" (value-of (the-count))))
                                               3))))
-        ;; Twice as large: the button is twice as wide, and still pressed where it is.
-        (let ((before (and button (ax-frame button))))
-          (m:set-value session "200%" :id :zoom)
+        ;; Twice as large: the button is twice as wide, and still pressed where it is. Or, where
+        ;; the canvas's bar is too narrow to show 200% (a window of 945 points has it cut off past
+        ;; the bar's edge, where a press lands on the pane beside it), half as large at 50%.
+        (let* ((before (frame-of button))
+               (zoom (m:find-node session :id :zoom))
+               (fits (<= (let ((last (third (s:node-property zoom :option-bounds))))
+                           (+ (first last) (third last)))
+                         (let ((bar (s:node-bounds (m:find-node session :id :canvas-bar))))
+                           (+ (first bar) (third bar)))))
+               (factor (if fits 2 1/2)))
+          (m:set-value session (if fits "200%" "50%") :id :zoom)
           (settle)
-          (let ((after (ax-frame (find-it "count-button"))))
-            (check "at 200% the button is twice as wide on the screen"
-                   (and before after (< (abs (- (third after) (* 2 (third before)))) 1.5))
+          (let ((after (frame-of (find-it "count-button"))))
+            (check (format nil "at ~:[50% the button is half as~;200% the button is twice as~] wide on the screen"
+                           fits)
+                   (and before after (< (abs (- (third after) (* factor (third before)))) 1.5))
                    (list before after)))
           (check "and the system presses it there"
-                 (and (ax-perform (find-it "count-button") "AXPress")
+                 (and (press (find-it "count-button"))
                       (progn (settle) (wait-for (lambda ()
-                                                  (equal "2" (said (find-it "count") "AXValue")))
+                                                  (equal "2" (value-of (the-count))))
                                                 3)))
-                 (said (find-it "count") "AXValue"))))
+                 (value-of (the-count)))))
       ;; Its code compiled: the app in the pane is made again from it, with its count.
       (unwind-protect
            (progn
              (redefine-counter "Count up")
              (check "compiling the counter makes the app in the pane again, from the new code"
-                    (wait-for (lambda () (equal "Count up"
-                                                (said (find-it "count-button") "AXDescription")))
+                    (wait-for (lambda () (equal "Count up" (name-of (find-it "count-button"))))
                               10)
-                    (said (find-it "count-button") "AXDescription"))
+                    (name-of (find-it "count-button")))
              (check "and its count is where it was"
-                    (equal "2" (said (find-it "count") "AXValue"))
-                    (said (find-it "count") "AXValue")))
+                    (equal "2" (value-of (the-count)))
+                    (value-of (the-count))))
         (load *counter-file*))
       (check "the counter as it is in its file is back in the pane"
-             (wait-for (lambda () (equal "Count" (said (find-it "count-button") "AXDescription")))
+             (wait-for (lambda () (equal "Count" (name-of (find-it "count-button"))))
                        10))
-      ;; A tab offers its menu to VoiceOver, and what has no menu does not.
       (let ((tab (find-it "preview-pane")))
+        ;; A tab offers its menu to VoiceOver, and what has no menu does not. (A client of UI
+        ;; Automation has no way to ask; Narrator tries Show Context Menu, and Shift-F10 after it.)
+        #+darwin
         (check "a tab can be pressed and offers its menu"
                (and tab (member "AXPress" (ax-actions tab) :test #'equal)
                     (member "AXShowMenu" (ax-actions tab) :test #'equal))
                (and tab (ax-actions tab)))
+        #+darwin
         (check "a button with no menu does not offer one"
                (not (member "AXShowMenu" (ax-actions (find-it "count-button")) :test #'equal))
                (ax-actions (find-it "count-button")))
         ;; Shown, and Move to Next Group pressed in it: the pane goes to the group on the right.
-        (check "the system shows the tab's menu" (and tab (ax-perform tab "AXShowMenu")))
+        (check "the system shows the tab's menu" (show-menu tab))
         (settle)
         (let ((item nil))
           (check "the menu's items are read"
-                 (wait-for (lambda ()
-                             (setf item (find "Move to Next Group"
-                                              (everything-in (window-elements application))
-                                              :key (lambda (element)
-                                                     (said element "AXDescription"))
-                                              :test #'equal)))
-                           3))
+                 (wait-for (lambda () (setf item (found-named application "Move to Next Group"))) 3))
           (check "and pressing Move to Next Group moves the pane to the next group"
-                 (and item (ax-perform item "AXPress")
+                 (and item (press item)
                       (progn (settle)
                              (wait-for (lambda ()
-                                         (let ((moved (ax-frame (find-it "preview-pane")))
-                                               (beside (ax-frame (find-it "inspect-pane"))))
+                                         (let ((moved (frame-of (find-it "preview-pane")))
+                                               (beside (frame-of (find-it "inspect-pane"))))
                                            (and moved beside (> (first moved) (first beside)))))
                                        3)))
-                 (list (ax-frame (find-it "preview-pane")) (ax-frame (find-it "inspect-pane"))))))
+                 (list (frame-of (find-it "preview-pane")) (frame-of (find-it "inspect-pane"))))))
       (check "the window is at rest" (settle)))))
 
 (defvar *skipped* nil "Why the checks could not be made, or NIL.")
@@ -161,10 +209,7 @@
   (cond ((not (trusted-p))
          (setf *skipped* "this process may not use the system's accessibility API. Allow the terminal in System Settings, Privacy & Security, Accessibility.")
          nil)
-        ((not (wait-for (lambda ()
-                          (let ((window (window-elements (application))))
-                            (and window (equal "AXWindow" (said window "AXRole")))))
-                        5))
+        ((not (wait-for #'readable-window-p 5))
          (setf *skipped* "the system does not list the window (the screen is locked, or nobody is logged in at it).")
          nil)
         (t t)))
