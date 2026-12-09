@@ -120,7 +120,7 @@ Down the left of the studio is its rail: a dot that is green while a view is liv
 
 ### The studio's REPL, a transcript
 
-The REPL reads as a terminal does: each form after its prompt, what it printed and returned under it, and the prompt again on the next line, where what you type goes, with no field drawn round it until it has the keyboard. The rail down the left now stops above the bottom panel, which runs the width of the window, as in the prototype. The bottom panel's chosen tab is underlined.
+The REPL reads as a terminal does: each form after its prompt, what it printed and returned under it, and the prompt again on the next line, where what you type goes, with no field drawn round it until it has the keyboard. The rail down the left now stops above the bottom panel, which runs the width of the window, as in the prototype. The bottom panel's chosen tab is underlined. Beside the dot, the title bar says IMAGE, or IMAGE LIVE while a view is live in it, then the Lisp, then the app running on the canvas, if there is one.
 
 From the library:
 

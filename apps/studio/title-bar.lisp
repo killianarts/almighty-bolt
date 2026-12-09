@@ -66,9 +66,15 @@ whether Run Window was pressed."
           (bolt:row (:id :image-state :gap 6 :cross-align :center)
             (bolt:panel (:id :live-dot :radius 4 :width 8 :height 8
                          :color (if (getf about :live) (studio-theme:tool-color :ok) (studio-theme:tool-color :line-strong))))
-            (chrome:words :lisp (list (format nil "~a ~a" (lisp-implementation-type)
-                                              (lisp-implementation-version)))
-                          :color :text
+            ;; Whether a view is live in it, the Lisp, and the app running there, if one is.
+            (chrome:words :lisp (append (list (if (getf about :live) "image live" "image")
+                                              (format nil "~a ~a" (lisp-implementation-type)
+                                                      (lisp-implementation-version)))
+                                        (and (plusp (length app-name))
+                                             (list (short-package
+                                                    (subseq app-name 0 (or (position #\: app-name)
+                                                                           (length app-name)))))))
+                          :color :dim-text
                           :tooltip (if (getf about :live)
                                        (format nil "The view ~(~a~) is live in this image: an edit changes ~
                                              the running app as it is made."

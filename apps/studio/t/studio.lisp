@@ -755,7 +755,7 @@ ACROSS of the way along it."
 
 (defun lisp-help (session)
   "What the title bar's words about the Lisp say to a screen reader."
-  (s:node-help (first (s:node-children (m:find-node session :id :lisp)))))
+  (s:node-help (car (last (s:node-children (m:find-node session :id :lisp))))))
 
 (defun to-mode (session title)
   (m:set-value session title :id :modes))
@@ -768,7 +768,7 @@ ACROSS of the way along it."
     (assert-eql 0 (s:node-property (m:find-node session :id :modes) :selected))
     ;; The view the designer starts with, in no file yet, and the Lisp the studio runs in.
     (assert-equal "VIEW ■ SIGN-IN ■ CL-USER ■ NOT SAVED" (words-of session :where))
-    (assert-equal (format nil "~:@(~a ~a~)" (lisp-implementation-type)
+    (assert-equal (format nil "IMAGE ■ ~:@(~a ~a~)" (lisp-implementation-type)
                           (lisp-implementation-version))
                   (words-of session :lisp))
     (assert-equal "No view is live in this image." (lisp-help session))
@@ -791,10 +791,13 @@ ACROSS of the way along it."
              (assert-equal "The view tiny-view is live in this image: an edit changes the running app as it is made."
                            (lisp-help session))
              (assert-eql (bolt:parse-color "#3dd68c") (dot))
-             ;; The app run says whose it is.
+             ;; The app run says whose it is, and that it runs in the image, live.
              (run-in-studio session 'make-viewed)
              (assert-equal "VIEW ■ TINY-VIEW ■ STUDIO ■ STUDIO.LISP"
-                           (words-of session :where)))
+                           (words-of session :where))
+             (assert-equal (format nil "IMAGE LIVE ■ ~:@(~a ~a~) ■ STUDIO"
+                                   (lisp-implementation-type) (lisp-implementation-version))
+                           (words-of session :lisp)))
         (emacs-gone)
         (views:set-view 'tiny-view *tiny-view*)))))
 
