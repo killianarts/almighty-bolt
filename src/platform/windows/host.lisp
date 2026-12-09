@@ -228,28 +228,24 @@ scale text must be drawn at)."
         (ask))))
 
 (defun draw-window (host)
-  "The window's WM_PAINT: the swap chain takes the window's size, and a frame is made. A frame that
-took input asks the other windows for one (see REQUEST-OTHER-FRAMES)."
+  "The window's WM_PAINT: the swap chain takes the window's size, and a frame is made."
   (let* ((window (win-host-window host))
          (device (host-device host))
          (scale (window:window-scale window)))
     (multiple-value-bind (width height) (window:window-pixel-size window)
       (when (and (plusp width) (plusp height))
         (device:resize-swap-chain device (win-host-swap-chain host) width height)
-        (let ((builds (host:run-frame host (float (/ width scale) 1f0) (float (/ height scale) 1f0)
-                                      (float scale 1f0))))
-          ;; The pointer takes the shape the frame said, for what is under it.
-          (window:set-window-cursor window (app-instance:context-cursor (host:host-context host)))
-          ;; The input method is the window's while the app takes text, its candidates by the caret.
-          (window:follow-text-input window)
-          ;; The window's menu bar has the app's menus (each window has its own on Windows).
-          (window:set-window-menus window (app-instance:app-menus (host:host-app host)))
-          ;; What a screen reader reads may have changed.
-          (when (win-host-bridge host)
-            (screen-reader:frame-presented (win-host-bridge host)))
-          (device:report-debug-messages device)
-          (when (> builds 1)
-            (host:request-other-frames host)))))))
+        (host:run-frame host (float (/ width scale) 1f0) (float (/ height scale) 1f0) (float scale 1f0))
+        ;; The pointer takes the shape the frame said, for what is under it.
+        (window:set-window-cursor window (app-instance:context-cursor (host:host-context host)))
+        ;; The input method is the window's while the app takes text, its candidates by the caret.
+        (window:follow-text-input window)
+        ;; The window's menu bar has the app's menus (each window has its own on Windows).
+        (window:set-window-menus window (app-instance:app-menus (host:host-app host)))
+        ;; What a screen reader reads may have changed.
+        (when (win-host-bridge host)
+          (screen-reader:frame-presented (win-host-bridge host)))
+        (device:report-debug-messages device)))))
 
 ;;; --- a window ---
 

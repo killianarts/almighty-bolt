@@ -459,7 +459,9 @@ getting the target) and the drawing. A frame requested while this one was made
 is asked for after it is presented, with the host's wake function, which does not
 allocate. WIDTH and HEIGHT are in points. Does nothing past the build if there is
 no target. On macOS it must run inside an autorelease pool. Returns how many times the app built
-the frame: more than once if what it was given (a press, a key) changed what the app holds."
+the frame: more than once if what it was given (a press, a key) changed what the app holds. Such a
+frame asks the other windows for one (REQUEST-OTHER-FRAMES) before it ends, so that whoever sees
+this window idle sees theirs wanted, not done."
   (declare (type single-float width height scale))
   (let ((context (host-context host))
         (ring (host-ring host))
@@ -483,6 +485,11 @@ the frame: more than once if what it was given (a press, a key) changed what the
            (multiple-value-bind (builds capped)
                (settle-host host context)
              (setf made builds)
+             ;; What it took in may have changed what the other windows show. They are asked now,
+             ;; while this frame is not over: once it is, a waiter for this window (a click's) goes
+             ;; on, and would find another idle with what it showed before.
+             (when (> builds 1)
+               (request-other-frames host))
              ;; Nothing takes text now: a composition that was going on is over.
              (unless (app-instance:context-text-input-p context)
                (end-text-composition host))

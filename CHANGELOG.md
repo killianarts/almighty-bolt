@@ -107,6 +107,7 @@ are not listed.
 
 ### Fixed
 
+- After a press in one window that changed what another shows, a click of the machine interface or an MCP tool could find the other window idle with what it showed before; it is asked for its frame before the first's ends now ([0.3](docs/releases/dev.md#bug-fixes)).
 - A dock's chosen tab has its title in the theme's `:button-text`, the colour of words on what is chosen; in the text's colour, it could not be read in a theme whose chosen fill is its text colour ([0.3](docs/releases/dev.md#the-studios-title-bar-and-modes)).
 - An app in an `app-pane` was not drawn again when the system went dark or light ([0.3](docs/releases/dev.md#the-studios-title-bar-and-modes)).
 - A float whose anchor is another box, and nothing else in the frame changed, is laid out again: the designer's outline follows the selection ([0.3](docs/releases/dev.md#bug-fixes)).

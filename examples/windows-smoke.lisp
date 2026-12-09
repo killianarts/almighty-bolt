@@ -2,9 +2,12 @@
 ;;;; button of the first, which shows what the first holds and changes it; another opened from the
 ;;;; REPL and closed; both made again when code is compiled; a window that belongs to another closing
 ;;;; with it; a window whose frames fail going on, and mended by a press; a view defined again shown
-;;;; in its window at once; Quit closing them all and leaving the Lisp; and the loop starting again. From the
-;;;; repository root:
+;;;; in its window at once; Quit closing them all and leaving the Lisp (on Windows, which has no Quit,
+;;;; every window closed); and the loop starting again. From the repository root:
 ;;;;   make windows-smoke
+;;;; and on Windows, which has no make, as the Makefile's WINDOWS-SMOKE target runs it. The app's
+;;;; menus in the menu bar are a Mac's here; examples/win32-smoke.lisp checks each window's own on
+;;;; Windows.
 ;;;; The main thread waits, as a REPL's waits for the editor, and another thread does what the
 ;;;; editor's forms do. It says "The windows check passed" when every check holds.
 
@@ -17,10 +20,12 @@
                     (#:s #:almighty-bolt/ui/semantics)
                     (#:host-session #:almighty-bolt/machine/host-session)
                     (#:core #:almighty-bolt/internals)
-                    (#:main-queue #:almighty-bolt/platform/macos/main-queue)
-                    (#:objc #:almighty-bolt/platform/macos/objc)
                     (#:host #:almighty-bolt/host)
-                    (#:macos-host #:almighty-bolt/platform/macos/host)))
+                    #+darwin (#:objc #:almighty-bolt/platform/macos/objc)
+                    #+darwin (#:macos-host #:almighty-bolt/platform/macos/host)
+                    #+win32 (#:win32 #:almighty-bolt/platform/windows/win32)
+                    #+win32 (#:window #:almighty-bolt/platform/windows/window)
+                    #+win32 (#:windows-host #:almighty-bolt/platform/windows/host)))
 
 (in-package #:almighty-bolt-examples/windows-smoke)
 
@@ -28,7 +33,9 @@
 
 (defun check (what ok &optional detail)
   (unless ok (incf *failures*))
-  (format t "~&~:[FAIL~;ok  ~] ~a~@[ (~a)~]~%" ok what detail)
+  ;; The details on the line, not broken at the pretty printer's margin.
+  (let ((*print-pretty* nil))
+    (format t "~&~:[FAIL~;ok  ~] ~a~@[ (~a)~]~%" ok what detail))
   (finish-output)
   ok)
 
@@ -88,34 +95,73 @@
          (and (every #'host:host-idle-p hosts)
               (equal before (mapcar #'frames hosts))))))
 
+(defun on-the-windows-thread (function)
+  (host:call-on-ui-thread host:*platform* function))
+
+#+darwin
 (defun quit ()
   "What Command-Q does."
-  (main-queue:call-on-main (lambda ()
-                             (objc:msg-send :void (objc:msg-send :id (objc:objc-class "NSApplication") "sharedApplication")
-                                            "terminate:" (:id 0)))))
+  (on-the-windows-thread (lambda ()
+                           (objc:msg-send :void (objc:msg-send :id (objc:objc-class "NSApplication") "sharedApplication")
+                                          "terminate:" (:id 0)))))
 
+#+win32
+(defun quit ()
+  "Windows has no Quit: every window closed, as a person closes each."
+  (dolist (window (host:open-hosts))
+    (bolt:close-window window)))
+
+#+darwin
 (defun frame-of (host)
-  "Where HOST's window is: x, y (down from the top of the screen's usable area), width and height."
-  (main-queue:call-on-main (lambda ()
-                             (multiple-value-list
-                              (almighty-bolt/platform/macos/window:window-frame
-                               (macos-host:mac-host-window host))))))
+  "Where HOST's window is, in points: x, y (down from the top of the screen's usable area), width and
+height."
+  (on-the-windows-thread (lambda ()
+                           (multiple-value-list
+                            (almighty-bolt/platform/macos/window:window-frame
+                             (macos-host:mac-host-window host))))))
 
-(defun usable-width ()
-  "The width and the left of the main screen's usable area."
-  (main-queue:call-on-main (lambda ()
-                             (multiple-value-bind (x y w h)
-                                 (objc:msg-send :rect (objc:msg-send :id (objc:objc-class "NSScreen") "mainScreen") "visibleFrame")
-                               (declare (ignore y h))
-                               (list x w)))))
+#+win32
+(defun scale-of (host)
+  (window:window-scale (windows-host:win-host-window host)))
+
+#+win32
+(defun frame-of (host)
+  "Where HOST's window is, in points: x, y (down from the top of the screen's usable area), width and
+height."
+  (on-the-windows-thread
+   (lambda ()
+     (let ((scale (scale-of host)))
+       (multiple-value-bind (x y w h) (win32:window-rect (window:window-hwnd (windows-host:win-host-window host)))
+         (multiple-value-bind (left top) (win32:work-area)
+           (declare (ignore left))
+           (list (/ x scale) (/ (- y top) scale) (/ w scale) (/ h scale))))))))
+
+#+darwin
+(defun usable-area (host)
+  "The left, the width and the height of the main screen's usable area, in points."
+  (declare (ignore host))
+  (on-the-windows-thread (lambda ()
+                           (multiple-value-bind (x y w h)
+                               (objc:msg-send :rect (objc:msg-send :id (objc:objc-class "NSScreen") "mainScreen") "visibleFrame")
+                             (declare (ignore y))
+                             (list x w h)))))
+
+#+win32
+(defun usable-area (host)
+  "The left, the width and the height of the main screen's usable area, in points at HOST's scale."
+  (multiple-value-bind (left top width height) (win32:work-area)
+    (declare (ignore top))
+    (list (/ left (scale-of host)) (/ width (scale-of host)) (/ height (scale-of host)))))
 
 (defun near (a b) (< (abs (- a b)) 0.5))
 
-(defun command-option-i (host)
-  (main-queue:call-on-main (lambda ()
-                             (host:host-deliver-event host (core:make-key-event :timestamp 0 :kind :down :logical-key #\i
-                                                                                :modifiers (logior core:+modifier-super+
-                                                                                                   core:+modifier-alt+))))))
+(defun inspector-keys (host)
+  "The keys that open and close the inspector: Command-Option-I on a Mac, Control-Shift-I on Windows."
+  (on-the-windows-thread (lambda ()
+                           (host:host-deliver-event host (core:make-key-event :timestamp 0 :kind :down :logical-key #\i
+                                                                              :modifiers (logior core:+modifier-shortcut+
+                                                                                                 #+darwin core:+modifier-alt+
+                                                                                                 #-darwin core:+modifier-shift+))))))
 
 (defun the-inspector-of (host)
   (find host (host:open-hosts) :key #'host:host-owner))
@@ -129,17 +175,26 @@
 
 (defun inspector-checks (first)
   "The inspector, in a window of its own beside the app's FIRST."
-  (command-option-i first)
+  (inspector-keys first)
   (let ((inspector (and (wait-for (lambda () (the-inspector-of first))) (the-inspector-of first))))
-    (check "Command-Option-I in the app's window opens the inspector's, which belongs to it"
+    (check #+darwin "Command-Option-I in the app's window opens the inspector's, which belongs to it"
+           #-darwin "Control-Shift-I in the app's window opens the inspector's, which belongs to it"
            (and inspector (wait-for (lambda () (plusp (frames inspector))))))
     (destructuring-bind (ax ay aw ah) (frame-of first)
       (declare (ignore ah))
       (destructuring-bind (ix iy iw ih) (frame-of inspector)
-        (declare (ignore ih))
-        (check "it opens beside the app's window, 12 points away, tops lined up"
-               (and (near iy ay) (or (near ix (+ ax aw 12)) (near (+ ix iw 12) ax)))
-               (list (frame-of first) (frame-of inspector)))))
+        (destructuring-bind (left width height) (usable-area first)
+          ;; On its right if there is room, or its left; on a screen with room on neither side (the
+          ;; Windows VM's is 943 points wide), on its right and kept on the screen. Its top is the
+          ;; app's, or higher if it would go off the bottom of the screen.
+          (let ((right (<= (+ ax aw 12 iw) (+ left width)))
+                (left-side (<= left (- ax 12 iw))))
+            (check "it opens beside the app's window, 12 points away, tops lined up (with no room, kept on the screen)"
+                   (and (near iy (max 0 (min ay (- height ih))))
+                        (cond (right (near ix (+ ax aw 12)))
+                              (left-side (near (+ ix iw 12) ax))
+                              (t (near (+ ix iw) (+ left width)))))
+                   (list (frame-of first) (frame-of inspector) (list left width height)))))))
     ;; A window that has just come up is told where the real pointer is, which would come between
     ;; the events of a click made here; as the run-app check does, let that pass first.
     (host:wait-for-idle inspector)
@@ -153,7 +208,7 @@
       (m:click (host-session:open-session inspector) :id :inspector-press)
       (check "Press in the inspector presses it in the app, after the frame, on a thread of its own"
              (wait-for (lambda () (= *count* (1+ before)))) *count*))
-    (command-option-i first)
+    (inspector-keys first)
     (check "the keys again close it" (wait-for (lambda () (not (host:host-open-p inspector)))))
     (check "and what it asked of the app's window goes with it"
            (wait-for (lambda () (null (almighty-bolt/ui/ui:ui-inspection
@@ -172,11 +227,11 @@
 
 (defun press-on (host id)
   "A press and release of the primary button in the middle of ID, where the last good frame had it."
-  (destructuring-bind (x y w h) (main-queue:call-on-main (lambda ()
-                                                           (multiple-value-list
-                                                            (core:lookup-target (host:host-app host) id))))
+  (destructuring-bind (x y w h) (on-the-windows-thread (lambda ()
+                                                         (multiple-value-list
+                                                          (core:lookup-target (host:host-app host) id))))
     (let ((px (float (+ x (/ w 2)) 1d0)) (py (float (+ y (/ h 2)) 1d0)))
-      (main-queue:call-on-main
+      (on-the-windows-thread
        (lambda ()
          (dolist (kind '(:move :down :up))
            (host:host-deliver-event host (core:make-pointer-event :timestamp 0 :kind kind :x px :y py
@@ -237,31 +292,33 @@ at once and without the window's code being compiled again."
       (incf *saved*))
     (bolt:label (format nil "Saved ~d" *saved*) :id :saved)))
 
+#+darwin
 (defun menu-titles (menu)
   (loop :for i :below (objc:msg-send :long menu "numberOfItems")
         :collect (almighty-bolt/platform/macos/objc:lisp-string
                   (objc:msg-send :id (objc:msg-send :id menu "itemAtIndex:" (:long i)) "title"))))
 
+#+darwin
 (defun menu-checks ()
   "The app's own menus are in the menu bar while its window has the keyboard, and an item chosen
 there reaches it."
   (let ((window (bolt:open-window 'make-with-file-menu :title "Menus" :width 240 :height 80)))
     (wait-for (lambda () (plusp (frames window))))
-    (main-queue:call-on-main (lambda () (objc:msg-send :void (almighty-bolt/platform/macos/window:window-object
+    (on-the-windows-thread (lambda () (objc:msg-send :void (almighty-bolt/platform/macos/window:window-object
                                                                (macos-host:mac-host-window window))
                                                        "makeKeyAndOrderFront:" (:id 0))))
     (host:request-host-frame window)
     (check "the menu bar has the app's File menu, between the application's and Edit"
            (wait-for (lambda ()
-                       (main-queue:call-on-main
+                       (on-the-windows-thread
                         (lambda ()
                           (let ((titles (menu-titles (objc:msg-send :id (objc:msg-send :id (objc:objc-class "NSApplication") "sharedApplication") "mainMenu"))))
                             (let ((file (position "File" titles :test #'string=))
                                   (edit (position "Edit" titles :test #'string=)))
                               (and file edit (< 0 file edit))))))))
-           (main-queue:call-on-main (lambda () (menu-titles (objc:msg-send :id (objc:msg-send :id (objc:objc-class "NSApplication") "sharedApplication") "mainMenu")))))
+           (on-the-windows-thread (lambda () (menu-titles (objc:msg-send :id (objc:msg-send :id (objc:objc-class "NSApplication") "sharedApplication") "mainMenu")))))
     (let ((before *saved*))
-      (main-queue:call-on-main
+      (on-the-windows-thread
        (lambda ()
          (let* ((bar (objc:msg-send :id (objc:msg-send :id (objc:objc-class "NSApplication") "sharedApplication") "mainMenu"))
                 (file (objc:msg-send :id (objc:msg-send :id bar "itemAtIndex:" (:long (position "File" (menu-titles bar) :test #'string=))) "submenu"))
@@ -269,7 +326,7 @@ there reaches it."
            (objc:msg-send :void file "performActionForItemAtIndex:" (:long save)))))
       (check "and choosing Save there reaches the app" (wait-for (lambda () (> *saved* before)))))
     (check "its shortcut is Command-S"
-           (main-queue:call-on-main
+           (on-the-windows-thread
             (lambda ()
               (let* ((bar (objc:msg-send :id (objc:msg-send :id (objc:objc-class "NSApplication") "sharedApplication") "mainMenu"))
                      (file (objc:msg-send :id (objc:msg-send :id bar "itemAtIndex:" (:long (position "File" (menu-titles bar) :test #'string=))) "submenu"))
@@ -326,14 +383,14 @@ there reaches it."
     (this-window-checks)
     (failing-frame-checks)
     (view-checks)
-    (menu-checks)
+    #+darwin (menu-checks)
     ;; Another, from the REPL, closed again.
     (let ((third (bolt:open-window 'make-third :title "Third" :width 200 :height 80
                                                :top 0 :right 0)))
       (check "a window opened from the REPL draws" (wait-for (lambda () (plusp (frames third)))))
       (destructuring-bind (tx ty tw th) (frame-of third)
         (declare (ignore th))
-        (destructuring-bind (left width) (usable-width)
+        (destructuring-bind (left width) (butlast (usable-area third))
           (check "one given :top 0 :right 0 is in the top right corner of the screen"
                  (and (near ty 0) (near (+ tx tw) (+ left width)))
                  (frame-of third))))
@@ -363,7 +420,7 @@ there reaches it."
     (m:click (host-session:open-session first) :id :open)
     (wait-for (lambda () (= 2 (length (host:open-hosts)))))
     (quit)
-    (check "Quit closes every window" (wait-for (lambda () (null (host:open-hosts)))))
+    (check #+darwin "Quit closes every window" #-darwin "closing every window closes them all" (wait-for (lambda () (null (host:open-hosts)))))
     (check "and the loop stops, with the Lisp still here"
            (wait-for (lambda () (null (host:event-loop-state)))))
     ;; The loop starts again, for a window that is not the app's too.

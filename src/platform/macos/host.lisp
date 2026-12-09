@@ -230,16 +230,14 @@ RUN-FRAME."
           (values pass drawable)))))
 
 (defun draw-view (host view)
-  "The view's draw callback: read its size and scale, and make a frame. A frame that took input asks
-the other windows for one (see REQUEST-OTHER-FRAMES)."
+  "The view's draw callback: read its size and scale, and make a frame."
   (when host
     (let ((object (view:metal-view-object view)))
       (multiple-value-bind (x y width height) (objc:msg-send :rect object "bounds")
         (declare (ignore x y))
-        (let* ((pixel-width (objc:msg-send :size object "drawableSize"))
-               (builds (host:run-frame host
-                                       (float width 1f0) (float height 1f0)
-                                       (if (plusp width) (float (/ pixel-width width) 1f0) 1f0))))
+        (let ((pixel-width (objc:msg-send :size object "drawableSize")))
+          (host:run-frame host (float width 1f0) (float height 1f0)
+                          (if (plusp width) (float (/ pixel-width width) 1f0) 1f0))
           ;; The pointer takes the shape the frame said, for what is under it.
           (view:set-view-cursor view (app-instance:context-cursor (host:host-context host)))
           ;; The menu bar has the menus of the window that has the keyboard.
@@ -248,9 +246,7 @@ the other windows for one (see REQUEST-OTHER-FRAMES)."
           ;; What a screen reader reads is out of date now, and is made when it is asked for.
           (let ((bridge (view:metal-view-bridge view)))
             (when bridge
-              (screen-reader:frame-presented bridge)))
-          (when (> builds 1)
-            (host:request-other-frames host)))))))
+              (screen-reader:frame-presented bridge))))))))
 
 (defmethod host:close-host-window ((host mac-host))
   (window:close-window (mac-host-window host)))
