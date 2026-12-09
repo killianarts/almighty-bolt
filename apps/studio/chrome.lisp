@@ -196,7 +196,8 @@ upwards."
       (bolt:spacer)
       (bolt:label "オールマイティーになれ" :id :motto :font +small+ :color :dim-text))))
 
-;;; The studio's icons: 16 points square, from images/icon/, NAME.png or (sharper) NAME@2x.png.
+;;; The studio's icons: 16 points square, from images/icon/ or images/, NAME.png or (sharper)
+;;; NAME@2x.png.
 
 (defvar *icons* (make-hash-table :test 'equal)
   "Each icon read so far, by its name, or :NONE for one there is no file of.")
@@ -206,10 +207,12 @@ upwards."
   (let ((known (gethash name *icons*)))
     (if known
         (and (not (eq known :none)) known)
-        (let* ((folder (asdf:system-relative-pathname "almighty-bolt-studio" "images/icon/"))
-               (file (find-if #'probe-file
-                              (list (merge-pathnames (format nil "~a@2x.png" name) folder)
-                                    (merge-pathnames (format nil "~a.png" name) folder))))
+        (let* ((file (find-if #'probe-file
+                              (loop :for folder :in '("images/icon/" "images/")
+                                    :for place := (asdf:system-relative-pathname
+                                                   "almighty-bolt-studio" folder)
+                                    :collect (merge-pathnames (format nil "~a@2x.png" name) place)
+                                    :collect (merge-pathnames (format nil "~a.png" name) place))))
                (image (and file (ignore-errors (bolt:load-image file)))))
           (setf (gethash name *icons*) (or image :none))
           image))))
