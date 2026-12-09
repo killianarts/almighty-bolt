@@ -80,22 +80,22 @@ inside every clip it is in."
 (define-test the-studio-is-in-its-own-theme-and-what-it-designs-in-the-windows ()
   (multiple-value-bind (screen session) (open-studio)
     (m:click session :id :add-button :within :left)
-    (flet ((check (appearance background panel)
+    (flet ((check (appearance background)
              (setf (core:context-appearance (screen-context screen)) appearance)
              (draw screen)
-             ;; The title bar is white, or black in the dark; the designer's tool bar under it is
-             ;; the studio's panel, a step off it.
+             ;; The title bar is white, or black in the dark, and so are the panes under it.
              (assert-eql (bolt:parse-color background) (color-at screen 1 1) appearance)
-             (destructuring-bind (x y w h) (s:node-bounds (m:find-node session :id :toolbar))
+             (destructuring-bind (x y w h) (s:node-bounds (m:find-node session :id :left))
                (declare (ignore w h))
-               (assert-eql (bolt:parse-color panel) (color-at screen (+ x 1) (+ y 1)) appearance))
+               (assert-eql (bolt:parse-color background) (color-at screen (+ x 1) (+ y 1))
+                           appearance))
              ;; The button on the canvas is as the app would draw it, in the window's theme, and
              ;; not in the studio's black or white.
              (assert-eql (bolt:theme-setting (bolt:find-theme appearance) :button)
                          (middle-color screen session :button-1 :canvas)
                          appearance)))
-      (check :light "#ffffff" "#f2f2f2")
-      (check :dark "#000000" "#1e1e1e"))))
+      (check :light "#ffffff")
+      (check :dark "#000000"))))
 
 (define-test the-app-in-the-app-pane-is-in-the-windows-theme-not-the-studios ()
   (multiple-value-bind (screen session) (open-studio)
@@ -636,9 +636,10 @@ ACROSS of the way along it."
              (assert-equal "Typed" (s:node-value (m:find-node session :id :option-text)))
              ;; Not sent back to Emacs, which has it.
              (assert-false (requests))
-             ;; Undone in the designer (its button: the keyboard is in the App field, whose
+             ;; Undone in the designer (from its outline: the keyboard is in the App field, whose
              ;; Command-Z undoes its own typing): back in the running app, and in Emacs's buffer.
-             (m:click session :id :undo :within :toolbar)
+             (m:click session :id :row-plus)
+             (m:press-key session "z" :modifiers '(:shortcut))
              (assert-equal "Add one" (s:node-name (inner :plus)))
              (let ((request (first (requests))))
                (assert-eq :replace-view (getf request :op))
@@ -780,16 +781,43 @@ ACROSS of the way along it."
         (emacs-gone)
         (views:set-view 'tiny-view *tiny-view*)))))
 
-(define-test the-designers-bar-is-in-design-alone-and-its-file-menu-in-every-mode ()
+(define-test the-designers-commands-are-its-menu-its-keys-and-the-title-bars-package ()
   (multiple-value-bind (screen session) (open-studio)
-    ;; In Design, without a Save of its own: the title bar has it.
-    (assert-true (shown-p session :toolbar))
-    (assert-true (shown-p session :undo :toolbar))
-    (assert-false (shown-p session :save :toolbar))
-    (dolist (mode '("WIRE" "DEBUG" "THEME" "AGENT"))
-      (to-mode session mode)
-      (assert-false (shown-p session :toolbar) mode)
-      (assert-equal '("File") (menu-titles screen) mode))))
+    (flet ((choose (item)
+             (core:handle-event (screen-app screen)
+                                (core:make-menu-event :timestamp 0 :menu "File" :item item))
+             (dotimes (i 3) (draw screen))))
+      ;; No bar of the designer's, in any mode; its File menu in every one.
+      (dolist (mode '("WIRE" "DEBUG" "THEME" "AGENT" "DESIGN"))
+        (to-mode session mode)
+        (assert-false (shown-p session :toolbar) mode)
+        (assert-equal '("File") (menu-titles screen) mode))
+      ;; The package, a word of the title bar: pressed, a field that has the keyboard, in which
+      ;; another is typed; Return, a word again.
+      (assert-equal "VIEW ■ SIGN-IN ■ CL-USER ■ NOT SAVED" (words-of session :where))
+      (m:click session :id :package-word)
+      (assert-true (s:node-property (m:find-node session :id :package) :focused))
+      (dotimes (i (length "cl-user")) (m:press-key session :backspace))
+      (m:type-text session "almighty-bolt-studio/t/studio")
+      (m:press-key session :return)
+      (assert-false (shown-p session :package))
+      (assert-equal "VIEW ■ SIGN-IN ■ STUDIO ■ NOT SAVED" (words-of session :where))
+      ;; Delete takes the selected widget out of the view, but not while a field has the
+      ;; keyboard: there it is the field's, even at the start of its text, where it changes
+      ;; nothing.
+      (m:click session :id :forgot :within :canvas)
+      (m:click session :id :option-text)
+      (m:press-key session :home)
+      (m:press-key session :backspace)
+      (assert-true (shown-p session :forgot :canvas))
+      (m:click session :id :forgot :within :canvas)
+      (m:press-key session :backspace)
+      (assert-false (shown-p session :forgot :canvas))
+      ;; File > Open View…: the image's views; one pressed is opened, live.
+      (choose "Open View…")
+      (m:click session :id (list :open-view-choice "almighty-bolt-studio/t/studio::tiny-view"))
+      (assert-false (shown-p session :open-view-dialog))
+      (assert-true (search "TINY-VIEW" (words-of session :where))))))
 
 (define-test each-mode-has-its-panes-and-keeps-how-they-are-arranged ()
   (multiple-value-bind (screen session) (open-studio)
@@ -991,7 +1019,7 @@ window): its app, after a few frames."
            ;; The count's label taken out of the view: its wiring no longer fits, and a save would
            ;; drop the wire.
            (m:click session :id :count :within :canvas)
-           (m:click session :id :remove :within :toolbar)
+           (m:press-key session :backspace)
            (dotimes (i 3) (draw screen))
            (let ((status (status-of session)))
              (assert-true (search "1 WIRE ■ 2 PROBLEMS ■" status) status))
@@ -1543,7 +1571,8 @@ its spaces, with START."
                ;; drop the wire; the app on the canvas shows its frame failing, and the studio goes on.
                (m:click session :id (list :wire-row :said))
                (to-mode session "DESIGN")
-               (m:click session :id :remove)
+               (m:click session :id :row-said)
+               (m:press-key session :backspace)
                (assert-equal (list (list "STUDIO.LISP" (format nil "Saving would drop :said, which ~a ~
                                                                     wires. Keep it, or rename the wire too."
                                                                (format nil "~a:7" (file-namestring file))))

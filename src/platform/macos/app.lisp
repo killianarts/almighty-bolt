@@ -138,8 +138,8 @@ frame of the key window."
 
 (defun install-menu (app &optional own)
   "The main menu every Mac app has: the application's menu (hiding it and the others, and Quit),
-the app's OWN menus (NSMenu objects), Edit (undo, redo, cut, copy, paste and select all, which reach
-the app as their shortcuts' keys do) and Window (minimize, zoom and close). When the application does not end the process, Quit closes
+the app's OWN menus (NSMenu objects), Edit (undo, redo, cut, copy, paste, delete and select all, which
+reach the app as their keys do) and Window (minimize, zoom and close). When the application does not end the process, Quit closes
 the windows instead: it may not take the Lisp that a person is working in with it."
   (let ((menu-bar (objc:msg-send :id (objc:msg-send :id (objc:objc-class "NSMenu") "alloc") "init")))
     (add-menu menu-bar
@@ -160,6 +160,8 @@ the windows instead: it may not take the Lisp that a person is working in with i
                          (menu-item "Cut" "cut:" "x")
                          (menu-item "Copy" "copy:" "c")
                          (menu-item "Paste" "paste:" "v")
+                         ;; With no shortcut of its own: the Delete key reaches the app as any key.
+                         (menu-item "Delete" "delete:" "" 0)
                          (menu-item "Select All" "selectAll:" "a")))
     (let ((window (add-menu menu-bar
                             (make-menu "Window"

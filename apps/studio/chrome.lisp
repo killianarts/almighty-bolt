@@ -35,15 +35,18 @@
 
 (defun words (id parts &key (color :dim-text) (bright 1) tooltip)
   "PARTS, a list of strings, in a row with the separator between them: the one at BRIGHT (an index,
-or NIL) in the text's colour, the rest in COLOR. TOOLTIP is said by the last."
+or NIL) in the text's colour, the rest in COLOR. TOOLTIP is said by the last. A part that is a
+function draws itself there (a word that can be pressed)."
   (bolt:row (:id id :gap 8 :cross-align :center)
     (loop :for (part . more) :on parts
           :for i :from 0
           :do (unless (zerop i)
                 (bolt:label +separator+ :id (list :separator i) :font +small+ :color :dim-text))
-              (bolt:label (caps part) :id (list :part i) :font +small+
-                                      :color (if (eql i bright) :text color)
-                                      :tooltip (and (null more) tooltip)))))
+              (if (functionp part)
+                  (funcall part)
+                  (bolt:label (caps part) :id (list :part i) :font +small+
+                                          :color (if (eql i bright) :text color)
+                                          :tooltip (and (null more) tooltip))))))
 
 (defparameter +kana+
   '((:palette-heading "Catalogue" "カタログ") (:views-heading "Views" "ビュー")

@@ -688,6 +688,8 @@ Undo takes back, and returns NIL, or what is wrong (no such widget, the id taken
                    (drafts (make-hash-table :test 'equal))
                    (saving nil)
                    (opening nil)
+                   ;; Whether the dialog of the image's views to open one (File > Open View…) is up.
+                   (choosing-view nil)
                    (status "")
                    ;; The views before this one, the last first, and those undone, the next first.
                    ;; A view is never changed, so each is the whole of what it was.
@@ -726,7 +728,24 @@ Undo takes back, and returns NIL, or what is wrong (no such widget, the id taken
                    ;; A save that would drop wires, waiting for the person to say Save Anyway: the
                    ;; path and the name it would be saved as, and what it would drop.
                    (save-asked nil))
-    (labels ((make-live ()
+    (labels ((removable-p ()
+               "True if a widget is selected that can be taken out: any but the view's own."
+               (and selected (not (eq selected (designer-view:node-id view)))
+                    (designer-view:find-by-id view selected) t))
+             (remove-selected ()
+               (change (designer-view:remove-node view selected))
+               (select nil))
+             (package-field (&key font (width 180) focus plain)
+               "The field of the package the view is saved in, marked when this Lisp has none of
+that name. Returns whether Return was pressed in it."
+               (multiple-value-bind (text edited submitted)
+                   (bolt:text-field package :id :package :width width :font font :focus focus
+                                            :plain plain :labelled-by :package-label
+                                            :tooltip "The package the view is saved in"
+                                            :invalid (not (find-package (string-upcase package))))
+                 (when edited (setf package text))
+                 submitted))
+             (make-live ()
                "Make the view, as it is now, the live view in the image, and say what of the code
 that wires it no longer fits."
                (when live
@@ -855,13 +874,14 @@ longer has: then ask first (Save Anyway does it)."
           (bolt:column (:id :toolbar-part :cross-align :stretch)
             ;; The File menu, and the dialogs below, whether the bar is shown or not (the studio
             ;; shows it in one of its modes, and has a Save of its own).
-            (let ((menu (bolt:app-menu "File" '(("New" :key #\n) ("Open…" :key #\o) :separator
-                                                ("Save…" :key #\s)))))
+            (let ((menu (bolt:app-menu "File" '(("New" :key #\n) "Open View…" ("Open…" :key #\o)
+                                                :separator ("Save…" :key #\s)))))
               (flet ((new () (setf live nil file nil)
                          (change (designer-view:form-node +empty+))
                          (setf status "" name "view")
                          (select nil)))
                 (cond ((equal menu "New") (new))
+                      ((equal menu "Open View…") (setf choosing-view t))
                       ((equal menu "Open…") (setf opening t))
                       ((equal menu "Save…") (save)))
                 (when shown
@@ -882,24 +902,30 @@ longer has: then ask first (Save Anyway does it)."
                         (setf opening t))
                       (when (and save-button (bolt:button "Save…" :id :save))
                         (save))
-                      (when (bolt:button "Remove" :id :remove
-                                                  :enabled (and selected
-                                                                (not (eq selected (designer-view:node-id view)))
-                                                                t))
-                        (change (designer-view:remove-node view selected))
-                        (select nil))
+                      (when (bolt:button "Remove" :id :remove :enabled (removable-p))
+                        (remove-selected))
                       (when (bolt:button "Undo" :id :undo :enabled (and undo t))
                         (step-back))
                       (when (bolt:button "Redo" :id :redo :enabled (and redo t))
                         (step-forward))
                       (bolt:label "Package" :id :package-label)
-                      (multiple-value-bind (text edited)
-                          (bolt:text-field package :id :package :width 180
-                                                   :labelled-by :package-label
-                                                   :invalid (not (find-package (string-upcase package))))
-                        (when edited (setf package text)))
+                      (package-field)
                       (bolt:label status :id :status))))))
-            ;; The dialogs, which float.
+            ;; The dialogs, which float. The views the image has, to open one live.
+            (when choosing-view
+              (when (bolt:dialog (:id :open-view-dialog :open t :title "Open View")
+                      (let ((names (sort (views:view-names) #'string< :key #'view-title)))
+                        (if names
+                            (dolist (symbol names)
+                              (when (bolt:button (view-title symbol)
+                                                 :id (list :open-view-choice (view-title symbol)))
+                                (setf choosing-view nil)
+                                (open-view symbol)))
+                            (bolt:paragraph "The image has no views yet." :id :no-views)))
+                      (when (bolt:button "Cancel" :id :open-view-cancel)
+                        (setf choosing-view nil)))
+                ;; Escape.
+                (setf choosing-view nil)))
             (let ((path (bolt:save-file-dialog :id :save-panel :show saving :types '("lisp")
                                                :name (format nil "~(~a~).lisp" name))))
               (setf saving nil)
@@ -1044,6 +1070,11 @@ longer has: then ask first (Save Anyway does it)."
             (unless (eq now selected)
               (select now))))
         (lambda ()
+          ;; Delete (or the Edit menu's): the selected widget out of the view. A field that has the
+          ;; keyboard takes the key first, so it does not reach here while someone types.
+          (when (and (or (bolt:shortcut #\Backspace) (bolt:shortcut bolt:+key-delete-forward+))
+                     (removable-p))
+            (remove-selected))
           (when (bolt:shortcut #\z :shortcut)
             (step-back))
           (when (bolt:shortcut #\z :shortcut :shift)
@@ -1102,7 +1133,10 @@ longer has: then ask first (Save Anyway does it)."
                 (t (clrhash drafts)
                    (change (designer-view:with-id view old new))
                    (setf selected new)
-                   nil)))))))
+                   nil)))
+        ;; For a tool beside it (the studio's title bar): the package field.
+        (lambda (&key font (width 180) focus plain)
+          (package-field :font font :width width :focus focus :plain plain))))))
 
 (defun make-designer ()
   "The GUI designer in a window of its own: its toolbar over its parts side by side."

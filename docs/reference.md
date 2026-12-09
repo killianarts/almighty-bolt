@@ -232,10 +232,11 @@ the menu bar's (Command-H, -M, -Q and -W; Windows has none of these) never reach
 while the pane is the active one, so two editors side by side do not both undo.
 
 The window has the menu bar of a Mac app: the application's menu (Hide, Hide
-Others, Show All, Quit), Edit (Undo, Redo, Cut, Copy, Paste, Select All) and
-Window (Minimize, Zoom, Close). A command of the Edit menu, chosen with the
-pointer or by its shortcut, reaches the app as its shortcut's key, so it does
-what that key does in whatever has the keyboard. In a Lisp you work in
+Others, Show All, Quit), Edit (Undo, Redo, Cut, Copy, Paste, Delete, Select
+All) and Window (Minimize, Zoom, Close). A command of the Edit menu, chosen with
+the pointer or by its shortcut, reaches the app as its shortcut's key (Delete as
+the Delete key, Backspace), so it does what that key does in whatever has the
+keyboard. In a Lisp you work in
 (`open-app`), Quit closes every window and leaves the Lisp running. A window on
 Windows has a menu bar only for the app's own menus (see [Menus](#menus) and
 [On Windows](#on-windows)).
@@ -286,7 +287,9 @@ semantic tree it is a `:text-area` with the text as its value and `:caret`,
 `set-value` type a line feed as Return.
 
 A text field given `:placeholder` shows it, dimmed, while it is empty: what to
-type there (`:placeholder "Search widgets"`).
+type there (`:placeholder "Search widgets"`). On a frame its `:focus` is true it
+takes the keyboard, as a press on it would: a field that has just appeared for
+typing, in place of a word that was pressed to edit it.
 
 A text field or a text area given `:plain t` is drawn as its text alone, with
 no box, until it has the keyboard (or, a text field, is `:invalid`): a value in
@@ -1027,8 +1030,8 @@ Window. An item is a string, `:separator`, or `(string :key char :shift bool :op
 one with a shortcut: Command and the key, with Shift or Option (Control on Windows, with Shift or Alt). It returns the item chosen (its
 string) on the frame it is chosen, from the menu or by its shortcut, and otherwise `nil`. The menu
 bar has the menus of the window that has the keyboard, as that window's last frame described them;
-it is made again only when they change. Edit and Window are the system's: Undo, Cut, Copy, Paste
-and Select All reach the app as their shortcuts' keys do.
+it is made again only when they change. Edit and Window are the system's: Undo, Cut, Copy, Paste,
+Delete and Select All reach the app as their keys do.
 
 ## When a frame fails
 

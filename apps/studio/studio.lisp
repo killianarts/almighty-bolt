@@ -115,7 +115,8 @@ a bar of three parts, the latest on the right, and the last in words."
                       :id :frames-summary :font :code)))))
 
 (defun make-studio ()
-  (multiple-value-bind (toolbar widgets canvas options view-keys open-view about save select rename)
+  (multiple-value-bind (toolbar widgets canvas options view-keys open-view about save select rename
+                        package-field)
       (gui-designer:designer-parts)
     (multiple-value-bind (settings preview theme-keys) (theme-designer:designer-parts)
       (let ((repl (repl:make-repl)))
@@ -144,7 +145,10 @@ a bar of three parts, the latest on the right, and the last in words."
                          (bottom-size 200)
                          (bottom-layout +bottom-layout+)
                          ;; What each pane's header says, which its tab draws before the pane.
-                         (header-counts (make-hash-table)))
+                         (header-counts (make-hash-table))
+                         ;; Whether the package in the title bar is a field being typed in (:focus
+                         ;; on the frame it becomes one, to give it the keyboard).
+                         (editing-package nil))
           (lambda ()
             ;; Point in Emacs on a view's widget: that view, live, with it selected.
             (multiple-value-bind (name id) (emacs:take-selection)
@@ -381,7 +385,23 @@ a bar of three parts, the latest on the right, and the last in words."
                  (let ((chrome:*header-counts* header-counts))
                   (bolt:column (:id :studio :fill t :cross-align :stretch)
                     (multiple-value-bind (now save-pressed run-pressed)
-                        (title-bar:title-bar mode facts app-name (and constructor t))
+                        (title-bar:title-bar
+                         mode facts app-name (and constructor t)
+                         ;; The package the view is saved in, pressed to type another; Return
+                         ;; or Escape, back to its word.
+                         (lambda (word)
+                           (cond (editing-package
+                                  (let ((submitted (funcall package-field
+                                                            :font chrome:+small+ :width 200
+                                                            :plain t
+                                                            :focus (eq editing-package :focus))))
+                                    (setf editing-package
+                                          (if (or submitted (bolt:shortcut #\Escape)) nil t))))
+                                 ((bolt:pressable (:id :package-word :radius 2
+                                                   :tooltip "The package the view is saved in: press to change it")
+                                    (bolt:label (chrome:caps word) :id :package-words
+                                                                   :font chrome:+small+ :color :dim-text))
+                                  (setf editing-package :focus)))))
                       (setf mode now)
                       (when save-pressed
                         (funcall save))
@@ -389,10 +409,11 @@ a bar of three parts, the latest on the right, and the last in words."
                         (funcall *open-window* constructor :title app-name
                                                            :width (getf facts :width)
                                                            :height (getf facts :height))))
-                    ;; The designer's bar in Design, without a Save (the title bar has it); in every
-                    ;; mode, what else it does: it takes up a view typed in Emacs, has the File menu,
-                    ;; and draws the dialogs Save asks with.
-                    (funcall toolbar :shown (eq mode :design) :save-button nil)
+                    ;; Not the designer's bar, whose commands are the File menu, Edit > Delete, Undo
+                    ;; and Redo by their keys, and the package in the title bar; but what else it
+                    ;; does, in every mode: it takes up a view typed in Emacs, has the File menu,
+                    ;; and draws the dialogs Save and Open View ask with.
+                    (funcall toolbar :shown nil :save-button nil)
                     ;; Each part in a container of its own, so that ids of the two designers do not
                     ;; meet; a stack, which gives what is in it the room it has (a column would give
                     ;; a child with no flex as much height as it likes, and a part's own flex would

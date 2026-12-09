@@ -14,6 +14,8 @@ are not listed.
 
 ### Added
 
+- The studio has no tool bar row, as the prototype has none: the GUI designer's commands are the File menu (New, Open View…, Open…, Save…), Undo and Redo by their keys and the Edit menu, Delete for the selected widget, and the package a word of the title bar's breadcrumb, pressed to type another ([0.3](docs/releases/dev.md#the-studio-without-a-tool-bar)).
+- Edit > Delete on a Mac, which gives the app the Delete key as the menu's other commands give theirs; `:focus` on `text-field`, to give it the keyboard ([0.3](docs/releases/dev.md#the-studio-without-a-tool-bar)).
 - The studio's catalogue and outline are drawn as the prototype draws them: tiles three to a row with an icon and the kind in capitals, groups headed "INPUT ■ 11", the person's own views under YOURS, a search that says what to type; the outline's rows the kind dim, the id, and a container's count at the right ([0.3](docs/releases/dev.md#the-studios-catalogue-and-outline-as-its-design)).
 - `:row` on `tree` (the app draws each row, which keeps its label as its name) and `:placeholder` on `text-field` ([0.3](docs/releases/dev.md#the-studios-catalogue-and-outline-as-its-design)).
 - The studio's inspector is drawn as the prototype draws it: the kind of what is selected large, its id, and whether the code wires it; its options a table of name, value and where the value comes from; the container it is in and where in it, over its gap and alignments; the wiring's code without a box, and whether it was checked against the view ([0.3](docs/releases/dev.md#the-studios-inspector-as-its-design)).

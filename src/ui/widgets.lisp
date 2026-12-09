@@ -1225,11 +1225,13 @@ field was laid out last."
 
 (defun text-field (string
                    &key (id (required-id 'text-field)) tooltip labelled-by
-                     (width 180) invalid (enabled t) (flex 0) font plain placeholder)
+                     (width 180) invalid (enabled t) (flex 0) font plain placeholder focus)
   "An editable line showing STRING, in FONT (see LABEL; the theme's body font if not given). Returns the text now, whether the person changed it this
 frame, and whether Return was pressed. A PLAIN field is drawn as its text alone, with no box, until it
 has the keyboard (or is INVALID): a value in a table that is edited where it is shown. PLACEHOLDER
-is what an empty field shows, dimmed, until something is typed: what to type there. The shortcut key (Command on a Mac, Control elsewhere) with C,
+is what an empty field shows, dimmed, until something is typed: what to type there. On a frame FOCUS
+is true the field takes the keyboard, as a press on it would: a field that has just appeared for
+typing (a word pressed to edit it). The shortcut key (Command on a Mac, Control elsewhere) with C,
 X and V copies, cuts and pastes (a line break that is pasted becomes a space). Pass what it returned back in the next frame; if the
 application passes something else, that is what is shown."
   (let* ((ui ui:*ui*)
@@ -1252,6 +1254,8 @@ application passes something else, that is what is shown."
           (field-state-placeholder state) (or placeholder "")
           (box:box-data box) state
           (box:box-flex box) (float flex 1f0))
+    (when (and enabled focus (/= (ui:ui-focus ui) key))
+      (setf (ui:ui-focus ui) key))
     (when enabled
       (ui:want-cursor ui key :text)
       (let ((x (ui:ui-pointer-x ui)))

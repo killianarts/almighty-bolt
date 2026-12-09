@@ -118,6 +118,15 @@ Over the studio is its title bar, as the prototype draws it: its name; the modes
 
 Down the left of the studio is its rail: a dot that is green while a view is live, and, turned to read upwards, the mode, the view and how many widgets it has. The designer's sections have the studio's headers, a title, its kana, a line and a count, as "CATALOGUE カタログ ── 27". Under the panes, in every mode, is a bottom panel of its own panes, which the person arranges and makes taller: the REPL, the problems (what does not fit between the live view and the code that wires it, counted on its tab), the events and the agent. Along the bottom, the status bar says what was last done, where the view is saved, how many of its widgets are wired, how many problems there are and how many steps Undo can take back. The GUI designer's parts take `*heading*`, a function that draws their headings, which the studio gives.
 
+### The studio without a tool bar
+
+The prototype has no tool bar under the title bar, and now the studio has none. What the GUI designer's bar did is elsewhere. The File menu has New, Open View… (a dialog of the views the image has, to open one live), Open… and Save…. Undo and Redo are Command-Z and Command-Shift-Z, or the Edit menu's, and reach the designer last used, as before. Delete, or Edit > Delete, takes the selected widget out of the view; a field with the keyboard takes the key first, so typing never removes a widget. The package the view is saved in is a word of the title bar's breadcrumb: pressed, it is a field to type another in, and Return makes it a word again. The GUI designer's own window keeps its bar, with Delete and Open View… too.
+
+From the library:
+
+- A Mac's Edit menu has Delete, which gives the app the Delete key (Backspace), as Undo gives it Command-Z.
+- `text-field` takes `:focus`: on a frame it is true, the field takes the keyboard, as a press would give it.
+
 ### The studio's catalogue and outline as its design
 
 The catalogue is tiles, three to a row, each with an icon and its kind in small capitals inside a thin edge, under group headers such as "INPUT ■ 11"; the views the person has made are their own group, YOURS. The search says what to type in it. The catalogue scrolls by itself, so the outline under it shows whole, as in the prototype. The outline's rows say each widget's kind dim, its id, and for a container how many widgets are in it at the right end; the selected row is filled, its words in the colour that reads on it. The icons are the studio's, from `apps/studio/images/icon/` (`NAME.png`, or `NAME@2x.png` for a sharper one); a kind whose icon has no file yet shows a small square. The GUI designer gives its parts a hook for them, `*tile-icon*`, as it gives `*heading*`.

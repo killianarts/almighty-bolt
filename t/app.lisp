@@ -3692,6 +3692,7 @@ left, left to right."
                         ("Cut" "cut:" #\x ,core:+modifier-super+)
                         ("Copy" "copy:" #\c ,core:+modifier-super+)
                         ("Paste" "paste:" #\v ,core:+modifier-super+)
+                        ("Delete" "delete:" #\Backspace 0)
                         ("Select All" "selectAll:" #\a ,core:+modifier-super+))
                 :do (let ((item (item "Edit" title)))
                       (assert-true (plusp item) title)
@@ -4692,6 +4693,32 @@ process.)"
     (assert-equal "Wrapped" (s:node-name (node-of screen :wrapped)))
     (m:set-value session t :id :wrapped)
     (assert-equal "Ada One 1 T" (text-in screen :said))))
+
+;;; --- a word pressed to edit it, as a field that has the keyboard ---
+
+(defun make-editable-word ()
+  (session-let ((word "pear") (editing nil))
+    (lambda ()
+      (column (:id :page :gap 8)
+        (if editing
+            (multiple-value-bind (text edited submitted)
+                (text-field word :id :word-field :tooltip "The word"
+                                 :focus (eq editing :focus))
+              (declare (ignore edited))
+              (setf word text
+                    editing (if submitted nil t)))
+            (when (button word :id :word)
+              (setf editing :focus)))))))
+
+(define-test a-field-asked-to-takes-the-keyboard ()
+  (let* ((screen (show 'make-editable-word))
+         (session (screen-session screen)))
+    ;; Pressed, the word is a field that has the keyboard: what is typed goes into it.
+    (m:click session :id :word)
+    (assert-true (s:node-property (node-of screen :word-field) :focused))
+    (m:type-text session "s")
+    (m:press-key session :return)
+    (assert-equal "pears" (text-in screen :word))))
 
 ;;; --- a frame built again for what it learned late ---
 

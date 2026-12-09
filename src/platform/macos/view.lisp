@@ -142,6 +142,14 @@ high-contrast dark appearance is dark too.)"
 (define-edit-command view-paste #\v 9)
 (define-edit-command view-select-all #\a 0)
 
+(objc:define-callback view-delete sb-alien:void
+    ((self sb-alien:unsigned-long) (cmd sb-alien:unsigned-long) (sender sb-alien:unsigned-long))
+  "Edit > Delete: the app is given the Delete key (Backspace, 51), with nothing held."
+  (let ((view (view-of self)))
+    (funcall (metal-view-event-handler view)
+             (event:make-key-event :timestamp (clock:now-ns) :kind :down :logical-key #\Backspace
+                                   :physical-key 51 :modifiers 0))))
+
 ;;; Answers to AppKit's questions about the view
 
 (objc:define-callback view-yes sb-alien:unsigned-char
@@ -448,6 +456,7 @@ out when it is asked, so that a window that was moved is where it is."
              ("cut:" "v@:@" view-cut)
              ("copy:" "v@:@" view-copy)
              ("paste:" "v@:@" view-paste)
+             ("delete:" "v@:@" view-delete)
              ("selectAll:" "v@:@" view-select-all)
              ;; NSTextInputClient
              ("insertText:replacementRange:" "v@:@{_NSRange=QQ}" view-insert-text)

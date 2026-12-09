@@ -23,22 +23,27 @@
 (my-app/views/login) by the file's name."
   (subseq name (1+ (or (position #\/ name :from-end t) -1))))
 
-(defun breadcrumb (about app-name)
+(defun breadcrumb (about app-name &optional package-part)
   "The parts of where the person is: the view, the app (the package of the app being run, by its
 name, if there is one, or else the view's), and the view's file, as ABOUT (the GUI designer's)
-says. A view not saved has no file."
-  (let ((file (getf about :file)))
+says. A view not saved has no file. With no app run, the view's package is drawn by PACKAGE-PART
+(a function of its word), if given, where it can be changed."
+  (let ((file (getf about :file))
+        (package (short-package (if (plusp (length app-name))
+                                    (subseq app-name 0 (or (position #\: app-name) (length app-name)))
+                                    (getf about :package)))))
     (list "View"
           (getf about :name)
-          (short-package (if (plusp (length app-name))
-                             (subseq app-name 0 (or (position #\: app-name) (length app-name)))
-                             (getf about :package)))
+          (if (and package-part (zerop (length app-name)))
+              (lambda () (funcall package-part package))
+              package)
           (if file (file-namestring file) "not saved"))))
 
-(defun title-bar (mode about app-name runnable)
+(defun title-bar (mode about app-name runnable &optional package-part)
   "Draw the title bar in MODE (one of +MODES+), for what ABOUT (the GUI designer's) says is being
-designed and the app run by APP-NAME. Run Window is enabled if RUNNABLE. Returns the mode now, and
-whether Save and whether Run Window was pressed."
+designed and the app run by APP-NAME. Run Window is enabled if RUNNABLE. PACKAGE-PART draws the
+view's package in the breadcrumb (see BREADCRUMB). Returns the mode now, and whether Save and
+whether Run Window was pressed."
   (let ((chosen mode) (save nil) (run nil))
     (bolt:column (:id :studio-title :cross-align :stretch)
       (bolt:panel (:id :title-bar :color :background :radius 0 :left 16 :right 12 :height 44)
@@ -53,7 +58,7 @@ whether Save and whether Run Window was pressed."
             (when changed
               (setf chosen (first (nth index +modes+)))))
           (bolt:spacer)
-          (chrome:words :where (breadcrumb about app-name))
+          (chrome:words :where (breadcrumb about app-name package-part))
           (bolt:spacer)
           ;; The Lisp the studio runs in; the dot is green while a view is live in it (an edit
           ;; changes the running app as it is made), which its help says in words.
