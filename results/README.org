@@ -33,9 +33,9 @@ prints.
   from one run to the next by a factor of two or three.
 - =:overhead= (=make bench-overhead=): what the instrumentation adds to a build, with it off and
   on, in each script and on the null baseline (=bench/null=) through the host. The clock ticks
-  in 41.7 ns steps (24 MHz), so a difference of one or two ticks is all that can be seen at
-  0.7 us.
-- =:app= (=make bench-app=, after =make image=): from outside, for the executable running a
+  in 41.7 ns steps (24 MHz, on the Mac and on the Windows machine measured so far), so a
+  difference of one or two ticks is all that can be seen at 0.7 us.
+- =:app= (=make bench-app=, after =make image=, on macOS only): from outside, for the executable running a
   task in a window: the time from starting it to its first presented frame (=:startup=, the
   first launch and then =:repetitions= - 1 more), the frames drawn, CPU and idle wakeups of ten
   seconds in which nothing happens (after it has drawn nothing for three seconds: =:idle=), the
@@ -49,6 +49,66 @@ prints.
 - =:compile= (=make bench-compile=): seconds to compile the library, the 7GUIs models and the
   seven apps from an empty cache, and to compile again after touching one file of the library
   and one of an app.
+
+* Platforms
+The harness runs on macOS and on Windows. =make= is the Mac's; on Windows each target is the
+=sbcl= line it runs, =bench/run.lisp= with =WHICH= (=results=, =overhead=, =compile=) and the other
+settings in the environment. Three things differ on Windows:
+
+- =:host=: Direct3D queues the commands and nothing waits for the GPU, and the host has no GPU time
+  to report. A frame is the build and the encoding; its wait and GPU time are 0. A Windows host
+  frame is not to be compared with a Mac one.
+- =:machine= comes from CIM and also has =:machine-type=: an x64 SBCL on an ARM64 Windows runs
+  emulated, and its numbers are not the machine's.
+- =:app= is not there: it measures with =ps= and =top=.
+
+* Windows: the first numbers, and why they differ
+No Windows record is in this directory. The only Windows numbers so far are of a virtual machine:
+Windows 11 on ARM64 under VMware, with 4 cores of the Mac it runs on (an M2 Pro, Mac14,10), ARM64
+SBCL 2.6.4, measured on 2026-12-09. They say what the port costs, not what a Windows PC does.
+
+| Build of a frame (=:headless=, median) | VM, 10 after 3 | Mac, 3 after 1 |
+|----------------------------------------+----------------+----------------|
+| counter, counter-clicks                | 3.9 us         | 2.7 us         |
+| cells, cells-edit                      | 40.5 us        | 35.8 us        |
+| dashboard, dashboard-run               | 121 us         | 116 us         |
+| editor, editor-session                 | 220 us         | 199 us         |
+| rows, rows-scroll                      | 81 us          | 72 us          |
+
+The instrumentation adds 0.3 to 0.7 us to a build on the VM. The library compiles from nothing
+in 9.3 s (4.5 s on the Mac), and again after a change to =src/ui/widgets.lisp= in 2.5 s (1.1 s).
+
+Where the difference comes from, found by timing small kernels the same way on both (medians of
+11 runs, after 3):
+
+- Not the cores, nor the Lisp's version. The work is on one thread. A square root costs the same
+  on both (1.77 ms against 1.76 for two million), so the VM runs plain arithmetic at the
+  processor's speed, and on the Mac's performance cores: generic dispatch is 18.7 ms against
+  17.3, where the Mac's efficiency cores take 65.6. SBCL 2.6.3 and 2.6.10 on the Mac time the
+  same.
+- SBCL on Windows is built with safepoints (=:sb-safepoint=). With no Unix signals to stop a
+  thread for the collector, every function and every loop's way back reads a guard page: one
+  more instruction at the start of each function. Code that calls a lot pays most: function
+  calls are 25% slower, allocating and sorting 29%, dispatch 8%. This is most of the frame's
+  difference, since a frame finds its lines of text already shaped.
+- The collector costs about 4 times as much. Compiling =src/ui/widgets.lisp= conses about the same
+  on both (0.23 GB against 0.21) and takes 0.69 s against 0.37, of which collecting is 0.23 s
+  against 0.06. Writing first to 1 GB of fresh memory takes 1.1 to 4.0 s on the VM, against about
+  0.2 s on the Mac.
+- DirectWrite shapes a line more slowly. Measuring 2,000 strings never measured before takes 88 to
+  136 ms against 10 with Core Text. Making the IDWriteTextLayout costs little; the metrics, which
+  shape it, are about 27 us a string, and drawing it out adds nothing. A first frame and text
+  that changes every frame feel it; a frame that repeats its text does not.
+- Windows's =sin= is slow for large arguments (44 ms against 10 for two million; 10.7 against 7.6
+  where the argument is small). No frame computes it.
+- Not Defender: the compile cache in a folder Defender excludes compiles as fast as elsewhere.
+
+What these leave open is what the VM adds. The collector's cost and the price of fresh memory may
+be the virtual machine's (its pages are mapped twice) or Windows's own, and only a Windows PC
+tells them apart. So these benchmarks and kernels are to be run again on a real Windows machine
+before going further into Windows's speed, and before choosing what to work on: shaping with
+IDWriteTextAnalyzer in place of a whole text layout, the collector's settings, or what safepoints
+cost on real hardware.
 
 * Events
 The records from commit =49d2d9d= on count the events delivered before each frame. The records
