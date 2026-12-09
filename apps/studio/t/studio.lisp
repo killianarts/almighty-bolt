@@ -33,7 +33,7 @@
   (let* ((kept (core:make-kept-state))
          (instance (core:with-kept-state (kept)
                      (app:make-app-instance 'studio:make-studio)))
-         (screen (%make-screen instance (fake:make-fake-context :width 1440f0 :height 3000f0)
+         (screen (%make-screen instance (fake:make-fake-context :width 1728f0 :height 3000f0)
                                (core:make-display-list :capacity 65536) kept)))
     (draw screen)
     (values screen
@@ -740,6 +740,8 @@ ACROSS of the way along it."
       ;; whatever the pane: and at 200%, the same size in its own points, shown twice as large.
       (run-in-studio session 'make-tiny)
       (assert-eql 570f0 (app-width))
+      ;; (In a window wide enough for the zoom to show in the canvas's bar.)
+      (resize screen 1728)
       (m:set-value session "200%" :id :zoom)
       (dotimes (i 3) (draw screen))
       (assert-eql 570f0 (app-width))
@@ -830,12 +832,60 @@ ACROSS of the way along it."
       (assert-true (< (let ((b (s:node-bounds (m:find-node session :id :canvas-mode))))
                         (+ (first b) (third b)))
                       (first (s:node-bounds (m:find-node session :id :options-pane)))))
-      (resize screen 1440)
+      (resize screen 1728)
       ;; The window bar says the app run there, a field named by its help, and the view.
       (assert-true (inside-p :app-name :window-bar))
       (assert-equal "The app to run: the function that makes it"
                     (s:node-name (m:find-node session :id :app-name)))
       (assert-equal "SIGN-IN" (s:node-name (m:find-node session :id :window-view))))))
+
+(define-test the-canvass-tools-pick-find-a-widget-show-the-grid-and-the-data-and-run ()
+  (multiple-value-bind (screen session) (open-studio)
+    (flet ((on-p (id) (s:node-property (m:find-node session :id id) :selected))
+           (mode () (s:node-property (m:find-node session :id :canvas-mode) :selected))
+           (cross ()
+             ;; Where the backdrop's first cross is, and a point off it.
+             (destructuring-bind (x y w h) (s:node-bounds (m:find-node session :id :canvas-backdrop))
+               (declare (ignore w h))
+               (values (color-at screen (+ x 24) (+ y 24)) (color-at screen (+ x 5) (+ y 5))))))
+      (assert-equal "Pick a widget" (s:node-name (m:find-node session :id :pick-tool)))
+      ;; Pick is Design, and Run is Run: each is on while its mode is.
+      (assert-true (on-p :pick-tool))
+      (assert-false (on-p :run-tool))
+      (m:click session :id :run-tool)
+      (assert-eql 1 (mode))
+      (assert-true (on-p :run-tool))
+      (assert-false (on-p :pick-tool))
+      (m:click session :id :pick-tool)
+      (assert-eql 0 (mode))
+      ;; The grid, on and off.
+      (multiple-value-bind (mark off) (cross)
+        (assert-false (eql mark off))
+        (m:click session :id :grid-tool)
+        (draw screen)
+        (assert-false (on-p :grid-tool))
+        (assert-eql off (cross)))
+      ;; The eye: the app's own data, or the view's sample, as the bar's word says.
+      (assert-true (on-p :data-tool))
+      (m:click session :id :data-tool)
+      (assert-equal "SAMPLE DATA" (s:node-value (m:find-node session :id :canvas-data)))
+      (assert-false (on-p :data-tool))
+      ;; + is a button, not a toggle; it gives the catalogue's search the keyboard.
+      (assert-eql :none (getf (getf (m:find-node session :id :add-tool) :state) :selected :none))
+      (m:click session :id :add-tool)
+      (dotimes (i 2) (draw screen))
+      (assert-true (s:node-property (m:find-node session :id :palette-search) :focused))
+      ;; In a pane too narrow for them all (Wire's), the settings and then the tools are cut off;
+      ;; Design and Run show whole.
+      (to-mode session "WIRE")
+      (m:click session :id :canvas-pane)
+      (let ((run (ignore-errors (m:find-node session :id :run-tool))))
+        (assert-true (or (null run) (s:node-property run :hidden))))
+      (let ((tabs (m:find-node session :id :canvas-mode)))
+        (assert-false (s:node-property tabs :hidden))
+        (assert-true (<= (+ (first (s:node-bounds tabs)) (third (s:node-bounds tabs)))
+                         (let ((pane (s:node-bounds (m:find-node session :id :canvas-part))))
+                           (+ (first pane) (third pane)))))))))
 
 (define-test the-designers-commands-are-its-menu-its-keys-and-the-title-bars-package ()
   (multiple-value-bind (screen session) (open-studio)

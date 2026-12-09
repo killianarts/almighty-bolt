@@ -790,12 +790,17 @@ kept, and otherwise afresh, which is then kept."
                   :do (core:push-rect list (- cx (- 3 i)) (+ cy i -1) (+ 1 (* 2 (- 3 i))) 1 color)))))))
 
 (defun draw-pressable (box list x y)
-  "The background of a pressable: the theme's selected row for a toggle that is on, a button's colours
+  "The background of a pressable: its selected colour (the theme's selected row if none) for a toggle
+that is on, a button's colours
 for the look of a button, or its own colour (the panel's if none), mixed toward the text colour under
 the pointer and more so pressed; with the ring when it has the keyboard."
   (multiple-value-bind (state focused) (look-state box)
     (let* ((w (box:box-w box)) (h (box:box-h box)) (radius (box:box-n1 box))
-           (fill (cond ((= (box:box-n3 box) 2) (theme:theme-row-selected theme:*theme*))
+           (fill (cond ((= (box:box-n3 box) 2)
+                        (let ((aux (box:box-aux box)))
+                          (if (and aux (plusp (aref aux 0)))
+                              (round (1- (aref aux 0)))
+                              (theme:theme-row-selected theme:*theme*))))
                        ((= (box:box-n2 box) 1f0) (theme:button-color theme:*theme* state))
                        (t (let ((base (or (box:box-color box) (theme:theme-panel theme:*theme*))))
                             (case state

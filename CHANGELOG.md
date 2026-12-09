@@ -14,6 +14,8 @@ are not listed.
 
 ### Added
 
+- The studio's canvas has the prototype's tools at the start of its bar: pick a widget (Design), find one to add (the catalogue's search takes the keyboard), the backdrop's grid, the app's own data or the view's sample, and run (Run). The bar's settings and then the tools are cut off in a narrow pane; Design and Run always show ([0.3](docs/releases/dev.md#the-canvass-tools)).
+- `bolt:pressable` takes `:selected-color`, what a toggle is drawn on while it is on, where before it was always the theme's selected row ([0.3](docs/releases/dev.md#the-canvass-tools)).
 - The studio's title bar says whether a view is live in the image, the Lisp, and the app running there: IMAGE LIVE ■ SBCL 2.6.10 ■ MY-APP, as the prototype's ([0.3](docs/releases/dev.md#the-studios-repl-a-transcript)).
 - The studio's REPL is a transcript, as the prototype's: the prompt and what is being typed on the line after the last answer, not in a field under it; the rail stops above the bottom panel, which is as wide as the window ([0.3](docs/releases/dev.md#the-studios-repl-a-transcript)).
 - `bolt:*mark-color*` and `bolt:*tag-font*`: the colour a design surface or an app pane marks the selected widget with, and its tag's font; the studio marks it in the window's text colour, its tag in small capitals, as the prototype does ([0.3](docs/releases/dev.md#the-selection-marked-in-black-and-white)).

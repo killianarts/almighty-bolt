@@ -118,6 +118,14 @@ Over the studio is its title bar, as the prototype draws it: its name; the modes
 
 Down the left of the studio is its rail: a dot that is green while a view is live, and, turned to read upwards, the mode, the view and how many widgets it has. The designer's sections have the studio's headers, a title, its kana, a line and a count, as "CATALOGUE カタログ ── 27". Under the panes, in every mode, is a bottom panel of its own panes, which the person arranges and makes taller: the REPL, the problems (what does not fit between the live view and the code that wires it, counted on its tab), the events and the agent. Along the bottom, the status bar says what was last done, where the view is saved, how many of its widgets are wired, how many problems there are and how many steps Undo can take back. The GUI designer's parts take `*heading*`, a function that draws their headings, which the studio gives.
 
+### The canvas's tools
+
+The canvas's bar starts with five tools, as in the prototype. The arrow picks a widget (Design), and the triangle runs the app (Run); the one in use is white on black. The plus gives the catalogue's search the keyboard, to find a widget to add. The grid shows or hides the backdrop's crosses, and the eye switches between the app running with its own data and the view drawn with its sample's; each is bright while it is on and dim while it is off. Where the pane is too narrow for the whole bar, its settings are cut off first, then the tools; Design and Run always show. The catalogue's tiles have the studio's icons for the dropdown and scroll as well.
+
+From the library:
+
+- `bolt:pressable` takes `:selected-color`: what a toggle is drawn on while it is on. Without it, it is the theme's selected row, as before. A toggle that shows it is on by what is in it (an icon brighter than when off) can give its `:color` again here.
+
 ### The studio's REPL, a transcript
 
 The REPL reads as a terminal does: each form after its prompt, what it printed and returned under it, and the prompt again on the next line, where what you type goes, with no field drawn round it until it has the keyboard. The rail down the left now stops above the bottom panel, which runs the width of the window, as in the prototype. The bottom panel's chosen tab is underlined. Beside the dot, the title bar says IMAGE, or IMAGE LIVE while a view is live in it, then the Lisp, then the app running on the canvas, if there is one.

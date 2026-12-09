@@ -318,10 +318,10 @@ own icons; without one, or for a kind it has none for, a tile shows a small squa
           (bolt:panel (:id :square :width 12 :height 12 :radius 2 :color :background
                        :border-color '(:text :alpha 0.4)))))))
 
-(defun palette (view query)
+(defun palette (view query &key focus)
   "The widgets that can be added to VIEW, in groups, each with how many it shows, those whose names
 have QUERY in them; each is dragged with the id it will have in VIEW. Returns the kind of the one
-pressed, or NIL, and what is searched for, as typed."
+pressed, or NIL, and what is searched for, as typed. FOCUS true gives the search the keyboard."
   (let* ((pressed nil)
          (wanted (string-trim " " query))
          (entries (remove-if-not (lambda (entry)
@@ -333,7 +333,7 @@ pressed, or NIL, and what is searched for, as typed."
       (heading :palette-heading "Add" (length entries))
       (multiple-value-bind (text edited)
           (bolt:text-field query :id :palette-search :width 240 :labelled-by :palette-heading
-                                 :placeholder "Search widgets and views")
+                                 :placeholder "Search widgets and views" :focus focus)
         (when edited (setf query text)))
       (flet ((group (id title count)
                (small-caps (format nil "~a ■ ~d" title count) id))
@@ -999,11 +999,12 @@ longer has: then ask first (Save Anyway does it)."
                       (select nil))
                   (error (condition)
                     (setf status (format nil "Could not open ~a: ~a" path condition))))))))
-        (lambda (&key scroll)
+        (lambda (&key scroll find)
           ;; SCROLL: the catalogue scrolls in what room the outline under it leaves, for a pane as
-          ;; tall as the window (the studio's), rather than the two as tall as they are.
+          ;; tall as the window (the studio's), rather than the two as tall as they are. FIND true
+          ;; gives its search the keyboard.
           (flet ((catalogue ()
-                   (multiple-value-bind (kind typed) (palette view query)
+                   (multiple-value-bind (kind typed) (palette view query :focus find)
                      (setf query typed)
                      (when kind
                        (multiple-value-bind (new id) (added view selected kind)

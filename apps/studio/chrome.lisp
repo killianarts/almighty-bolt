@@ -16,6 +16,7 @@
            #:rail
            #:status-bar
            #:icon
+           #:tool
            #:tile-icon))
 
 (in-package #:almighty-bolt-studio/chrome)
@@ -153,20 +154,35 @@ showing the pane KEY: a header's line, and what the pane says its heading heads 
 
 (defconstant +grid-step+ 48 "How far apart the marks of the backdrop are, in points.")
 
-(defun backdrop (id)
+(defun backdrop (id &key (grid t))
   "What the studio shows the app on, as the prototype's canvas: the panel's grey, with a small cross
-every +GRID-STEP+ points. As large as the room it is given (a stack's)."
+every +GRID-STEP+ points (unless GRID is NIL). As large as the room it is given (a stack's)."
   (let ((fill (bolt:theme-color :panel))
         (mark (bolt:parse-color (studio-theme:tool-color :grid))))
     (bolt:canvas 3000 2000
                  (lambda (list context width height)
                    (declare (ignore context))
                    (bolt:push-rect list 0 0 width height fill)
-                   (loop :for x :from (/ +grid-step+ 2) :below width :by +grid-step+
+                   (when grid
+                    (loop :for x :from (/ +grid-step+ 2) :below width :by +grid-step+
                          :do (loop :for y :from (/ +grid-step+ 2) :below height :by +grid-step+
                                    :do (bolt:push-rect list (- x 2) y 5 1 mark)
-                                       (bolt:push-rect list x (- y 2) 1 5 mark))))
+                                       (bolt:push-rect list x (- y 2) 1 5 mark)))))
                  :id id)))
+
+(defun tool (id icon tooltip on &key (lit t))
+  "One of the canvas's tools: ICON's image (its name), and TOOLTIP its name. A toggle, on while ON is
+true, unless ON is :NONE (a button). On, it is white on black (in the dark) if LIT, as the tool in
+use is; otherwise it is only brighter than it is off, when it is dim. Returns true on the frame it is pressed."
+  (let* ((image (icon icon))
+         (selected (if (eq on :none) :none (and on t)))
+         (filled (and lit (eq on t)))
+         (ink (cond (filled :background) ((and (null on) (not lit)) :dim-text) (t :text))))
+    (bolt:pressable (:id id :tooltip tooltip :name tooltip :selected selected :radius 3 :all 4
+                     :color :background :selected-color (if filled :text :background))
+      (if image
+          (bolt:image image :id (list id :icon) :width 16 :height 16 :tint ink)
+          (bolt:panel (:id (list id :icon) :width 16 :height 16 :radius 0 :color ink))))))
 
 (defun pane-rule ()
   "The line across the top of a pane, under its header."
@@ -219,9 +235,9 @@ upwards."
 
 (defparameter +tile-icons+
   '(:button "cursor" :pressable "cursor" :text-field "terminal" :text-area "terminal"
-    :combo-box "terminal" :checkbox "grid" :switch "grid" :choice "grid" :dropdown "chevron"
+    :combo-box "terminal" :checkbox "grid" :switch "grid" :choice "grid" :dropdown "chevron-down"
     :slider "clock" :progress "clock" :spinner "clock" :list-box "layers" :tree "layers"
-    :column "layers" :stack "layers" :row "grid" :grid "grid" :scroll "chevron" :view "link")
+    :column "layers" :stack "layers" :row "grid" :grid "grid" :scroll "chevron-down" :view "link")
   "The icon of each kind's catalogue tile, as the prototype gives them; a kind not here, or whose icon
 has no file yet, shows the designer's square.")
 

@@ -390,7 +390,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                                       :id :star-about :size 12))
                     (setf starred (not starred)))
                   (note (format nil "~:[Not starred~;Starred~]." starred) :star-note)
-                  (call "(bolt:pressable (&key id tooltip (enabled t) selected name (look :plain) color border-color (border-width 1) border-dash shadow (radius 8) all left top right bottom (gap 0) (flex 0) width height min-width min-height max-width max-height) &body body)"
+                  (call "(bolt:pressable (&key id tooltip (enabled t) selected name (look :plain) color selected-color border-color (border-width 1) border-dash shadow (radius 8) all left top right bottom (gap 0) (flex 0) width height min-width min-height max-width max-height) &body body)"
                         :pressable-call)
                   (bolt:row (:id :spaced :fill t)
                     (bolt:label "Left" :id :left)

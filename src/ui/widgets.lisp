@@ -380,6 +380,13 @@ between rows."
   "The colour a label or a paragraph with no :color of its own is drawn in, or NIL for the theme's
 text. A pressable that looks like a button makes it the theme's button text, for what is in it.")
 
+(defun set-selected-color (box color)
+  "Keep COLOR (a colour, a theme's name for one, or NIL for the theme's selected row) as what BOX, a
+pressable, is drawn on while it is a toggle that is on: in its numbers, one more than the colour, so
+that 0 is none given."
+  (cond (color (setf (aref (box:box-aux-doubles box) 0) (+ 1d0 (theme:theme-color color))))
+        ((box:box-aux box) (setf (aref (box:box-aux box) 0) 0d0))))
+
 (defun begin-pressable (id tooltip enabled selected look color radius left top right bottom flex)
   "Open the box of a pressable and take the pointer and the keys a button takes. Returns the box,
 and true if it was clicked this frame."
@@ -419,7 +426,7 @@ and true if it was clicked this frame."
     (values box clicked)))
 
 (defmacro pressable ((&key id tooltip (enabled t) (selected :none) name (look :plain) color
-                        border-color (border-width 1) border-dash shadow
+                        selected-color border-color (border-width 1) border-dash shadow
                         (radius 8) all left top right bottom (gap 0) (flex 0)
                         width height min-width min-height max-width max-height)
                      &body body)
@@ -427,7 +434,8 @@ and true if it was clicked this frame."
 a background that answers the pointer. Returns true on the frame it is clicked (the pointer, or Space
 or Return with the keyboard on it). LOOK :BUTTON draws it in the theme's button colours, and what is in
 it in the button's text colour; :PLAIN (the default) on COLOR, or the theme's panel colour, a little
-darker or lighter under the pointer. SELECTED, if given, makes it a toggle that is on or off. NAME is
+darker or lighter under the pointer. SELECTED, if given, makes it a toggle that is on or off: on, it is
+drawn on SELECTED-COLOR, or the theme's selected row. NAME is
 what a screen reader calls it; by default the words of what is in it. SHADOW is a soft shadow under it,
 or several, and BORDER-DASH dashes its edge, as a panel's."
   (let ((box (gensym "BOX")) (clicked (gensym "CLICKED")) (looks (gensym "LOOK")))
@@ -437,6 +445,7 @@ or several, and BORDER-DASH dashes its edge, as a panel's."
                             (or ,left ,all 0) (or ,top ,all 0) (or ,right ,all 0) (or ,bottom ,all 0)
                             ,flex)
          (set-size-limits ,box ,width ,height ,min-width ,min-height ,max-width ,max-height)
+         (set-selected-color ,box ,selected-color)
          (setf (box:box-data ,box) ,name
                (box:box-border-color ,box) (theme:theme-color ,border-color)
                (box:box-border-width ,box) (float ,border-width 1f0)

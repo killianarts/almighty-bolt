@@ -133,6 +133,10 @@ a bar of three parts, the latest on the right, and the last in words."
                          ;; (:sample), and the appearance it is drawn in (NIL: the window's).
                          (data :live)
                          (look nil)
+                         ;; Whether the canvas's backdrop shows its grid, and true for the frame
+                         ;; after + is pressed: the catalogue's search takes the keyboard.
+                         (grid t)
+                         (find-widget nil)
                          ;; True for the frame after Edit in the View: the canvas and the options
                          ;; are brought to the front.
                          (to-canvas nil)
@@ -164,7 +168,7 @@ a bar of three parts, the latest on the right, and the last in words."
               (labels ((widgets-pane ()
                          ;; The catalogue, which scrolls, over the outline.
                          (bolt:column (:id :widgets-part :flex 1 :cross-align :stretch)
-                           (funcall widgets :scroll t))
+                           (funcall widgets :scroll t :find (shiftf find-widget nil)))
                          (funcall view-keys))
                        ;; The app being made, running on the canvas with its own data, or the view
                        ;; drawn alone (its sample data); in the theme the bar picks, or the window's,
@@ -173,7 +177,7 @@ a bar of three parts, the latest on the right, and the last in words."
                          ;; On the studio's backdrop, a grid of marks; the app's window in its
                          ;; own theme, in the middle, and what the canvas is under it.
                          (bolt:stack (:id :canvas-part :flex 1)
-                           (chrome:backdrop :canvas-backdrop)
+                           (chrome:backdrop :canvas-backdrop :grid grid)
                            (setf *running*
                                  (bolt:with-theme ((or look (bolt:appearance)))
                                    ;; The selection marked in the window's text colour, its tag
@@ -231,25 +235,45 @@ a bar of three parts, the latest on the right, and the last in words."
                                   (bolt:label text :id id :font chrome:+small+ :color :dim-text)))
                            (bolt:padding (:id :canvas-bar :left 8 :right 14 :flex 1)
                              (bolt:row (:id :canvas-bar-row :gap 8 :cross-align :center :fill t)
-                               ;; The settings take the room the tabs leave, and are cut off where
-                               ;; it ends (a narrow pane); Design and Run always show.
-                               (bolt:row (:id :canvas-settings :gap 8 :cross-align :center :flex 1
-                                          :max-width 2000 :main-align :center)
-                                 (word :canvas-window "WINDOW")
-                                 (funcall stage-size :font chrome:+small+ :plain t)
-                                 (separator 1)
-                                 (setf zoom (setting :zoom (mapcar #'first +zooms+)
-                                                     (mapcar #'second +zooms+) zoom
-                                                     "The zoom the app is shown at"))
-                                 (separator 2)
-                                 (word :canvas-theme-word "THEME")
-                                 (setf look (setting :canvas-theme '(":SYSTEM" ":LIGHT" ":DARK")
-                                                     '(nil :light :dark) look
-                                                     "The theme the app is drawn in"))
-                                 (separator 3)
-                                 (setf data (setting :canvas-data '("LIVE DATA" "SAMPLE DATA")
-                                                     '(:live :sample) data
-                                                     "The app running with its own data, or the view drawn alone with its sample's")))
+                               ;; The tools and the settings take the room Design and Run leave, and
+                               ;; are cut off where it ends (a narrow pane): the settings first.
+                               (bolt:row (:id :canvas-cut :gap 8 :cross-align :center :flex 1
+                                           :max-width 4000)
+                                 ;; The tools: pick a widget (Design), find one to add, the backdrop's
+                                 ;; grid, the app's own data, and run it (Run).
+                                 (bolt:row (:id :canvas-tools :gap 4 :cross-align :center)
+                                   (when (chrome:tool :pick-tool "cursor" "Pick a widget"
+                                                      (eq canvas-mode :design))
+                                     (setf canvas-mode :design))
+                                   (when (chrome:tool :add-tool "plus" "Find a widget to add" :none)
+                                     (setf find-widget t))
+                                   (when (chrome:tool :grid-tool "grid" "Show the grid" grid
+                                                      :lit nil)
+                                     (setf grid (not grid)))
+                                   (when (chrome:tool :data-tool "eye" "Show the app's own data"
+                                                      (eq data :live) :lit nil)
+                                     (setf data (if (eq data :live) :sample :live)))
+                                   (when (chrome:tool :run-tool "play" "Run the app"
+                                                      (eq canvas-mode :run))
+                                     (setf canvas-mode :run)))
+                                 ;; The settings, in the middle of the room the tools leave.
+                                 (bolt:row (:id :canvas-settings :gap 8 :cross-align :center :flex 1
+                                            :max-width 2000 :main-align :center)
+                                   (word :canvas-window "WINDOW")
+                                   (funcall stage-size :font chrome:+small+ :plain t)
+                                   (separator 1)
+                                   (setf zoom (setting :zoom (mapcar #'first +zooms+)
+                                                       (mapcar #'second +zooms+) zoom
+                                                       "The zoom the app is shown at"))
+                                   (separator 2)
+                                   (word :canvas-theme-word "THEME")
+                                   (setf look (setting :canvas-theme '(":SYSTEM" ":LIGHT" ":DARK")
+                                                       '(nil :light :dark) look
+                                                       "The theme the app is drawn in"))
+                                   (separator 3)
+                                   (setf data (setting :canvas-data '("LIVE DATA" "SAMPLE DATA")
+                                                       '(:live :sample) data
+                                                       "The app running with its own data, or the view drawn alone with its sample's"))))
                                (multiple-value-bind (index changed)
                                    (bolt:tabs '("DESIGN" "RUN") (if (eq canvas-mode :run) 1 0)
                                               :id :canvas-mode :font chrome:+small+ :rule nil)

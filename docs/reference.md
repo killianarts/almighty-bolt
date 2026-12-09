@@ -353,16 +353,17 @@ makes each child as wide (in a column) as the column is given; where nothing
 bounds that (a column in a row), as wide as its widest child, so that a mark
 under a tab's words is as wide as they are.
 
-`pressable` (`:id :tooltip :enabled :selected :name :look :color :border-color
-:border-width :radius :gap`, the padding keys and the sizes below) is a
+`pressable` (`:id :tooltip :enabled :selected :name :look :color
+:selected-color :border-color :border-width :radius :gap`, the padding keys and the sizes below) is a
 container that is pressed as a button is: what is in it is one under another,
 `:gap` apart, on a background that answers the pointer, and it returns true on
 the frame it is clicked, by the pointer anywhere on it or by Space or Return
 with the keyboard on it. `:look :button` draws it in the theme's button colours
 and what is in it in the button's text colour; `:look :plain` (the default)
 draws it on `:color` (the theme's panel colour if none), a little darker or
-lighter under the pointer. Given `:selected`, it is a toggle, drawn in the
-theme's selected-row colour when on. What is in it that takes presses of its own
+lighter under the pointer. Given `:selected`, it is a toggle, drawn on
+`:selected-color` when on, or the theme's selected-row colour if none is given
+(a toggle that shows it is on by what is in it gives its `:color` again). What is in it that takes presses of its own
 (a button, a field, selectable text) takes them first. To a screen reader it is
 one button (a `:toggle-button` with `:selected` in its state, if it is a toggle)
 named by `:name`, or by the words of the labels and paragraphs in it, joined by

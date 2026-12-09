@@ -4735,6 +4735,30 @@ process.)"
     (m:click session :id :on-right)
     (assert-equal "near on-right" (text-in screen :pressed))))
 
+;;; --- a toggle on its own colour ---
+
+(defun make-coloured-toggles ()
+  (lambda ()
+    (row (:id :toggles-row :gap 8)
+      (pressable (:id :plain-on :selected t :all 8)
+        (label "On" :id :plain-on-words))
+      (pressable (:id :red-on :selected t :selected-color "#ff0000" :all 8)
+        (label "On" :id :red-on-words))
+      (pressable (:id :red-off :selected nil :selected-color "#ff0000" :all 8)
+        (label "Off" :id :red-off-words)))))
+
+(define-test a-toggle-that-is-on-is-drawn-on-its-selected-colour-or-the-themes-selected-row ()
+  (let ((screen (show 'make-coloured-toggles)))
+    (flet ((corner (id)
+             ;; Inside its rounded corner, off its words.
+             (destructuring-bind (x y w h) (s:node-bounds (node-of screen id))
+               (declare (ignore w h))
+               (color-at screen (+ x 4) (+ y 4)))))
+      (assert-eql (theme-setting (find-theme :dark) :row-selected) (corner :plain-on))
+      (assert-eql (parse-color "#ff0000") (corner :red-on))
+      ;; Off, it is on the panel's colour, as any toggle that is off.
+      (assert-eql (theme-setting (find-theme :dark) :panel) (corner :red-off)))))
+
 ;;; --- stretched where nothing bounds the width ---
 
 (defun make-underlined-tabs ()
