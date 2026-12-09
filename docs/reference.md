@@ -167,7 +167,9 @@ outside the menu, closes it, and that press goes nowhere else. While the menu is
 open the wheel scrolls nothing under it. `:width` makes the dropdown as wide as
 that; by default it is as wide as what it shows. `:style :field` draws it as a
 text field is drawn, its edge and its fill, with an arrow down at its right: a
-value among others in a form, where a button would stand out.
+value among others in a form, where a button would stand out. `:style :plain`
+draws only its option's words, underlined while the pointer is on it: a setting
+among words that say how things are, as a status line's `100%`.
 
 A menu with more rows than fit in the window shows as many as fit, with a bar at
 its right edge that says where they are among them all; a `dropdown` or
@@ -325,7 +327,8 @@ it by: `(bolt:text-field name :id :name :labelled-by :name-label)`. The label is
 the one with that id nearest the widget: in its own container first, then
 outward, so two panels can each have a label `:title` and a field labelled by
 it. A `checkbox` given `""` as its words and `:labelled-by` is the box alone,
-called what its label says.
+called what its label says. One with no label is called what its `:tooltip`
+says, as a web page's title attribute names a field.
 
 ## Containers
 
@@ -395,7 +398,10 @@ are in points and hold within what the container's parent allows, which wins (a
 container stretched by `:cross-align :stretch` is as wide as it is stretched
 to). What is in a container given a greatest size and is too large for it is cut
 off at its edges: `(bolt:panel (:id :day :height 100) ...)` is 100 points tall
-whatever is in it.
+whatever is in it. What is cut off is out of sight to a screen reader and the
+machine interface too, which will not press it. A row of settings given `:flex 1`
+and a `:max-width` takes the room the rest of its row leaves and is cut off where
+that ends, so that what comes after it always shows.
 
 `stage` (`:id :width :height`) is a window inside the window: what is in it is
 laid out one under another as in a window `:width` by `:height` points,

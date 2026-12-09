@@ -406,11 +406,30 @@ at the right."
               :do (core:push-rect list (- cx (- 3 i)) (+ cy i) 1.5 1 color)
                   (core:push-rect list (+ cx (- 3 i) -0.5) (+ cy i) 1.5 1 color))))))
 
+(defun draw-plain-dropdown (box context list x y)
+  "A dropdown drawn as its option's words alone: underlined while the pointer is on it or its menu is
+open, and ringed while it has the keyboard."
+  (let ((w (box:box-w box)) (h (box:box-h box))
+        (font (widgets:ui-font context box))
+        (color (if (box:box-enabled box) (theme:theme-text theme:*theme*) (theme:theme-dim-text theme:*theme*))))
+    (multiple-value-bind (state focused) (look-state box)
+      (when focused
+        (core:push-rounded-rect list (- x 3) (- y 1) (+ w 6) (+ h 2) 3 (theme:theme-ring theme:*theme*))
+        (core:push-rounded-rect list (- x 1) (+ y 1) (+ w 2) (- h 2) 2 (theme:theme-background theme:*theme*)))
+      (multiple-value-bind (width ascent) (core:context-measure context font (box:box-text box))
+        (declare (ignore width))
+        (core:context-push-text context list font (fit-text context font (box:box-text box) w)
+                                x (+ y 2 ascent) color))
+      (when (or (member state '(:hover :pressed)) (eql (box:box-n3 box) 1))
+        (core:push-rect list x (- (+ y h) 1) w 1 color)))))
+
 (defun draw-dropdown (box context list x y)
   "A button that shows its option, with the arrows of a pop-up button at the right (or, its style
-:field, a field: see DRAW-FIELD-DROPDOWN)."
+:field, a field: see DRAW-FIELD-DROPDOWN; :plain, its words: DRAW-PLAIN-DROPDOWN)."
   (when (eql (box:box-n2 box) 1f0)
     (return-from draw-dropdown (draw-field-dropdown box context list x y)))
+  (when (eql (box:box-n2 box) 2f0)
+    (return-from draw-dropdown (draw-plain-dropdown box context list x y)))
   (let ((w (box:box-w box)) (h (box:box-h box))
         (font (widgets:ui-font context box)))
     (multiple-value-bind (state focused) (look-state box)

@@ -14,6 +14,9 @@ are not listed.
 
 ### Added
 
+- The studio's canvas says how the app is shown in its header, as the prototype does: WINDOW 480 × 360 ■ 100% ■ THEME :SYSTEM ■ LIVE DATA, each word a setting, and DESIGN | RUN; the app to run is typed in the window bar over the canvas, beside the view's name ([0.3](docs/releases/dev.md#the-studios-canvas-bar)).
+- `dropdown` `:style :plain`, its option's words alone; a widget with no label is named by its `:tooltip` ([0.3](docs/releases/dev.md#the-studios-canvas-bar)).
+
 - The studio has no tool bar row, as the prototype has none: the GUI designer's commands are the File menu (New, Open View…, Open…, Save…), Undo and Redo by their keys and the Edit menu, Delete for the selected widget, and the package a word of the title bar's breadcrumb, pressed to type another ([0.3](docs/releases/dev.md#the-studio-without-a-tool-bar)).
 - Edit > Delete on a Mac, which gives the app the Delete key as the menu's other commands give theirs; `:focus` on `text-field`, to give it the keyboard ([0.3](docs/releases/dev.md#the-studio-without-a-tool-bar)).
 - The studio's catalogue and outline are drawn as the prototype draws them: tiles three to a row with an icon and the kind in capitals, groups headed "INPUT ■ 11", the person's own views under YOURS, a search that says what to type; the outline's rows the kind dim, the id, and a container's count at the right ([0.3](docs/releases/dev.md#the-studios-catalogue-and-outline-as-its-design)).
@@ -97,6 +100,8 @@ are not listed.
 
 ### Changed
 
+- What a container given a greatest size cuts off is out of sight to a screen reader and the machine interface too, as it is on the screen; the machine refuses to press it ([0.3](docs/releases/dev.md#the-studios-canvas-bar)).
+- The studio's canvas settings are named in capitals, as they are drawn: `"RUN"`, `":DARK"`, `"SAMPLE DATA"` for `set-value` ([0.3](docs/releases/dev.md#the-studios-canvas-bar)).
 - `state-let` is renamed `session-let`, for the kind of state it keeps: the app's working data, kept across reloads until the app quits ([0.3](docs/releases/dev.md#state-let-is-session-let)).
 - An app in an `app-pane` whose frame fails shows its last good frame with the error over it, as a window's does, and the window it is in goes on ([0.3](docs/releases/dev.md#problems-across-files-and-before-a-save)).
 - The GUI designer writes a view's file with each widget on a line of its own, one column in from its container, and so does a view sent to an Emacs buffer ([0.3](docs/releases/dev.md#wire-the-views-file-and-the-codes)).

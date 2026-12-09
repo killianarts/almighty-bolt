@@ -57,9 +57,10 @@ whether Run Window was pressed."
                          :id :modes :font chrome:+small+ :rule nil)
             (when changed
               (setf chosen (first (nth index +modes+)))))
-          (bolt:spacer)
-          (chrome:words :where (breadcrumb about app-name package-part))
-          (bolt:spacer)
+          ;; Where the person is, in the room the rest leaves, cut off where it ends (long names),
+          ;; so that Save and Run Window always show.
+          (bolt:row (:id :where-room :flex 1 :max-width 4000 :main-align :center :cross-align :center)
+            (chrome:words :where (breadcrumb about app-name package-part)))
           ;; The Lisp the studio runs in; the dot is green while a view is live in it (an edit
           ;; changes the running app as it is made), which its help says in words.
           (bolt:row (:id :image-state :gap 6 :cross-align :center)

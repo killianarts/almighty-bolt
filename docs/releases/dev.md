@@ -118,6 +118,18 @@ Over the studio is its title bar, as the prototype draws it: its name; the modes
 
 Down the left of the studio is its rail: a dot that is green while a view is live, and, turned to read upwards, the mode, the view and how many widgets it has. The designer's sections have the studio's headers, a title, its kana, a line and a count, as "CATALOGUE カタログ ── 27". Under the panes, in every mode, is a bottom panel of its own panes, which the person arranges and makes taller: the REPL, the problems (what does not fit between the live view and the code that wires it, counted on its tab), the events and the agent. Along the bottom, the status bar says what was last done, where the view is saved, how many of its widgets are wired, how many problems there are and how many steps Undo can take back. The GUI designer's parts take `*heading*`, a function that draws their headings, which the studio gives.
 
+### The studio's canvas bar
+
+The canvas's settings were two rows of buttons over it. Now, as in the prototype, they are words in the canvas pane's header, after its tabs: WINDOW 480 × 360 ■ 100% ■ THEME :SYSTEM ■ LIVE DATA, then DESIGN and RUN at the right. The window's width and height are typed where they are said, and the zoom, the theme and the data are each a word that opens a menu of the others. In a narrow pane the settings are cut off where the room ends, and DESIGN and RUN always show. The app to run is typed in the window bar over the canvas, before the view's name. Its buttons are drawn as rings, so the studio stays black and white.
+
+A script that drives the studio names the settings as they are drawn: `(m:set-value session "RUN" :id :canvas-mode)`, `":DARK"` for `:canvas-theme`, and `"SAMPLE DATA"` for `:canvas-data`.
+
+From the library:
+
+- `dropdown` takes `:style :plain`, which draws only its option's words, underlined while the pointer is on it.
+- A widget with no label is named by its `:tooltip`.
+- What a container given a greatest size (`:max-width`, `:height` and the like) cuts off is out of sight to a screen reader and the machine interface too, so the machine refuses to press it instead of pressing what is drawn there. A row given `:flex 1` and a `:max-width` takes the room the rest of its row leaves and is cut off where that ends.
+
 ### The studio without a tool bar
 
 The prototype has no tool bar under the title bar, and now the studio has none. What the GUI designer's bar did is elsewhere. The File menu has New, Open View… (a dialog of the views the image has, to open one live), Open… and Save…. Undo and Redo are Command-Z and Command-Shift-Z, or the Edit menu's, and reach the designer last used, as before. Delete, or Edit > Delete, takes the selected widget out of the view; a field with the keyboard takes the key first, so typing never removes a widget. The package the view is saved in is a word of the title bar's breadcrumb: pressed, it is a field to type another in, and Return makes it a word again. The GUI designer's own window keeps its bar, with Delete and Open View… too.

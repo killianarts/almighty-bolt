@@ -127,7 +127,8 @@ called what the icon's label says."
     (and words (format nil "~{~a~^, ~}" (nreverse words)))))
 
 (defun name-of (ui box)
-  "What the thing is called: its own words, or the words of the widget that its :labelled-by names."
+  "What the thing is called: its own words, or the words of the widget that its :labelled-by names, or,
+with neither, what its tooltip says (as a web page's title attribute names a field)."
   (case (box:box-kind box)
     (:pressable (or (box:box-data box) (words-inside box)))
     (:drag-source (words-inside box))
@@ -139,7 +140,7 @@ called what the icon's label says."
     (:checkbox (if (and (equal (box:box-text box) "") (box:box-labelled-by box))
                    (labelling-words ui box)
                    (box:box-text box)))
-    (t (labelling-words ui box))))
+    (t (or (labelling-words ui box) (box:box-tooltip box)))))
 
 (defun labelling-words (ui box)
   "The words of the widget that BOX's :labelled-by names, or NIL."
@@ -316,8 +317,11 @@ shows; one that is all out of sight is :hidden, with no width or height."
                                (list (graft inner x y zoom shown-left shown-top
                                             (+ shown-left shown-w) (+ shown-top shown-h)
                                             focused))))))
-                     ;; What shows of it: a stage cuts off what is laid out past its edges.
-                     ((member (box:box-kind box) '(:scroll :lazy-list :stage))
+                     ;; What shows of it: a scroll container, a stage and a container given a
+                     ;; greatest size cut off what is laid out past their edges, as they are drawn
+                     ;; (PAINT-CONTENTS).
+                     ((or (member (box:box-kind box) '(:scroll :lazy-list :stage))
+                          (>= (box:box-max-w box) 0f0) (>= (box:box-max-h box) 0f0))
                       (loop :for child :across (box:box-children box)
                             :collect (node-of ui child x y shown-left shown-top
                                               (+ shown-left shown-w) (+ shown-top shown-h))))

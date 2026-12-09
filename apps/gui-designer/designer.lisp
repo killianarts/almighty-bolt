@@ -7,6 +7,7 @@
   (:export #:make-designer
            #:designer-parts
            #:sized-stage
+           #:*window-lights*
            #:open-designer
            #:write-view
            #:read-view
@@ -154,45 +155,63 @@ its kind and id, for what the app gives it."
 (defparameter +window-lights+ '("#ff5f57" "#febc2e" "#28c840")
   "The colours of a window's three buttons, as a Mac draws them, for the bar over a stage.")
 
+(defvar *window-lights* :lights
+  "How a window's three buttons are drawn on the bar over a stage: :LIGHTS, in a Mac's colours, or
+:RINGS, as rings in the dim text's colour (the studio's, which draws in black and white).")
+
 (defun window-bar (title width)
-  "A window's bar, WIDTH points wide, over a stage: its three buttons, and TITLE."
-  (bolt:panel (:id :window-bar :width width :all 8 :radius 0 :color :panel)
-    (bolt:row (:id :window-bar-row :gap 10 :cross-align :center)
-      (bolt:canvas 52 12 (lambda (list context width height)
+  "A window's bar, WIDTH points wide, over a stage: its three buttons, and TITLE, a string, or a
+function that draws what it says at the bar's right."
+  (bolt:panel (:id :window-bar :width width :left 10 :right 10 :top 6 :bottom 6 :radius 0
+               :color (if (functionp title) :background :panel))
+    (bolt:row (:id :window-bar-row :gap 10 :cross-align :center :fill t)
+      (bolt:canvas 40 10 (lambda (list context width height)
                            (declare (ignore context width height))
                            (loop :for color :in +window-lights+
-                                 :for x :from 0 :by 20
-                                 :do (bolt:push-rounded-rect list x 0 12 12 6
-                                                             (bolt:parse-color color))))
+                                 :for x :from 0 :by 15
+                                 :do (if (eq *window-lights* :rings)
+                                         (bolt:push-rounded-stroke list x 0 10 10 5 1
+                                                                   (bolt:theme-color :dim-text))
+                                         (bolt:push-rounded-rect list x 0 10 10 5
+                                                                 (bolt:parse-color color)))))
                    :id :window-lights)
-      (bolt:label title :id :window-title :size 12 :color :dim-text))))
+      (if (functionp title)
+          (progn (bolt:spacer) (funcall title))
+          (bolt:label title :id :window-title :size 12 :color :dim-text))))
+  (when (functionp title)
+    (bolt:panel (:id :window-bar-rule :width width :height 1 :radius 0 :color :field-border))))
 
-(defun sized-stage (id width height draw drafts &key (scale 1) title)
+(defun stage-size-field (field value drafts &key label tooltip font plain (width 56))
+  "The field FIELD of a stage's width or height, VALUE, typed and taken with Return; DRAFTS holds what
+is typed, by the field's id. Named by LABEL (an id), or else by TOOLTIP. Returns the value now."
+  (let ((shown (gethash field drafts (princ-to-string (round value)))))
+    (multiple-value-bind (text edited submitted)
+        (bolt:text-field shown :id field :width width :labelled-by label :tooltip tooltip
+                               :font font :plain plain :invalid (null (number-text shown)))
+      (when edited (setf (gethash field drafts) text))
+      (when submitted
+        (remhash field drafts)
+        (let ((number (number-text text)))
+          (when number (return-from stage-size-field (max +least-stage+ number))))))
+    value))
+
+(defun sized-stage (id width height draw drafts &key (scale 1) title (sizes t))
   "DRAW, a function, on a stage WIDTH by HEIGHT points (BOLT:STAGE): what it draws is laid out at
 that size whatever room the pane gives it, and cut off where the pane ends. Over it, its width and
-height, each typed (and taken with Return) into a field, and, with TITLE, a window's bar that says
-it; under its corner, a grip that drags its size. DRAFTS is a hash table of what is typed in the
-fields, by their ids. With SCALE, the size is in points of what is on the stage, which is shown
-SCALE times larger (an app in a pane at a zoom). Returns the width and height as the person left
-them."
+height (unless SIZES is NIL: a tool that shows them elsewhere), each typed (and taken with Return)
+into a field, and, with TITLE, a window's bar that says it (see WINDOW-BAR); under its corner, a
+grip that drags its size. DRAFTS is a hash table of what is typed in the fields, by their ids. With
+SCALE, the size is in points of what is on the stage, which is shown SCALE times larger (an app in a
+pane at a zoom). Returns the width and height as the person left them."
   (let ((w width) (h height))
-    (flet ((size-field (field value label)
-             (let ((shown (gethash field drafts (princ-to-string (round value)))))
-               (multiple-value-bind (text edited submitted)
-                   (bolt:text-field shown :id field :width 56 :labelled-by label
-                                          :invalid (null (number-text shown)))
-                 (when edited (setf (gethash field drafts) text))
-                 (when submitted
-                   (remhash field drafts)
-                   (let ((number (number-text text)))
-                     (when number (return-from size-field (max +least-stage+ number))))))
-               value)))
+    (progn
       (bolt:column (:id id :gap 6)
-        (bolt:row (:id :stage-size :gap 6 :cross-align :center)
-          (bolt:label "Width" :id :stage-width-label :color :dim-text)
-          (setf w (size-field :stage-width w :stage-width-label))
-          (bolt:label "Height" :id :stage-height-label :color :dim-text)
-          (setf h (size-field :stage-height h :stage-height-label)))
+        (when sizes
+          (bolt:row (:id :stage-size :gap 6 :cross-align :center)
+            (bolt:label "Width" :id :stage-width-label :color :dim-text)
+            (setf w (stage-size-field :stage-width w drafts :label :stage-width-label))
+            (bolt:label "Height" :id :stage-height-label :color :dim-text)
+            (setf h (stage-size-field :stage-height h drafts :label :stage-height-label))))
         ;; The bar on the window, with nothing between them.
         (bolt:column (:id :window :gap 0)
           (when title
@@ -993,7 +1012,7 @@ longer has: then ask first (Save Anyway does it)."
                   (bolt:column (:gap 20)
                     (catalogue)
                     (outline-part))))))
-        (lambda (&key app (zoom 1) (mode :design) appearance title)
+        (lambda (&key app (zoom 1) (mode :design) appearance title (sizes t))
           (let ((running nil))
             (bolt:panel (:id :canvas-back :color :background :radius 0 :flex 1 :all 24)
               (multiple-value-bind (w h)
@@ -1034,7 +1053,7 @@ longer has: then ask first (Save Anyway does it)."
                            (when drop
                              (destructuring-bind (payload into at) drop
                                (dropped payload into at))))))
-                   stage-drafts :scale (if app zoom 1) :title title)
+                   stage-drafts :scale (if app zoom 1) :title title :sizes sizes)
                 (setf stage-w w stage-h h)))
             running))
         (lambda ()
@@ -1136,7 +1155,17 @@ longer has: then ask first (Save Anyway does it)."
                    nil)))
         ;; For a tool beside it (the studio's title bar): the package field.
         (lambda (&key font (width 180) focus plain)
-          (package-field :font font :width width :focus focus :plain plain))))))
+          (package-field :font font :width width :focus focus :plain plain))
+        ;; For a tool beside it (the studio's canvas bar): the canvas's width and height, each a
+        ;; field, with what goes between them; the canvas then drawn without its own (:sizes nil).
+        (lambda (&key font plain (between "×"))
+          (setf stage-w (stage-size-field :stage-width stage-w stage-drafts
+                                          :tooltip "The window's width" :font font :plain plain
+                                          :width 40))
+          (bolt:label between :id :stage-by :font font :color :dim-text)
+          (setf stage-h (stage-size-field :stage-height stage-h stage-drafts
+                                          :tooltip "The window's height" :font font :plain plain
+                                          :width 40)))))))
 
 (defun make-designer ()
   "The GUI designer in a window of its own: its toolbar over its parts side by side."

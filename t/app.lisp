@@ -4694,6 +4694,73 @@ process.)"
     (m:set-value session t :id :wrapped)
     (assert-equal "Ada One 1 T" (text-in screen :said))))
 
+;;; --- what a container of a greatest size cuts off ---
+;;;
+;;; What is cut off where it is drawn is cut off for a screen reader and the machine too: a button
+;;; past the edge of a row given a greatest width is out of sight, as it is past a pane's.
+
+(defun make-cut-off ()
+  (session-let ((pressed '()))
+    (lambda ()
+      (column (:id :page :fill t :cross-align :stretch)
+        (column (:id :room-holder)
+          (row (:id :room :max-width 120 :gap 0)
+            (when (button "Near" :id :near) (push :near pressed))
+            (panel (:id :spacing :width 150 :height 10))
+            (when (button "Past the room" :id :past-room) (push :past-room pressed))))
+        (split (:id :panes :size 200 :flex 1)
+          (column (:id :left-side)
+            (row (:id :wide :gap 0)
+              (panel (:id :wide-room :width 250 :height 10))
+              (when (button "Past the pane" :id :past-pane) (push :past-pane pressed))))
+          (when (button "On the right" :id :on-right) (push :on-right pressed)))
+        (label (format nil "~(~{~a~^ ~}~)" (reverse pressed)) :id :pressed)))))
+
+(define-test what-is-cut-off-is-out-of-sight-and-of-reach ()
+  (let* ((screen (show 'make-cut-off))
+         (session (screen-session screen)))
+    (dolist (id '(:past-room :past-pane))
+      (assert-true (s:node-property (node-of screen id) :hidden) id)
+      (handler-case (progn (m:click session :id id)
+                           (assert-true nil "a button out of sight was pressed" id))
+        (m:cannot () t)))
+    ;; The pointer, where the button past the room would be, presses nothing.
+    (destructuring-bind (x y w h) (s:node-bounds (node-of screen :near))
+      (let ((x (+ x w 150 10)) (y (+ y (/ h 2))))
+        (pointer screen :move x y)
+        (pointer screen :down x y)
+        (pointer screen :up x y)))
+    (assert-equal "" (text-in screen :pressed))
+    (m:click session :id :near)
+    (m:click session :id :on-right)
+    (assert-equal "near on-right" (text-in screen :pressed))))
+
+;;; --- a dropdown that is its words, and a field named by its tooltip ---
+
+(defun make-status-words ()
+  (session-let ((zoom 1) (text ""))
+    (lambda ()
+      (column (:id :page :gap 8)
+        (row (:id :status :gap 8 :cross-align :center)
+          (setf zoom (dropdown '("50%" "100%" "200%") zoom :id :zoom :style :plain
+                                                          :tooltip "The zoom"))
+          (dropdown '("50%" "100%" "200%") zoom :id :zoom-button)
+          (setf text (text-field text :id :unlabelled :tooltip "What to search for")))
+        (label (format nil "zoom ~d" zoom) :id :said)))))
+
+(define-test a-dropdown-can-be-its-words-alone-and-a-field-is-named-by-its-tooltip ()
+  (let* ((screen (show 'make-status-words))
+         (session (screen-session screen)))
+    ;; Its words, as wide as they are: narrower than the button that shows the same option.
+    (assert-true (< (third (s:node-bounds (node-of screen :zoom)))
+                    (- (third (s:node-bounds (node-of screen :zoom-button))) 20)))
+    ;; Still a pop-up button, which a press opens and an option chosen sets.
+    (assert-eq :pop-up-button (s:node-role (node-of screen :zoom)))
+    (m:set-value session "200%" :id :zoom)
+    (assert-equal "zoom 2" (text-in screen :said))
+    ;; With no label, a field is called what its tooltip says.
+    (assert-equal "What to search for" (s:node-name (node-of screen :unlabelled)))))
+
 ;;; --- a word pressed to edit it, as a field that has the keyboard ---
 
 (defun make-editable-word ()

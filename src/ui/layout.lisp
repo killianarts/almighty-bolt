@@ -219,15 +219,21 @@ them in the boxes, and return the width and height."
                                     min-h max-h)))))
       (:dropdown
        ;; A button's padding, and room at the right for the arrows; as wide as WIDTH (PREF-W) if given.
+       ;; Plain (N2 2), its words alone, and a line under them.
        (let ((font (widgets:ui-font context box)))
          (multiple-value-bind (width ascent descent) (core:context-measure context font (box:box-text box))
+           (if (eql (box:box-n2 box) 2f0)
+               (set-box box
+                        (core:constrain (if (plusp (box:box-pref-w box)) (box:box-pref-w box) (float width 1f0))
+                                        min-w max-w)
+                        (core:constrain (+ (float (+ ascent descent) 1f0) 4f0) min-h max-h))
            (set-box box
                     (core:constrain (if (plusp (box:box-pref-w box))
                                         (box:box-pref-w box)
                                         (+ (float width 1f0) (* 2 (theme:theme-button-padding-x theme:*theme*)) 16f0))
                                     min-w max-w)
                     (core:constrain (+ (float (+ ascent descent) 1f0) (* 2 (theme:theme-button-padding-y theme:*theme*)))
-                                    min-h max-h)))))
+                                    min-h max-h))))))
       (:menu
        ;; Rows one under another, as wide as the widest (or the least width the menu was given), inside
        ;; the menu's padding.

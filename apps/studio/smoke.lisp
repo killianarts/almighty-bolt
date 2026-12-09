@@ -117,7 +117,7 @@
       ;; The counter, named on the canvas.
       (m:click session :id :canvas-pane)
       (m:set-value session "almighty-bolt-examples/counter:make-counter" :id :app-name)
-      (m:set-value session "Run" :id :canvas-mode)
+      (m:set-value session "RUN" :id :canvas-mode)
       (settle)
       (check "the counter runs on the canvas, and the system finds its button"
              (wait-for (lambda () (find-it "count-button")) 5))

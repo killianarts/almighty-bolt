@@ -33,7 +33,7 @@
   (let* ((kept (core:make-kept-state))
          (instance (core:with-kept-state (kept)
                      (app:make-app-instance 'studio:make-studio)))
-         (screen (%make-screen instance (fake:make-fake-context :width 1240f0 :height 3000f0)
+         (screen (%make-screen instance (fake:make-fake-context :width 1440f0 :height 3000f0)
                                (core:make-display-list :capacity 65536) kept)))
     (draw screen)
     (values screen
@@ -228,7 +228,7 @@ inside every clip it is in."
       (assert-false studio:*running*)
       (assert-true (shown-p session :canvas))
       (m:set-value session "almighty-bolt-studio/t/studio:make-tiny" :id :app-name)
-      (m:set-value session "Run" :id :canvas-mode)
+      (m:set-value session "RUN" :id :canvas-mode)
       (assert-true studio:*running*)
       (press-plus)
       (assert-equal "Count 1" (count-shown))
@@ -285,7 +285,7 @@ inside every clip it is in."
            (progn
              (m:click session :id :canvas-pane)
              (m:set-value session "almighty-bolt-studio/t/studio:make-viewed" :id :app-name)
-             (m:set-value session "Run" :id :canvas-mode)
+             (m:set-value session "RUN" :id :canvas-mode)
              (press-plus)
              (assert-equal "Count 1" (s:node-name (inner :count)))
              ;; Picked in the running app: the inspector says which view drew it, and what of it the
@@ -330,8 +330,8 @@ inside every clip it is in."
   "What the studio asked Emacs to do since this was last asked, oldest first."
   (loop :for request = (emacs:next-request 0) :while request :collect request))
 
-(defun run-in-studio (session constructor &key (mode "Run"))
-  "Run the app CONSTRUCTOR makes on the canvas, in MODE (\"Run\": the app has the presses)."
+(defun run-in-studio (session constructor &key (mode "RUN"))
+  "Run the app CONSTRUCTOR makes on the canvas, in MODE (\"RUN\": the app has the presses)."
   (m:click session :id :canvas-pane)
   (m:set-value session (format nil "almighty-bolt-studio/t/studio:~(~a~)" constructor)
                :id :app-name)
@@ -387,7 +387,7 @@ ACROSS of the way along it."
   (multiple-value-bind (screen session) (open-studio)
     (unwind-protect
          (progn
-           (run-in-studio session 'make-viewed :mode "Design")
+           (run-in-studio session 'make-viewed :mode "DESIGN")
            (dotimes (i 3) (draw screen))
            ;; A label from the catalogue, let go of low on the button: after it, before the count;
            ;; the view, opened live, has it there, and so does the running app.
@@ -410,7 +410,7 @@ ACROSS of the way along it."
   (multiple-value-bind (screen session) (open-studio)
     (unwind-protect
          (progn
-           (run-in-studio session 'make-nested :mode "Design")
+           (run-in-studio session 'make-nested :mode "DESIGN")
            (dotimes (i 3) (draw screen))
            ;; On the right of the row's first button: into the row, between its buttons, not into
            ;; the column around it.
@@ -435,7 +435,7 @@ ACROSS of the way along it."
       (unwind-protect
            (progn
              (setf (core:context-appearance (screen-context screen)) :light)
-             (run-in-studio session 'make-viewed :mode "Design")
+             (run-in-studio session 'make-viewed :mode "DESIGN")
              (dotimes (i 3) (draw screen))
              ;; A press with the shortcut key, designing: the app has it, and nothing is picked.
              (multiple-value-bind (x y) (in-running screen :plus 1/2)
@@ -451,17 +451,17 @@ ACROSS of the way along it."
              (assert-equal "BUTTON :PLUS" (selected-what session))
              ;; The app drawn dark in a light window, and as the window again.
              (assert-eql (bolt:theme-setting (bolt:find-theme :light) :button) (button-color))
-             (m:set-value session "Dark" :id :canvas-theme)
+             (m:set-value session ":DARK" :id :canvas-theme)
              (dotimes (i 3) (draw screen))
              (assert-eql (bolt:theme-setting (bolt:find-theme :dark) :button) (button-color))
-             (m:set-value session "System" :id :canvas-theme)
+             (m:set-value session ":SYSTEM" :id :canvas-theme)
              (dotimes (i 3) (draw screen))
              (assert-eql (bolt:theme-setting (bolt:find-theme :light) :button) (button-color))
              ;; Sample: the view drawn alone, the app not running there; Live, back as it was.
-             (m:set-value session "Sample" :id :canvas-data)
+             (m:set-value session "SAMPLE DATA" :id :canvas-data)
              (assert-false studio:*running*)
              (assert-true (shown-p session :plus :canvas))
-             (m:set-value session "Live" :id :canvas-data)
+             (m:set-value session "LIVE DATA" :id :canvas-data)
              (assert-equal "Count 1" (inner :count)))
         (views:set-view 'tiny-view *tiny-view*)))))
 
@@ -473,7 +473,7 @@ ACROSS of the way along it."
                               (m:find-node session :id id)))))
       (unwind-protect
            (progn
-             (run-in-studio session 'make-viewed :mode "Design")
+             (run-in-studio session 'make-viewed :mode "DESIGN")
              (dotimes (i 3) (draw screen))
              ;; The count's words are the code's; its size the kind's default.
              (press-in-running screen :count)
@@ -531,7 +531,7 @@ ACROSS of the way along it."
              (s:node-name (first (s:find-nodes (core:accessibility-tree studio:*running*) :id id)))))
       (unwind-protect
            (progn
-             (run-in-studio session 'make-viewed :mode "Design")
+             (run-in-studio session 'make-viewed :mode "DESIGN")
              (dotimes (i 3) (draw screen))
              ;; Designing: the press picks the button, in its view, opened live; the app has none
              ;; of it.
@@ -552,7 +552,7 @@ ACROSS of the way along it."
              (press-in-running screen :count)
              (assert-equal "LABEL :COUNT" (selected-what session))
              ;; Run: the press is the app's, and the selection stays.
-             (m:set-value session "Run" :id :canvas-mode)
+             (m:set-value session "RUN" :id :canvas-mode)
              (press-in-running screen :plus)
              (assert-equal "Count 1" (inner :count))
              (assert-equal "LABEL :COUNT" (selected-what session)))
@@ -701,11 +701,11 @@ ACROSS of the way along it."
         (resize screen 940)
         (assert-eql wide (field-width))
         (resize screen 1240)
-        (assert-equal "480" (size-set :canvas-stage))
+        (assert-equal "480" (size-set :canvas-bar))
         ;; Its width typed, and taken with Return; and dragged by the grip, 50 points.
-        (m:set-value session "520" :id :stage-width :within :canvas-stage)
+        (m:set-value session "520" :id :stage-width :within :canvas-bar)
         (m:press-key session :return)
-        (assert-equal "520" (size-set :canvas-stage))
+        (assert-equal "520" (size-set :canvas-bar))
         (destructuring-bind (x y w h) (s:node-bounds (m:find-node session :id :stage-grip))
           (let ((x (+ x (/ w 2))) (y (+ y (/ h 2))))
             (pointer screen :move x y)
@@ -713,7 +713,7 @@ ACROSS of the way along it."
             (pointer screen :move (+ x 50) y)
             (pointer screen :up (+ x 50) y)
             (dotimes (i 3) (draw screen))))
-        (assert-equal "570" (size-set :canvas-stage))
+        (assert-equal "570" (size-set :canvas-bar))
         ;; The pane has room for less: the stage is cut off at its edge, not made smaller.
         (assert-true (< (third (s:node-bounds (m:find-node session :id :stage
                                                                    :within :canvas-stage)))
@@ -728,7 +728,7 @@ ACROSS of the way along it."
       (assert-eql 570f0 (app-width))
       (resize screen 900)
       (assert-eql 570f0 (app-width))
-      (assert-equal "570" (size-set :canvas-stage)))))
+      (assert-equal "570" (size-set :canvas-bar)))))
 
 ;;; --- the title bar and the modes ---
 
@@ -780,6 +780,42 @@ ACROSS of the way along it."
                            (words-of session :where)))
         (emacs-gone)
         (views:set-view 'tiny-view *tiny-view*)))))
+
+(define-test the-canvas-says-how-the-app-is-shown-in-its-header-and-its-window-bar-the-app ()
+  (multiple-value-bind (screen session) (open-studio)
+    (flet ((inside-p (id within)
+             (destructuring-bind (x y w h) (s:node-bounds (m:find-node session :id id))
+               (declare (ignore y h))
+               (destructuring-bind (px py pw ph) (s:node-bounds (m:find-node session :id within))
+                 (declare (ignore py ph))
+                 (<= px x (+ x w) (+ px pw))))))
+      ;; After the canvas's tabs: the window's size, the zoom, the theme, the data, each a word
+      ;; that is a setting; and Design and Run.
+      (assert-equal "100%" (s:node-value (m:find-node session :id :zoom)))
+      (assert-equal ":SYSTEM" (s:node-value (m:find-node session :id :canvas-theme)))
+      (assert-equal "LIVE DATA" (s:node-value (m:find-node session :id :canvas-data)))
+      (assert-equal "480" (s:node-value (m:find-node session :id :stage-width :within :canvas-bar)))
+      ;; Within the canvas's group, left of the inspector's.
+      (let ((edge (first (s:node-bounds (m:find-node session :id :options-pane)))))
+        (dolist (id '(:stage-width :zoom :canvas-theme :canvas-data :canvas-mode))
+          (destructuring-bind (x y w h) (s:node-bounds (m:find-node session :id id))
+            (declare (ignore y h))
+            (assert-true (and (< (first (s:node-bounds (m:find-node session :id :canvas-pane))) x)
+                              (<= (+ x w) edge))
+                         id))))
+      ;; Narrower, the settings are cut off where the room ends, and Design and Run still show.
+      (resize screen 1240)
+      (assert-true (s:node-property (m:find-node session :id :canvas-data) :hidden))
+      (assert-false (s:node-property (m:find-node session :id :canvas-mode) :hidden))
+      (assert-true (< (let ((b (s:node-bounds (m:find-node session :id :canvas-mode))))
+                        (+ (first b) (third b)))
+                      (first (s:node-bounds (m:find-node session :id :options-pane)))))
+      (resize screen 1440)
+      ;; The window bar says the app run there, a field named by its help, and the view.
+      (assert-true (inside-p :app-name :window-bar))
+      (assert-equal "The app to run: the function that makes it"
+                    (s:node-name (m:find-node session :id :app-name)))
+      (assert-equal "SIGN-IN" (s:node-name (m:find-node session :id :window-view))))))
 
 (define-test the-designers-commands-are-its-menu-its-keys-and-the-title-bars-package ()
   (multiple-value-bind (screen session) (open-studio)

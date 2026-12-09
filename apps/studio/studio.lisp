@@ -116,7 +116,7 @@ a bar of three parts, the latest on the right, and the last in words."
 
 (defun make-studio ()
   (multiple-value-bind (toolbar widgets canvas options view-keys open-view about save select rename
-                        package-field)
+                        package-field stage-size)
       (gui-designer:designer-parts)
     (multiple-value-bind (settings preview theme-keys) (theme-designer:designer-parts)
       (let ((repl (repl:make-repl)))
@@ -171,46 +171,79 @@ a bar of three parts, the latest on the right, and the last in words."
                        ;; not the studio's.
                        (canvas-pane ()
                          (bolt:column (:id :canvas-column :flex 1 :fill t :cross-align :stretch)
-                           (canvas-bar)
                            (bolt:with-theme ((or look (bolt:appearance)))
                              (bolt:stack (:id :canvas-part :flex 1)
                                (setf *running*
-                                     (funcall canvas :app (and (eq data :live) constructor)
-                                                     :zoom zoom :mode canvas-mode :appearance look
-                                                     :title (if (and (eq data :live) constructor)
-                                                                app-name
-                                                                (getf facts :name)))))))
+                                     (let ((gui-designer:*window-lights* :rings))
+                                       (funcall canvas :app (and (eq data :live) constructor)
+                                                       :zoom zoom :mode canvas-mode :appearance look
+                                                       :sizes nil :title #'window-title))))))
                          (funcall view-keys))
-                       ;; Over the canvas: the app to run on it and whether it runs (Live) or the
-                       ;; view is drawn alone (Sample); whether a press picks a widget (Design,
-                       ;; where Command-press tries it) or is the app's (Run), the zoom, and the
-                       ;; theme it is drawn in.
+                       ;; What the window bar over the canvas says: the app run there, by the
+                       ;; function that makes it (typed there), and the view.
+                       (window-title ()
+                         (bolt:row (:id :window-words :gap 8 :cross-align :center)
+                           (multiple-value-bind (text edited)
+                               (bolt:text-field app-name :id :app-name :width 200 :plain t
+                                                         :font chrome:+small+
+                                                         :placeholder "package:make-app"
+                                                         :tooltip "The app to run: the function that makes it"
+                                                         :invalid (and (plusp (length app-name))
+                                                                       (null constructor)))
+                             (when edited (setf app-name text)))
+                           (bolt:label chrome:+separator+ :id :window-separator :font chrome:+small+
+                                                          :color :dim-text)
+                           (bolt:label (chrome:caps (getf facts :name)) :id :window-view
+                                                                         :font chrome:+small+
+                                                                         :color :dim-text)))
+                       ;; The canvas's bar, in its header after its tabs: how the app is shown, each
+                       ;; word a setting (the window's size, the zoom, the theme it is drawn in, and
+                       ;; whether it runs with its own data or the view is drawn alone with its
+                       ;; sample's); and whether a press picks a widget (Design, where Command-press
+                       ;; tries it) or is the app's (Run).
                        (canvas-bar ()
-                         (flet ((segments (id labels values value)
+                         (flet ((setting (id options values value &optional tooltip)
                                   (multiple-value-bind (index changed)
-                                      (bolt:choice labels (or (position value values) 0)
-                                                   :id id :style :segmented)
-                                    (if changed (nth index values) value))))
-                           (bolt:panel (:id :canvas-bar :all 8 :radius 0 :color :background)
-                             (bolt:column (:id :canvas-bar-rows :gap 6 :cross-align :stretch)
-                               (bolt:row (:id :canvas-bar-row :gap 8 :cross-align :center :fill t)
-                                 (bolt:label "App" :id :run-label)
-                                 ;; The app's name takes what room is left.
-                                 (multiple-value-bind (text edited)
-                                     (bolt:text-field app-name :id :app-name :flex 1 :width 120
-                                                               :labelled-by :run-label
-                                                               :invalid (and (plusp (length app-name))
-                                                                             (null constructor)))
-                                   (when edited (setf app-name text)))
-                                 (setf data (segments :canvas-data '("Live" "Sample")
-                                                      '(:live :sample) data)))
-                               (bolt:row (:id :canvas-bar-row-2 :gap 8 :cross-align :center)
-                                 (setf canvas-mode (segments :canvas-mode '("Design" "Run")
-                                                             '(:design :run) canvas-mode))
-                                 (setf zoom (segments :zoom (mapcar #'first +zooms+)
-                                                      (mapcar #'second +zooms+) zoom))
-                                 (setf look (segments :canvas-theme '("System" "Light" "Dark")
-                                                      '(nil :light :dark) look)))))))
+                                      (bolt:dropdown options (or (position value values) 0)
+                                                     :id id :style :plain :font chrome:+small+
+                                                     :tooltip tooltip)
+                                    (if changed (nth index values) value)))
+                                (separator (i)
+                                  (bolt:label chrome:+separator+ :id (list :canvas-separator i)
+                                                                 :font chrome:+small+ :color :dim-text))
+                                (word (id text)
+                                  (bolt:label text :id id :font chrome:+small+ :color :dim-text)))
+                           (bolt:padding (:id :canvas-bar :left 8 :right 14 :flex 1)
+                             (bolt:row (:id :canvas-bar-row :gap 8 :cross-align :center :fill t)
+                               ;; The settings take the room the tabs leave, and are cut off where
+                               ;; it ends (a narrow pane); Design and Run always show.
+                               (bolt:row (:id :canvas-settings :gap 8 :cross-align :center :flex 1
+                                          :max-width 2000 :main-align :center)
+                                 (word :canvas-window "WINDOW")
+                                 (funcall stage-size :font chrome:+small+ :plain t)
+                                 (separator 1)
+                                 (setf zoom (setting :zoom (mapcar #'first +zooms+)
+                                                     (mapcar #'second +zooms+) zoom
+                                                     "The zoom the app is shown at"))
+                                 (separator 2)
+                                 (word :canvas-theme-word "THEME")
+                                 (setf look (setting :canvas-theme '(":SYSTEM" ":LIGHT" ":DARK")
+                                                     '(nil :light :dark) look
+                                                     "The theme the app is drawn in"))
+                                 (separator 3)
+                                 (setf data (setting :canvas-data '("LIVE DATA" "SAMPLE DATA")
+                                                     '(:live :sample) data
+                                                     "The app running with its own data, or the view drawn alone with its sample's")))
+                               (multiple-value-bind (index changed)
+                                   (bolt:tabs '("DESIGN" "RUN") (if (eq canvas-mode :run) 1 0)
+                                              :id :canvas-mode :font chrome:+small+ :rule nil)
+                                 (when changed
+                                   (setf canvas-mode (if (= index 1) :run :design))))))))
+                       ;; What follows a group's tabs: the canvas's bar, or a header's line.
+                       (pane-bar (key)
+                         (if (eq key :canvas-pane)
+                             #'canvas-bar
+                             (chrome:header-bar key)))
                        ;; Wire's left: the views, each with how many of its widgets are wired, to
                        ;; open one; and the state of the app on the canvas, live, to edit and pin.
                        (views-pane ()
@@ -295,7 +328,7 @@ a bar of three parts, the latest on the right, and the last in words."
                                (ecase mode
                                  (:design
                                   (bolt:dock (:id :panes :layout (getf layouts :design) :flex 1 :min 220
-                                              :tab #'chrome:header-tab :bar #'chrome:header-bar)
+                                              :tab #'chrome:header-tab :bar #'pane-bar)
                                     (:widgets-pane "Catalogue" (chrome:pane-rule) (widgets-pane))
                                     (:canvas-pane "Canvas" (chrome:pane-rule) (canvas-pane))
                                     (:preview-pane "Preview" (chrome:pane-rule) (preview-pane))
@@ -304,7 +337,7 @@ a bar of three parts, the latest on the right, and the last in words."
                                     (:inspect-pane "App" (chrome:pane-rule) (inspect-pane))))
                                  (:wire
                                   (bolt:dock (:id :wire-panes :layout (getf layouts :wire) :flex 1
-                                              :min 220 :tab #'chrome:header-tab :bar #'chrome:header-bar)
+                                              :min 220 :tab #'chrome:header-tab :bar #'pane-bar)
                                     (:views-pane "Views" (chrome:pane-rule) (views-pane))
                                     (:view-code-pane "View" (chrome:pane-rule) (view-code-pane))
                                     (:code-pane "Code" (chrome:pane-rule) (code-pane))
@@ -314,18 +347,18 @@ a bar of three parts, the latest on the right, and the last in words."
                                     (:options-pane "Inspector" (chrome:pane-rule) (options-pane))))
                                  (:debug
                                   (bolt:dock (:id :debug-panes :layout (getf layouts :debug) :flex 1
-                                              :min 220 :tab #'chrome:header-tab :bar #'chrome:header-bar)
+                                              :min 220 :tab #'chrome:header-tab :bar #'pane-bar)
                                     (:canvas-pane "Canvas" (chrome:pane-rule) (canvas-pane))
                                     (:inspect-pane "App" (chrome:pane-rule) (inspect-pane))))
                                  (:theme
                                   (bolt:dock (:id :theme-panes :layout (getf layouts :theme) :flex 1
-                                              :min 220 :tab #'chrome:header-tab :bar #'chrome:header-bar)
+                                              :min 220 :tab #'chrome:header-tab :bar #'pane-bar)
                                     (:preview-pane "Preview" (chrome:pane-rule) (preview-pane))
                                     (:theme-pane "Theme" (chrome:pane-rule) (theme-pane))
                                     (:canvas-pane "Canvas" (chrome:pane-rule) (canvas-pane))))
                                  (:agent
                                   (bolt:dock (:id :agent-panes :layout (getf layouts :agent) :flex 1
-                                              :tab #'chrome:header-tab :bar #'chrome:header-bar)
+                                              :tab #'chrome:header-tab :bar #'pane-bar)
                                     (:agent-pane "Agent" (chrome:pane-rule) (agent-pane)))))))
                        ;; Under the panes: the REPL, the problems, the frames, the events and the
                        ;; agent, in a dock of their own, in every mode.
@@ -397,7 +430,7 @@ a bar of three parts, the latest on the right, and the last in words."
                                                             :focus (eq editing-package :focus))))
                                     (setf editing-package
                                           (if (or submitted (bolt:shortcut #\Escape)) nil t))))
-                                 ((bolt:pressable (:id :package-word :radius 2
+                                 ((bolt:pressable (:id :package-word :radius 2 :color :background
                                                    :tooltip "The package the view is saved in: press to change it")
                                     (bolt:label (chrome:caps word) :id :package-words
                                                                    :font chrome:+small+ :color :dim-text))

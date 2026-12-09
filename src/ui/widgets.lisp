@@ -2050,8 +2050,9 @@ Its menu shows as many options as fit in the window, or MAX-ROWS, and scrolls.
 Returns the index now and whether the person changed it this frame. With the keyboard on it, the
 space bar, Return and the arrows open the menu. STYLE :FIELD draws it as a text field is drawn, its
 edge and its fill, with an arrow down at its right: a value among others in a form, where a button
-would stand out."
-  (check-type style (member :button :field))
+would stand out. STYLE :PLAIN draws only its option's words, underlined while the pointer is on it: a
+setting among words that say how things are (a status line)."
+  (check-type style (member :button :field :plain))
   (let* ((ui ui:*ui*)
          (box (ui:open-box ui :dropdown :id id :tooltip tooltip :labelled-by labelled-by))
          (*face* (setf (box:box-font box) (widget-face font :body)))
@@ -2065,7 +2066,7 @@ would stand out."
           (box:box-pref-w box) (if width (float width 1f0) 0f0)
           (box:box-data box) options
           (box:box-flex box) (float flex 1f0)
-          (box:box-n2 box) (if (eq style :field) 1f0 0f0))
+          (box:box-n2 box) (case style (:field 1f0) (:plain 2f0) (t 0f0)))
     (cond
       ((not enabled) (setf (menu-state-open state) nil))
       ((not (menu-state-open state))
