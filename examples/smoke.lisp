@@ -1,7 +1,9 @@
 ;;;; Check, in a real window, what a program that uses only the public package gets from RUN-APP: the
 ;;;; counter example is run on the main thread, used, redefined while it runs (as compiling it from an
-;;;; editor does), and closed, which ends the process. From the repository root:
+;;;; editor does), worked as an agent works it, and closed, which ends the process. From the
+;;;; repository root:
 ;;;;   make examples-smoke
+;;;; and on Windows, which has no make, as the Makefile's EXAMPLES-SMOKE target runs it.
 ;;;; It says "The run-app check passed" when every check holds.
 
 (asdf:load-system "almighty-bolt-examples")
@@ -17,7 +19,7 @@
                     (#:bolt #:almighty-bolt)
                     (#:host-session #:almighty-bolt/machine/host-session)
                     (#:core #:almighty-bolt/internals)
-                    (#:main-queue #:almighty-bolt/platform/macos/main-queue)
+                    (#:app-instance #:almighty-bolt/app-instance)
                     (#:host #:almighty-bolt/host)))
 
 (in-package #:almighty-bolt-examples/smoke)
@@ -43,7 +45,7 @@
 (defun deliver (host event)
   ;; No pause after it: the events of a click arrive within a millisecond of each other, and the
   ;; ui takes one change of the button a frame, so the count is behind until the host is idle.
-  (main-queue:call-on-main (lambda () (host:host-deliver-event host event))))
+  (host:call-on-ui-thread host:*platform* (lambda () (host:host-deliver-event host event))))
 
 (defun click (host id)
   (multiple-value-bind (x y w h) (core:lookup-target (host:host-app host) id)
@@ -72,6 +74,16 @@
                   (when (almighty-bolt:button "Count" :id :count-button)
                     (incf almighty-bolt-examples/counter::count)))))))))
 
+(defun window-pixels ()
+  "The size of the window of 360 by 160 points in pixels, at its screen's scale (2 on a Mac's)."
+  (let ((scale (app-instance:context-scale (host:host-context (host:running-host)))))
+    (list (round (* 360 scale)) (round (* 160 scale)))))
+
+(defun powershell (command)
+  "What Windows's PowerShell prints for COMMAND."
+  (uiop:run-program (list "powershell" "-NoProfile" "-NonInteractive" "-Command" command)
+                    :output :string :ignore-error-status t))
+
 (defun png-size (octets)
   "The width and height in the header of a PNG, or NIL if OCTETS is not one."
   (and (> (length octets) 24)
@@ -88,12 +100,18 @@
     path))
 
 (defun size-the-system-reads (octets)
-  "The width and height of the PNG OCTETS as macOS reads them (sips decodes the image, which the header
-alone does not show), or NIL if it cannot."
+  "The width and height of the PNG OCTETS as the system reads them, which the header alone does not
+show, or NIL if it cannot: macOS's sips decodes the image, and on Windows GDI+, not the WIC that the
+library writes it with."
   (let ((path (temporary-png octets)))
     (unwind-protect
-         (let ((text (uiop:run-program (list "sips" "-g" "pixelWidth" "-g" "pixelHeight" (namestring path))
-                                       :output :string :ignore-error-status t)))
+         (let ((text #+darwin
+                     (uiop:run-program (list "sips" "-g" "pixelWidth" "-g" "pixelHeight" (namestring path))
+                                       :output :string :ignore-error-status t)
+                     #-darwin
+                     (powershell
+                      (format nil "Add-Type -AssemblyName System.Drawing; $i = [System.Drawing.Image]::FromFile('~a'); 'pixelWidth: ' + $i.Width + ' pixelHeight: ' + $i.Height; $i.Dispose()"
+                              (uiop:native-namestring path)))))
            (flet ((value (key)
                     (let ((at (search key text)))
                       (and at (parse-integer text :start (+ at (length key)) :junk-allowed t)))))
@@ -115,9 +133,9 @@ waited for, and photographed."
              (equal after (princ-to-string (1+ (parse-integer before)))) (list before after)))
     (let* ((png (m:screenshot session))
            (size (png-size png)))
-      (check "a screenshot is a PNG of the window's size, twice over (the scale)"
-             (and size (= (first size) (* 2 360)) (= (second size) (* 2 160))) size)
-      (check "that macOS can decode, and that is not megabytes"
+      (check "a screenshot is a PNG of the window's size, in pixels at its scale"
+             (equal size (window-pixels)) (list size (window-pixels)))
+      (check "that the system can decode, and that is not megabytes"
              (and (equal size (size-the-system-reads png)) (< (length png) 100000))
              (list (size-the-system-reads png) (length png)))
       (let ((path (uiop:getenv "SMOKE_SCREENSHOT")))
@@ -156,18 +174,40 @@ waited for, and photographed."
     (aref (gethash "content" (gethash "result" response)) 0)))
 
 (defun decoded (base64-text)
-  "The octets of BASE64-TEXT, decoded by the operating system's own base64."
+  "The octets of BASE64-TEXT, decoded by the operating system's own base64 (.NET's on Windows)."
   (let ((path (merge-pathnames (format nil "almighty-bolt-smoke-~d.png" (get-universal-time))
+                               (uiop:temporary-directory)))
+        (text (merge-pathnames (format nil "almighty-bolt-smoke-~d.txt" (get-universal-time))
                                (uiop:temporary-directory))))
     (unwind-protect
          (progn
+           #+darwin
            (uiop:run-program '("base64" "-D") :input (make-string-input-stream base64-text)
                                               :output path :if-output-exists :supersede)
+           #-darwin
+           (progn
+             (with-open-file (out text :direction :output :if-exists :supersede)
+               (write-string base64-text out))
+             (powershell (format nil "[IO.File]::WriteAllBytes('~a', [Convert]::FromBase64String([IO.File]::ReadAllText('~a')))"
+                                 (uiop:native-namestring path) (uiop:native-namestring text))))
            (with-open-file (in path :element-type '(unsigned-byte 8))
              (let ((octets (make-array (file-length in) :element-type '(unsigned-byte 8))))
                (read-sequence octets in)
                octets)))
-      (ignore-errors (delete-file path)))))
+      (ignore-errors (delete-file path))
+      (ignore-errors (delete-file text)))))
+
+(defun through-the-pipe (port)
+  "What a client that has only a pipe gets through scripts/mcp-pipe.lisp from the server on PORT,
+for the first two lines of a conversation: the answers, as text."
+  (uiop:run-program (list (namestring sb-ext:*runtime-pathname*)
+                          "--core" (namestring sb-ext:*core-pathname*)
+                          "--script" "scripts/mcp-pipe.lisp" (princ-to-string port))
+                    :input (make-string-input-stream
+                            (format nil "~a~%~a~%"
+                                    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}"
+                                    "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}"))
+                    :output :string :ignore-error-status t))
 
 (defun through-the-mcp-server ()
   "The same window worked as an agent's host works it: over a socket, in JSON-RPC, and, for a client
@@ -196,11 +236,17 @@ that wants a pipe, through netcat."
              (check "a screenshot is an image block of a PNG that the system's base64 reads"
                     (and (equal "image" (gethash "type" block))
                          (equal "image/png" (gethash "mimeType" block))
-                         (equal '(720 320) size)
+                         (equal (window-pixels) size)
                          (equal size (size-the-system-reads png)))
                     (list size (length (gethash "data" block)))))
            (close stream)
-           ;; A client that speaks over a pipe: nc is the pipe, the lines go in and the answers come out.
+           ;; A client that speaks over a pipe, through the script that is the pipe on every system.
+           (let ((answers (through-the-pipe port)))
+             (check "and a client that has only a pipe gets the same server through scripts/mcp-pipe.lisp"
+                    (and (search "\"serverInfo\"" answers) (search "\"click\"" answers))
+                    (subseq answers 0 (min 120 (length answers)))))
+           ;; And through nc, on a Mac: the lines go in and the answers come out.
+           #+darwin
            (let ((answers (uiop:run-program
                            (list "sh" "-c"
                                  (format nil "(printf '%s\\n%s\\n' '~a' '~a'; sleep 2) | nc -w 4 127.0.0.1 ~d"
@@ -219,7 +265,7 @@ that wants a pipe, through netcat."
   ;; there is something to see.
   (let ((size (png-size (m:screenshot (host-session:open-session)))))
     (check "a screenshot taken the moment a session is opened is of the whole window"
-           (and size (= (first size) (* 2 360)) (= (second size) (* 2 160))) size))
+           (equal size (window-pixels)) (list size (window-pixels))))
   (wait-for (lambda () (plusp (core:frame-ring-total (host:host-ring host)))) 20)
   (sleep 1.0)
   (check "the window shows the example's button" (present-p host :count-button))

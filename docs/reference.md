@@ -877,6 +877,8 @@ expect on each platform.
   caret, its candidates under it.
 - **Threads.** The windows have a thread of their own, so any REPL can open one,
   a terminal `sbcl`'s included.
+- **MCP.** There is no `nc`: an MCP client that wants a pipe starts
+  `scripts/mcp-pipe.lisp` with SBCL (see [The MCP server](#the-mcp-server)).
 
 It has been tested on Windows 11 on ARM64, in a virtual machine, with ARM64 SBCL
 2.6.4 and with x64 SBCL 2.6.11 under Windows's emulation; Windows 10, and an x64
@@ -1089,6 +1091,15 @@ pipe:
 
 ```json
 {"mcpServers": {"my-app": {"command": "nc", "args": ["127.0.0.1", "7071"]}}}
+```
+
+Where there is no `nc`, as on Windows, the pipe is `scripts/mcp-pipe.lisp` in
+this repository, run by SBCL: each line it reads goes to the server and each
+answer comes out. On Windows the server prints this command, with the script's
+whole path:
+
+```json
+{"mcpServers": {"my-app": {"command": "sbcl", "args": ["--script", "C:\\path\\to\\almighty-bolt\\scripts\\mcp-pipe.lisp", "7071"]}}}
 ```
 
 The agent gets ten tools: `snapshot` (the screen as text, one line for each

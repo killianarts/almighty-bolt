@@ -17,7 +17,6 @@
 (defpackage #:almighty-bolt-7guis/hot-smoke
   (:use #:cl)
   (:local-nicknames (#:core #:almighty-bolt/internals)
-                    (#:main-queue #:almighty-bolt/platform/macos/main-queue)
                     (#:host #:almighty-bolt/host)))
 
 (in-package #:almighty-bolt-7guis/hot-smoke)
@@ -56,7 +55,7 @@
   (or (find-symbol name package) (error "No ~a in ~a." name package)))
 
 (defun deliver (host event)
-  (main-queue:call-on-main (lambda () (host:host-deliver-event host event)))
+  (host:call-on-ui-thread host:*platform* (lambda () (host:host-deliver-event host event)))
   (sleep 0.05))
 
 (defun click (host id)

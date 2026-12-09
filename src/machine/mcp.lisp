@@ -21,6 +21,8 @@
 ;;; hands would make. MCP's own framing over a pipe is one JSON-RPC message to a line; this is the same
 ;;; on a socket that listens on 127.0.0.1 only, so a client that wants a pipe has one with netcat:
 ;;;     command: nc    arguments: 127.0.0.1 PORT
+;;; or, where there is no nc (Windows), with scripts/mcp-pipe.lisp:
+;;;     command: sbcl  arguments: --script .../scripts/mcp-pipe.lisp PORT
 ;;; Nothing starts it but a call to START-MCP-SERVER, and anything on this machine that can reach the
 ;;; port can work the app, which is why it is local and opt-in and has no more to say about it.
 
@@ -389,7 +391,8 @@ result that says why and that an agent can read and go on from."
   "Start an MCP server for the app that is open, on PORT of 127.0.0.1 (0, the default, takes a free
 one), and return it. SESSION-FUNCTION, called for each tool call, returns the session to work on (the
 window that OPEN-APP or RUN-APP opened, by default). An MCP client that wants a pipe runs
-nc 127.0.0.1 PORT. Anything on this machine that can connect can work the app."
+nc 127.0.0.1 PORT, or, where there is no nc (Windows), sbcl --script scripts/mcp-pipe.lisp PORT.
+Anything on this machine that can connect can work the app."
   (when *server*
     (error "An MCP server is already running, on port ~d: stop it first." (mcp-server-port *server*)))
   (let ((socket (make-instance 'sockets:inet-socket :type :stream :protocol :tcp)))
@@ -403,8 +406,14 @@ nc 127.0.0.1 PORT. Anything on this machine that can connect can work the app."
             (sb-thread:make-thread (lambda () (accept-loop server)) :name "mcp listener"))
       (setf *server* server)
       (when announce
+        #-win32
         (format t "~&MCP server on 127.0.0.1:~d. For an MCP client that wants a pipe: command nc, arguments 127.0.0.1 ~:*~d~%"
-                (mcp-server-port server)))
+                (mcp-server-port server))
+        ;; Windows has no nc: the pipe is the script, by its whole path.
+        #+win32
+        (format t "~&MCP server on 127.0.0.1:~d. For an MCP client that wants a pipe: command sbcl, arguments --script ~a ~:*~:*~d~%"
+                (mcp-server-port server)
+                (uiop:native-namestring (asdf:system-relative-pathname "almighty-bolt" "scripts/mcp-pipe.lisp"))))
       server)))
 
 (defun stop-mcp-server (&optional (server *server*))

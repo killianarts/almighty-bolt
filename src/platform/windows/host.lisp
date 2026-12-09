@@ -215,6 +215,18 @@ scale text must be drawn at)."
         (ui-queue:call-on-ui-thread #'draw)
         (draw))))
 
+(defmethod host:host-keyboard-state ((host win-host))
+  ;; The window has the keyboard (GetFocus) and is active (GetActiveWindow), both asked on the
+  ;; windows' thread, whose they are, and the window in front is this process's.
+  (flet ((ask ()
+           (let ((hwnd (window:window-hwnd (win-host-window host))))
+             (values (cffi:pointer-eq (win32:keyboard-focus) hwnd)
+                     (cffi:pointer-eq (win32:active-window) hwnd)
+                     (win32:foreground-window-ours-p)))))
+    (if (ui-queue:queue-running-p)
+        (ui-queue:call-on-ui-thread #'ask)
+        (ask))))
+
 (defun draw-window (host)
   "The window's WM_PAINT: the swap chain takes the window's size, and a frame is made. A frame that
 took input asks the other windows for one (see REQUEST-OTHER-FRAMES)."

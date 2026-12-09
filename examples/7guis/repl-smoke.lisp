@@ -54,8 +54,11 @@
     (check (format nil "that took ~,2f s, which is not a second" took) (< took 1))
     (check "the REPL's thread is not the main thread"
            (not (eq sb-thread:*current-thread* (sb-thread:main-thread))))
-    (check "the REPL prints what it returned in a line, not the parts of a window"
-           (< (length (prin1-to-string host)) 60))
+    ;; A host printed with its parts is thousands of characters; printed as itself it is its type's
+    ;; name (WIN-HOST's package is longer than MAC-HOST's) and an address.
+    (let ((printed (prin1-to-string host)))
+      (check (format nil "the REPL prints what it returned in a line, not the parts of a window: ~a" printed)
+             (and (< (length printed) 80) (not (find #\Newline printed)))))
     (check "the window draws" (wait-until (lambda () (plusp (frames host)))))
     ;; What compiling a definition does. Any function does: the app is made again when code
     ;; changes, not when a particular function does.

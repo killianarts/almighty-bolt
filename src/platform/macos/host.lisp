@@ -28,8 +28,7 @@
            #:mac-host-view
            #:mac-host-acquire
            #:make-mac-context
-           #:mac-context-pasteboard
-           #:host-keyboard-state))
+           #:mac-context-pasteboard))
 
 (in-package #:almighty-bolt/platform/macos/host)
 
@@ -267,11 +266,9 @@ the other windows for one (see REQUEST-OTHER-FRAMES)."
       (setf (view:metal-view-bridge view) nil)
       (screen-reader:release-bridge bridge))))
 
-(defun host-keyboard-state (host)
-  "Where a key would go, as three values that are true or false: whether the host's view is the
-first responder of its window, whether the window is the key window, and whether the application
-is the active one. A person can type into the app only when all three are true. Safe from any
-thread."
+(defmethod host:host-keyboard-state ((host mac-host))
+  ;; The view is the first responder of its window, the window is the key window, and the
+  ;; application is the active one.
   (main-queue:call-on-main
    (lambda ()
      (let ((window (window:window-object (mac-host-window host)))

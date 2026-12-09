@@ -46,6 +46,9 @@
            #:system-metric
            #:arrow-cursor
            #:set-foreground-window
+           #:keyboard-focus
+           #:active-window
+           #:foreground-window-ours-p
            #:screen-pixel
            ;; messages and constants
            #:+wm-destroy+
@@ -339,6 +342,23 @@ MESSAGE-ONLY, a window that is never shown and only takes messages posted to it.
 
 (defun set-foreground-window (hwnd)
   (cffi:foreign-funcall "SetForegroundWindow" :pointer hwnd :int32))
+
+(defun keyboard-focus ()
+  "The window of this thread that has the keyboard, or a null pointer."
+  (cffi:foreign-funcall "GetFocus" :pointer))
+
+(defun active-window ()
+  "The active window of this thread, or a null pointer."
+  (cffi:foreign-funcall "GetActiveWindow" :pointer))
+
+(defun foreground-window-ours-p ()
+  "Whether the window in front belongs to this process."
+  (let ((window (cffi:foreign-funcall "GetForegroundWindow" :pointer)))
+    (and (not (cffi:null-pointer-p window))
+         (cffi:with-foreign-object (process :uint32)
+           (cffi:foreign-funcall "GetWindowThreadProcessId" :pointer window :pointer process :uint32)
+           (= (cffi:mem-ref process :uint32)
+              (cffi:foreign-funcall "GetCurrentProcessId" :uint32))))))
 
 (defun set-window-pos (hwnd x y width height &key (activate t))
   "Move HWND to X, Y and make it WIDTH by HEIGHT, all in pixels of its frame."

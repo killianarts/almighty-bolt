@@ -20,7 +20,7 @@
   :description "Open a task in a window"
   :depends-on ("almighty-bolt-7guis" "almighty-bolt")
   :serial t
-  :components ((:module "launcher" :if-feature :darwin :components ((:file "launcher")))))
+  :components ((:module "launcher" :components ((:file "launcher")))))
 
 (defsystem "almighty-bolt-7guis/acceptance"
   :description "Behavioural tests of every task: events in, what the app shows out"

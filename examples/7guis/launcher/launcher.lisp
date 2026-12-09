@@ -2,7 +2,6 @@
   (:use #:cl)
   (:local-nicknames (#:core #:almighty-bolt/internals)
                     (#:host #:almighty-bolt/host)
-                    (#:macos-host #:almighty-bolt/platform/macos/host)
                     (#:app #:almighty-bolt/app)
                     (#:registry #:almighty-bolt-7guis/common/registry)
                     (#:sources #:almighty-bolt/sources))
@@ -96,9 +95,9 @@ the next of these."
     (sleep 1.5)
     (format t "~&drew ~d frames in the first second; ~d more in 1.5 s of nobody at the window~%"
             first (- (core:frame-ring-total (host:host-ring host)) first))
-    (multiple-value-bind (responder key active) (macos-host:host-keyboard-state host)
-      (format t "~&keyboard: the view is the first responder ~a, the window is the key window ~a, ~
-                 the application is active ~a~%" responder key active)
+    (multiple-value-bind (responder key active) (host:host-keyboard-state host)
+      (format t "~&keyboard: the view has it ~a, the window is the active one ~a, ~
+                 the application is in front ~a~%" responder key active)
       (unless (and responder key active)
         (format t "~&WARNING: a key typed now would not reach the app until the window is clicked~%")))
     (finish-output)

@@ -114,7 +114,7 @@ The screen can be read as a tree of things with roles, names and values, and wor
 ;; MCP server on 127.0.0.1:7071. For an MCP client that wants a pipe: command nc, arguments 127.0.0.1 7071
 ```
 
-Tell an MCP client to start `nc 127.0.0.1 7071` as its server (in Claude Code: `claude mcp add counter -- nc 127.0.0.1 7071`), and ask it to press the button. It calls `snapshot` and reads
+Tell an MCP client to start `nc 127.0.0.1 7071` as its server (in Claude Code: `claude mcp add counter -- nc 127.0.0.1 7071`), and ask it to press the button. Windows has no `nc`: there the server prints the command to start in its place, `sbcl --script` and the path of this repository's `scripts/mcp-pipe.lisp` with the port. It calls `snapshot` and reads
 
 ```
 window @0,0,222,80

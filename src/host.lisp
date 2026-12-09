@@ -59,6 +59,8 @@
            #:last-render-ns
            #:end-text-composition
            #:frame-pixels
+           #:host-keyboard-state
+           #:host-keyboard-state
            #:platform-load-image
            #:platform-load-font-file
            #:no-platform
@@ -164,6 +166,12 @@ does not say."))
 in the frame takes text now.")
   (:method ((host t))
     nil))
+
+(defgeneric host-keyboard-state (host)
+  (:documentation "Where a key would go, as three values that are true or false: whether HOST's view
+has the keyboard in its window, whether the window is the active one of its application, and whether
+the application is the one in front. A person can type into the app only when all three are true.
+Safe from any thread."))
 
 (defgeneric frame-pixels (host)
   (:documentation "What HOST last drew, drawn again into a target that nobody sees, as three values:
