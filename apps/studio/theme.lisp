@@ -46,7 +46,7 @@
   :button-disabled "#d2d2d2"
   :font-name "System"
   :font-size 15
-  :label-font '("System Mono" :size 11 :tracking 1.5 :line-height 14)
+  :label-font '("System Mono" :size 11 :tracking 0.5 :line-height 14)
   :heading-font '("System" :weight :medium :size 20 :tracking -0.1 :line-height 24)
   :code-font '("System Mono" :size 13 :line-height 20)
   :button-font '("System" :weight :medium :size 13 :tracking 0.65)
@@ -79,7 +79,7 @@
   :button-disabled "#3a3a3a"
   :font-name "System"
   :font-size 15
-  :label-font '("System Mono" :size 11 :tracking 1.5 :line-height 14)
+  :label-font '("System Mono" :size 11 :tracking 0.5 :line-height 14)
   :heading-font '("System" :weight :medium :size 20 :tracking -0.1 :line-height 24)
   :code-font '("System Mono" :size 13 :line-height 20)
   :button-font '("System" :weight :medium :size 13 :tracking 0.65)

@@ -321,15 +321,17 @@ row's colour with its words in the button's text colour, and a line between the 
     (t (draw-radio-choice box context list x y))))
 
 (defun draw-tabs (box context list x y)
-  "The tabs of a tab bar: a hairline along the bottom, each tab's words, dim but for the chosen one's,
-which has a bar of the selection's colour under it (the ring's when the bar has the keyboard)."
+  "The tabs of a tab bar: a hairline along the bottom (unless it was asked to have none), each tab's
+words, dim but for the chosen one's, which has a bar of the selection's colour under it (the ring's
+when the bar has the keyboard)."
   (let* ((font (widgets:ui-font context box))
          (options (car (box:box-data box)))
          (state (cdr (box:box-data box)))
          (h (widgets:choice-state-option-height state))
          (selected (box:box-n3 box))
          (focused (nth-value 1 (look-state box))))
-    (core:push-rect list x (+ y h -1) (box:box-w box) 1 (theme:theme-field-border theme:*theme*))
+    (unless (eql (box:box-n2 box) 1f0)
+      (core:push-rect list x (+ y h -1) (box:box-w box) 1 (theme:theme-field-border theme:*theme*)))
     (multiple-value-bind (height ascent) (line-metrics context box)
       (declare (ignore height))
       (loop :for option :in options

@@ -32,10 +32,16 @@
     (:split :horizontal 340 (:tabs :canvas-pane :canvas-pane :preview-pane)
      (:tabs :options-pane :options-pane :theme-pane :inspect-pane)
      :second))
-  "How the panes are first arranged: the widgets on the left, the canvas (and the theme's preview)
-in the middle, the selected widget's options (and the theme's settings) on the right, which keep
-their widths when the window is made larger or smaller, the middle taking what changes; the
-inspector of the app running behind the options' tab.")
+  "How Design's panes are first arranged, as the prototype draws them: the catalogue and the outline
+on the left, the canvas (and the theme's preview) in the middle, and the inspector of the selected
+widget (and the theme's settings, and the inspector of the app running) on the right, which keep
+their widths when the window is made larger or smaller, the middle taking what changes.")
+
+(defparameter +bottom-layout+
+  '(:split :horizontal 540 (:tabs :repl-pane :repl-pane :problems-pane :events-pane :agent-log-pane)
+    (:tabs :frames-pane :frames-pane) :second)
+  "How the bottom panel's panes are first arranged: the REPL, the problems, the events and the agent
+as tabs, and the frames of the app on the canvas beside them, on the right.")
 
 (defparameter +zooms+ '(("50%" 1/2) ("100%" 1) ("200%" 2))
   "The zooms the app is shown at.")
@@ -136,7 +142,9 @@ a bar of three parts, the latest on the right, and the last in words."
                          (code-memory (make-hash-table :test 'equal))
                          ;; The bottom panel: how tall it is, and how its panes are arranged.
                          (bottom-size 200)
-                         (bottom-layout nil))
+                         (bottom-layout +bottom-layout+)
+                         ;; What each pane's header says, which its tab draws before the pane.
+                         (header-counts (make-hash-table)))
           (lambda ()
             ;; Point in Emacs on a view's widget: that view, live, with it selected.
             (multiple-value-bind (name id) (emacs:take-selection)
@@ -177,7 +185,7 @@ a bar of three parts, the latest on the right, and the last in words."
                                       (bolt:choice labels (or (position value values) 0)
                                                    :id id :style :segmented)
                                     (if changed (nth index values) value))))
-                           (bolt:panel (:id :canvas-bar :all 8 :radius 0)
+                           (bolt:panel (:id :canvas-bar :all 8 :radius 0 :color :background)
                              (bolt:column (:id :canvas-bar-rows :gap 6 :cross-align :stretch)
                                (bolt:row (:id :canvas-bar-row :gap 8 :cross-align :center :fill t)
                                  (bolt:label "App" :id :run-label)
@@ -280,43 +288,50 @@ a bar of three parts, the latest on the right, and the last in words."
                          (setf (getf layouts mode)
                                (ecase mode
                                  (:design
-                                  (bolt:dock (:id :panes :layout (getf layouts :design) :flex 1 :min 220)
-                                    (:widgets-pane "Widgets" (widgets-pane))
-                                    (:canvas-pane "Canvas" (canvas-pane))
-                                    (:options-pane "Options" (options-pane))
-                                    (:theme-pane "Theme" (theme-pane))
-                                    (:preview-pane "Preview" (preview-pane))
-                                    (:inspect-pane "Inspector" (inspect-pane))))
+                                  (bolt:dock (:id :panes :layout (getf layouts :design) :flex 1 :min 220
+                                              :tab #'chrome:header-tab :bar #'chrome:header-bar)
+                                    (:widgets-pane "Catalogue" (chrome:pane-rule) (widgets-pane))
+                                    (:canvas-pane "Canvas" (chrome:pane-rule) (canvas-pane))
+                                    (:preview-pane "Preview" (chrome:pane-rule) (preview-pane))
+                                    (:options-pane "Inspector" (chrome:pane-rule) (options-pane))
+                                    (:theme-pane "Theme" (chrome:pane-rule) (theme-pane))
+                                    (:inspect-pane "App" (chrome:pane-rule) (inspect-pane))))
                                  (:wire
                                   (bolt:dock (:id :wire-panes :layout (getf layouts :wire) :flex 1
-                                              :min 220)
-                                    (:views-pane "Views" (views-pane))
-                                    (:view-code-pane "View" (view-code-pane))
-                                    (:code-pane "Code" (code-pane))
-                                    (:wires-pane "Wires" (wires-pane))
-                                    (:wire-pane "Wire" (wire-pane))
-                                    (:canvas-pane "Canvas" (canvas-pane))
-                                    (:options-pane "Options" (options-pane))))
+                                              :min 220 :tab #'chrome:header-tab :bar #'chrome:header-bar)
+                                    (:views-pane "Views" (chrome:pane-rule) (views-pane))
+                                    (:view-code-pane "View" (chrome:pane-rule) (view-code-pane))
+                                    (:code-pane "Code" (chrome:pane-rule) (code-pane))
+                                    (:wires-pane "Wires" (chrome:pane-rule) (wires-pane))
+                                    (:wire-pane "Wire" (chrome:pane-rule) (wire-pane))
+                                    (:canvas-pane "Canvas" (chrome:pane-rule) (canvas-pane))
+                                    (:options-pane "Inspector" (chrome:pane-rule) (options-pane))))
                                  (:debug
                                   (bolt:dock (:id :debug-panes :layout (getf layouts :debug) :flex 1
-                                              :min 220)
-                                    (:canvas-pane "Canvas" (canvas-pane))
-                                    (:inspect-pane "Inspector" (inspect-pane))))
+                                              :min 220 :tab #'chrome:header-tab :bar #'chrome:header-bar)
+                                    (:canvas-pane "Canvas" (chrome:pane-rule) (canvas-pane))
+                                    (:inspect-pane "App" (chrome:pane-rule) (inspect-pane))))
                                  (:theme
                                   (bolt:dock (:id :theme-panes :layout (getf layouts :theme) :flex 1
-                                              :min 220)
-                                    (:preview-pane "Preview" (preview-pane))
-                                    (:theme-pane "Theme" (theme-pane))
-                                    (:canvas-pane "Canvas" (canvas-pane))))
+                                              :min 220 :tab #'chrome:header-tab :bar #'chrome:header-bar)
+                                    (:preview-pane "Preview" (chrome:pane-rule) (preview-pane))
+                                    (:theme-pane "Theme" (chrome:pane-rule) (theme-pane))
+                                    (:canvas-pane "Canvas" (chrome:pane-rule) (canvas-pane))))
                                  (:agent
-                                  (bolt:dock (:id :agent-panes :layout (getf layouts :agent) :flex 1)
-                                    (:agent-pane "Agent" (agent-pane)))))))
+                                  (bolt:dock (:id :agent-panes :layout (getf layouts :agent) :flex 1
+                                              :tab #'chrome:header-tab :bar #'chrome:header-bar)
+                                    (:agent-pane "Agent" (chrome:pane-rule) (agent-pane)))))))
                        ;; Under the panes: the REPL, the problems, the frames, the events and the
                        ;; agent, in a dock of their own, in every mode.
                        (bottom-panel (facts)
                          (progn
                            (setf bottom-layout
-                                 (bolt:dock (:id :bottom-panes :layout bottom-layout :flex 1)
+                                 (bolt:dock (:id :bottom-panes :layout bottom-layout :flex 1
+                                             :tab #'chrome:underline-tab
+                                             ;; The frames' header goes on with its legend.
+                                             :bar (lambda (key)
+                                                    (and (eq key :frames-pane)
+                                                         (chrome:header-bar key))))
                                    (:repl-pane "REPL" (repl-pane))
                                    (:problems-pane (format nil "Problems · ~d" (wire:problem-count facts))
                                                    (bolt:scroll (:id :problems-scroll :flex 1)
@@ -325,7 +340,8 @@ a bar of three parts, the latest on the right, and the last in words."
                                    (:frames-pane "Frames"
                                                  (bolt:padding (:id :frames-part :all 12)
                                                    (bolt:column (:gap 8 :fill t :cross-align :stretch)
-                                                     (chrome:section-header :frames-heading "Frames")
+                                                     (chrome:section-header :frames-heading "Frames"
+                                                                            "BUILD ■ LAYOUT ■ PAINT")
                                                      (frames-chart (bolt:app-pane-frames *running*)))))
                                    (:events-pane "Events"
                                                  (bolt:padding (:id :events-part :all 12)
@@ -360,6 +376,7 @@ a bar of three parts, the latest on the right, and the last in words."
                 ;; The studio in its own theme, light or dark as the system is; what it designs, in
                 ;; the window's own (see the canvas).
                 (bolt:with-theme ((studio-theme:studio-theme))
+                 (let ((chrome:*header-counts* header-counts))
                   (bolt:column (:id :studio :fill t :cross-align :stretch)
                     (multiple-value-bind (now save-pressed run-pressed)
                         (title-bar:title-bar mode facts app-name (and constructor t))
@@ -396,7 +413,7 @@ a bar of three parts, the latest on the right, and the last in words."
                             mode :design
                             (getf layouts :design) (bolt:show-pane (bolt:show-pane (getf layouts :design)
                                                                                    :canvas-pane)
-                                                                   :options-pane)))))))))))))
+                                                                   :options-pane))))))))))))))
 
 (defun open-studio ()
   "Open the studio in a window, from the REPL."

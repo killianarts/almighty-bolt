@@ -852,7 +852,7 @@ longer has: then ask first (Save Anyway does it)."
                   (error (condition)
                     (setf status (format nil "Could not open ~a: ~a" path condition))))))))
         (lambda ()
-          (bolt:panel (:id :left :all 14 :radius 0)
+          (bolt:panel (:id :left :all 14 :radius 0 :color :background)
             (bolt:column (:gap 20)
               (multiple-value-bind (kind typed) (palette view query)
                 (setf query typed)
@@ -909,7 +909,7 @@ longer has: then ask first (Save Anyway does it)."
             running))
         (lambda ()
           (let ((new view) (now selected) (edit nil))
-            (bolt:panel (:id :right :radius 0)
+            (bolt:panel (:id :right :radius 0 :color :background)
              (bolt:column (:gap 0)
               (multiple-value-setq (new now edit)
                 (selection view selected drafts

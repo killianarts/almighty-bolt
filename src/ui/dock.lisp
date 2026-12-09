@@ -31,6 +31,10 @@
 ;;;                                                first's, or with KEEP :second the second's
 ;;; A pane keeps what it holds (a caret, a scroll, which items of a tree are closed) when it is moved,
 ;;; because what is in it is keyed by the dock and the pane, not by where in the dock it is.
+;;;
+;;; What a tab looks like is the app's to say, if it likes (:tab): it is still a tab, pressed, dragged
+;;; and given a menu as any other, and read as one, whatever it draws. A group's bar can have the
+;;; shown pane's own controls after its tabs (:bar).
 
 (defconstant +edge-fraction+ 0.25
   "How far into a group, as a fraction of its width or height, a drop is on its edge.")
@@ -221,6 +225,12 @@ front (the dock takes up a layout given that is not the one it was given before)
 (defvar *dock-state* nil
   "The state of the dock being drawn.")
 
+(defvar *dock-tab* nil
+  "What draws the face of a tab of the dock being drawn, or NIL for the dock's own.")
+
+(defvar *dock-bar* nil
+  "What gives the controls of the pane a group shows, for its bar, or NIL.")
+
 (defun draw-pane (dock-key pane)
   "Draw PANE, (key title function), in its box: its shortcuts heard if it is the active pane, and
 made the active one if the keyboard is in it."
@@ -253,17 +263,29 @@ size))."
       (setf (box:box-cross-align group) :stretch
             (box:box-fill group) t
             (box:box-flex group) 1f0)
-      (let ((bar (ui:open-box ui :row :id :bar)))
-        (setf bar-key (box:box-key bar))
+      (let* ((bar (ui:open-box ui :row :id :bar))
+             (controls (and *dock-bar* (funcall *dock-bar* selected)))
+             ;; A tab of the app's alone in its group takes the bar's width (a header), unless the
+             ;; pane has controls there.
+             (flex (if (and *dock-tab* (null (rest keys)) (null controls)) 1 0)))
+        (setf bar-key (box:box-key bar)
+              (box:box-cross-align bar) :center)
         (dolist (key keys)
           (let* ((title (second (assoc key panes :test #'equal)))
-                 (item (widgets:context-menu (:id (list :tab-menu key) :items (tab-items layout keys))
-                         (when (drag:drag-source (:id key :payload (list :dock-pane key) :label title)
-                                 (widgets:panel (:id :tab :left 10 :right 10 :top 4 :bottom 4 :radius 4
-                                                 :color (if (equal key selected) :row-selected :panel))
-                                   ;; On the chosen tab's fill, in the colour words on it take.
-                                   (widgets:label title :id :title
-                                                        :color (and (equal key selected) :button-text))))
+                 (item (widgets:context-menu (:id (list :tab-menu key) :items (tab-items layout keys)
+                                              :flex flex)
+                         (when (drag:drag-source (:id key :payload (list :dock-pane key) :label title
+                                                  :stretch (plusp flex))
+                                 (if *dock-tab*
+                                     (funcall *dock-tab* key title (equal key selected)
+                                              (null (rest keys)))
+                                     (widgets:panel (:id :tab :left 10 :right 10 :top 4 :bottom 4
+                                                     :radius 4
+                                                     :color (if (equal key selected) :row-selected :panel))
+                                       ;; On the chosen tab's fill, in the colour words on it take.
+                                       (widgets:label title :id :title
+                                                            :color (and (equal key selected)
+                                                                        :button-text)))))
                            ;; Chosen, its pane is shown, and its shortcuts heard.
                            (setf new (list* :tabs key keys)
                                  (dock-state-active *dock-state*) key)))))
@@ -280,6 +302,8 @@ size))."
                                     240))
                           (group-move layout key
                                       (if (string= item "Move to Next Group") 1 -1))))))))
+        (when controls
+          (funcall controls))
         (ui:close-box ui))
       (widgets:stack (:id :body :flex 1)
         (let ((pane (assoc (second new) panes :test #'equal)))
@@ -321,7 +345,7 @@ size))."
                         (setf new-second node drop (or drop there))))))
            (values (list* :split direction now new-first new-second (nthcdr 5 node)) drop)))))))
 
-(defun draw-dock (id layout flex width height panes &optional (min 80))
+(defun draw-dock (id layout flex width height panes &optional (min 80) tab bar)
   (let* ((ui ui:*ui*)
          (box (ui:open-box ui :column :id (or id (widgets:required-id 'dock))))
          (key (box:box-key box))
@@ -336,7 +360,9 @@ size))."
             (dock-state-given state) layout))
     (let ((old (with-panes (dock-state-layout state) (mapcar #'first panes)))
           (*dock-state* state)
-          (*dock-min* min))
+          (*dock-min* min)
+          (*dock-tab* tab)
+          (*dock-bar* bar))
       ;; A press in a pane, where it was in the last frame, makes it the active one; until there is
       ;; one, the first pane is.
       (when (ui:ui-pressed ui)
@@ -367,7 +393,7 @@ size))."
         (ui:close-box ui)
         new))))
 
-(defmacro dock ((&key id layout (flex 0) width height (min 80)) &body panes)
+(defmacro dock ((&key id layout (flex 0) width height (min 80) tab bar) &body panes)
   "Panes the person arranges, each (KEY TITLE BODY...): KEY names it (a keyword), TITLE is its tab's
 words, and BODY draws it when it is shown. LAYOUT, if given, is how they are arranged (see above);
 by default all are tabs of one group. Returns the layout now, which the app gives back to keep it
@@ -375,9 +401,16 @@ by default all are tabs of one group. Returns the layout now, which the app give
 tab: to another group's tabs or middle to go in it, to a group's edge to split it there. What is in
 a pane keeps its state when the pane is moved. MIN is how small a group may be made, by its divider
 or by the window. A split of the layout keeps the size of its first group, or with :second as its
-last element the second's (a sidebar on the right), when the dock is made larger or smaller. The :id
-is required: the layout is kept by it."
+last element the second's (a sidebar on the right), when the dock is made larger or smaller.
+
+TAB, if given, draws each tab's face in place of the dock's own: a function called with the pane's
+key, its title, whether it is the one its group shows, and whether it is alone in its group, which
+draws what the tab shows (with ids of its own; the tab is pressed, dragged, given its menu and read by
+a screen reader as the dock's own is). A tab alone in its group is as wide as the bar, for a face
+that is a header, unless the pane has controls there. BAR, if given, is called with the key of the
+pane a group shows and returns a function that draws that pane's controls in the group's bar, after
+its tabs, or NIL for none. The :id is required: the layout is kept by it."
   `(draw-dock ,id ,layout ,flex ,width ,height
               (list ,@(loop :for (key title . body) :in panes
                             :collect `(list ,key ,title (lambda () ,@body))))
-              ,min))
+              ,min ,tab ,bar))

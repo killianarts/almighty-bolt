@@ -212,7 +212,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                       (bolt:choice +views+ view :id :view :labelled-by :view-label :style :segmented)
                     (when changed (setf view index)))
                   (note (format nil "Shown as ~(~a~)." (nth view +views+)) :view-note)
-                  (call "(bolt:choice options selected &key id tooltip labelled-by (direction :horizontal) (enabled t) (flex 0) (style :radio) font)"
+                  (call "(bolt:choice options selected &key id tooltip labelled-by (direction :horizontal) (enabled t) (flex 0) (style :radio) font (rule t))"
                         :choice-call)
                   (bolt:label "Colour" :id :colour-label)
                   (multiple-value-bind (index changed)
@@ -235,7 +235,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                   (note (format nil "Picked: ~a." (nth fruit +fruits+)) :fruit-note)
                   (call "(bolt:list-box items selected &key id tooltip labelled-by (rows 8) (width 200) (enabled t) (flex 0) font)"
                         :list-box-call)
-                  (call "(bolt:context-menu (&key id items) &body body)" :context-menu-call)
+                  (call "(bolt:context-menu (&key id items (flex 0)) &body body)" :context-menu-call)
                   (let ((command (bolt:menu-button "Fruit" '("Next" "Previous") :id :fruit-actions)))
                     (cond ((equal command "Next")
                            (setf fruit (mod (1+ fruit) (length +fruits+))))

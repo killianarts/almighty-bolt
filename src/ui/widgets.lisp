@@ -81,6 +81,7 @@
            #:lazy-list-rows
            #:+lazy-list-height+
            #:own-hashes
+           #:flexible
            #:describe-tooltip
            #:describe-toasts
            #:toast
@@ -88,6 +89,7 @@
            #:*shortcuts-heard*
            #:app-menu
            #:spacer
+           #:build-again
            #:grid
            #:pressable
            #:box-text-font
@@ -455,6 +457,13 @@ tree."
     (setf (box:box-flex box) (float flex 1f0))
     (ui:close-box ui:*ui*)
     nil))
+
+(defun build-again ()
+  "Have the frame being built built once more before it is shown: for what is drawn early in it but
+says what is learned later in it (a header over a pane that says how many things the pane shows).
+Only while what was learned has changed, or the frame is built again and again, up to the cap."
+  (setf (ui:ui-consumed ui:*ui*) t)
+  nil)
 
 (defmacro center ((&key id (flex 0) width height min-width min-height max-width max-height) &body body)
   "The child in the middle of all the room there is."
@@ -1774,22 +1783,23 @@ person changed it this frame."
   (option-height 0f0 :type single-float))
 
 (defun tabs (titles selected &key (id (required-id 'tabs)) tooltip labelled-by (enabled t) (flex 0)
-                                  font)
+                                  font (rule t))
   "A tab bar of TITLES (strings), the SELECTED one (an index) marked: a CHOICE drawn as tabs, which
-the app follows by drawing the page of the tab chosen. Returns the index now and whether the person
+the app follows by drawing the page of the tab chosen. RULE NIL leaves out the hairline along the
+bar's bottom, so that only the chosen tab is marked. Returns the index now and whether the person
 changed it this frame."
   (choice titles selected :id id :tooltip tooltip :labelled-by labelled-by :enabled enabled
-                          :flex flex :style :tabs :font font))
+                          :flex flex :style :tabs :font font :rule rule))
 
 (defun choice (options selected
                &key (id (required-id 'choice)) tooltip labelled-by (direction :horizontal) (enabled t)
-                 (flex 0) (style :radio) font)
+                 (flex 0) (style :radio) font (rule t))
   "A choice among OPTIONS (strings), each with a round button, with the SELECTED one (an index)
 marked: side by side, or with DIRECTION :vertical one under another (radio buttons, as a Mac lays
 them out). STYLE :SEGMENTED draws them as one control of joined segments, the chosen one filled,
 as a Mac segmented control is (side by side, whatever DIRECTION says): for a switch between views.
-STYLE :TABS draws them as the tabs of a tab bar, the chosen one marked under its words (TABS).
-Returns the index now and whether the person changed it this frame."
+STYLE :TABS draws them as the tabs of a tab bar, the chosen one marked under its words (TABS),
+over a hairline along the bar unless RULE is NIL. Returns the index now and whether the person changed it this frame."
   (check-type direction (member :horizontal :vertical))
   (check-type style (member :radio :segmented :tabs))
   (let* ((ui ui:*ui*)
@@ -1804,6 +1814,8 @@ Returns the index now and whether the person changed it this frame."
           (box:box-data box) (cons options state)
           ;; Which way the options go, which decides the layout; :SEGMENTED for joined segments.
           (box:box-main-align box) (if (eq style :radio) direction style)
+          ;; 1 for tabs with no hairline under them.
+          (box:box-n2 box) (if rule 0f0 1f0)
           (box:box-flex box) (float flex 1f0))
     (when enabled
       (when (and (= (ui:ui-hot ui) key) (ui:ui-pressed ui))
@@ -2116,7 +2128,7 @@ keyboard on it, the space bar, Return and the arrows open the menu."
   ;; The index of the first box inside the area, this build.
   (first-inside 0 :type fixnum))
 
-(defun begin-context-menu (id)
+(defun begin-context-menu (id &optional (flex 0))
   (let* ((ui ui:*ui*)
          (box (ui:open-box ui :context-area :id (or id (required-id 'context-menu))))
          (state (ui:state-of ui (box:box-key box) #'make-context-state)))
@@ -2124,7 +2136,15 @@ keyboard on it, the space bar, Return and the arrows open the menu."
     (setf (box:box-interactive box) t
           (box:box-data box) state
           (context-state-first-inside state) (ui:ui-count ui))
+    (flexible box flex)
     box))
+
+(defun flexible (box flex)
+  "Give BOX, a container whose children go one under another, FLEX shares of the free room of the row
+or column it is in; one that takes a share makes what is in it as wide as it is."
+  (when (plusp flex)
+    (setf (box:box-flex box) (float flex 1f0)
+          (box:box-cross-align box) :stretch)))
 
 (defun in-area-p (ui box key)
   "True if KEY is the key of BOX or of a box made inside it this build."
@@ -2154,12 +2174,13 @@ keyboard on it, the space bar, Return and the arrows open the menu."
           (setf chosen (nth index items)))))
     chosen))
 
-(defmacro context-menu ((&key id items) &body body)
+(defmacro context-menu ((&key id items (flex 0)) &body body)
   "What BODY describes, one under another, with a menu of ITEMS (strings) that a press of the
 secondary button on any of it (or a Control-press) opens where the pointer is. Returns the item
-chosen, on the frame it is chosen, and otherwise NIL. The :id is required."
+chosen, on the frame it is chosen, and otherwise NIL. FLEX is its share of the free room of the row
+or column it is in, which what is in it is made as wide as. The :id is required."
   (let ((box (gensym "BOX")))
-    `(let ((,box (begin-context-menu ,id)))
+    `(let ((,box (begin-context-menu ,id ,flex)))
        ,@body
        (end-context-menu ,box ,items))))
 

@@ -207,7 +207,8 @@ user of.
 
 ## Checking it against the prototype
 
-`make studio-shots` opens the studio on the sign-in example in each mode and
-takes a screenshot through the machine interface, to compare with the
-prototype's frame side by side at each step. Behaviour is tested headless and
+`make studio-shots` draws the studio on the sign-in example in each mode, dark
+and light, at the prototype's size (1728 by 1117), off-screen with the real
+renderer (`scripts/studio-shots.lisp`, through the snapshot host), to compare
+with the prototype's frames side by side at each step; `OUT=` says where. Behaviour is tested headless and
 from outside, as the rest of the library is.

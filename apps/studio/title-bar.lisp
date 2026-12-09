@@ -49,7 +49,7 @@ whether Save and whether Run Window was pressed."
           (multiple-value-bind (index changed)
               (bolt:tabs (mapcar (lambda (m) (chrome:caps (second m))) +modes+)
                          (position mode +modes+ :key #'first)
-                         :id :modes :font chrome:+small+)
+                         :id :modes :font chrome:+small+ :rule nil)
             (when changed
               (setf chosen (first (nth index +modes+)))))
           (bolt:spacer)

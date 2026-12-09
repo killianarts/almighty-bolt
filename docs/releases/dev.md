@@ -118,6 +118,17 @@ Over the studio is its title bar, as the prototype draws it: its name; the modes
 
 Down the left of the studio is its rail: a dot that is green while a view is live, and, turned to read upwards, the mode, the view and how many widgets it has. The designer's sections have the studio's headers, a title, its kana, a line and a count, as "CATALOGUE カタログ ── 27". Under the panes, in every mode, is a bottom panel of its own panes, which the person arranges and makes taller: the REPL, the problems (what does not fit between the live view and the code that wires it, counted on its tab), the events and the agent. Along the bottom, the status bar says what was last done, where the view is saved, how many of its widgets are wired, how many problems there are and how many steps Undo can take back. The GUI designer's parts take `*heading*`, a function that draws their headings, which the studio gives.
 
+### The studio's panes headed as its design
+
+The studio's panes are headed as the prototype draws them. The tabs of each group are its header: the pane shown in bold capitals with its kana, the others as dim words beside it, then the header's line and the count of what the pane shows, as "CATALOGUE カタログ  THEME ── 27"; a pane alone in its group is headed as one section. The bottom panel's tabs are small capitals, the one shown underlined, and the frames' header has its legend. The panels are the window's background with a line between them, and the mode tabs have no line under them. `make studio-shots` draws the studio in each mode, dark and light, at the prototype's size, off-screen with the real renderer, to compare with its frames.
+
+What made it is in the library:
+
+- `dock` takes `:tab`, a function of a pane's key, its title, whether it is the one its group shows and whether it is alone there, which draws the tab's face. The tab is the dock's still: pressed, dragged, its menu and what a screen reader says of it are as before. Alone in its group with nothing in the bar, the tab is as wide as the group.
+- `dock` takes `:bar`, a function of the key of the pane a group shows that gives a function to draw after the tabs, in the same row, or `nil`: a pane's own tools in its group's bar.
+- `(bolt:build-again)` builds the frame being built once more before it is shown. Something drawn early (a header) that says what is learned later (how many things the pane under it showed) records it and asks, and the frame shown says it.
+- `tabs` and `choice` take `:rule nil`, a tab bar with the chosen tab marked and no hairline under the others; `context-menu` takes `:flex`, to share a row's room; `drag-source` takes `:stretch`, to be as wide as what it is in.
+
 ### The studio's canvas is the app's window
 
 The studio's canvas shows the app being made, running with its own data, on

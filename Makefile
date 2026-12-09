@@ -1,4 +1,4 @@
-.PHONY: deps test compile-clean bench-null image bench-run bench-overhead bench-app bench-compile bench-report snapshots replay 7guis 7guis-smoke 7guis-repl-smoke 7guis-hot-smoke examples-smoke windows-smoke accessibility-smoke smoke clean
+.PHONY: deps test compile-clean bench-null image bench-run bench-overhead bench-app bench-compile bench-report snapshots studio-shots replay 7guis 7guis-smoke 7guis-repl-smoke 7guis-hot-smoke examples-smoke windows-smoke accessibility-smoke smoke clean
 
 # ASDF looks only in this tree (project and vendored/), never in ~/common-lisp/.
 SBCL = sbcl --noinform --non-interactive --no-sysinit --no-userinit
@@ -71,6 +71,11 @@ bench-report:
 # A picture of each task after a few events: make snapshots OUT=/tmp/shots/
 snapshots:
 	OUT=$(OUT) sbcl --noinform --non-interactive --no-sysinit --no-userinit --load scripts/snapshot-apps.lisp
+
+# The studio in each of its modes, dark and light, at the prototype's size, to compare with its frames
+# (apps/studio/screenshots/): make studio-shots OUT=/tmp/shots/ (tmp/studio-shots/ if not given).
+studio-shots:
+	OUT=$(OUT) $(SBCL) --load scripts/studio-shots.lisp
 
 # An executable of the example apps: make image, then
 # TASK=counter build/apps (MEASURE=1 reports to the process that started it).

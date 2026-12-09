@@ -14,6 +14,10 @@ are not listed.
 
 ### Added
 
+- The studio's panes are headed as the prototype draws them: each group's tabs are its header, the pane shown in bold capitals with its kana and the others as dim words beside it, then the header's line and the count; the bottom panel's tabs are underlined capitals; `make studio-shots` draws each mode, dark and light, off-screen ([0.3](docs/releases/dev.md#the-studios-panes-headed-as-its-design)).
+- `:tab` and `:bar` on `dock`: the face of each tab drawn by the app, and controls of the pane shown in its group's bar after the tabs ([0.3](docs/releases/dev.md#the-studios-panes-headed-as-its-design)).
+- `build-again`: the frame is built once more before it is shown, for what was learned after something that says it was drawn ([0.3](docs/releases/dev.md#the-studios-panes-headed-as-its-design)).
+- `:rule nil` on `tabs` and `choice` (a tab bar without its hairline), `:flex` on `context-menu` and `:stretch` on `drag-source` ([0.3](docs/releases/dev.md#the-studios-panes-headed-as-its-design)).
 - Windows 11, on ARM64 and x64: Direct3D 11 and DirectWrite, Control as the key of shortcuts, each window's own menu bar, the system's clipboard, dialogs, images, dark and light, Narrator through UI Automation, input methods, and the example apps saved as `build/apps.exe` ([0.3](docs/releases/dev.md#windows)).
 - On Windows, the studio's window check, read and worked as Narrator does (`apps/studio/smoke.lisp`), and the benchmarks of a frame, of the instrumentation and of compiling (`bench/run.lisp` with `WHICH=`); `WHICH=app` is the Mac's ([0.3](docs/releases/dev.md#windows)).
 - `scripts/mcp-pipe.lisp`: the pipe to an app's MCP server for a client that starts its server as a program, where there is no `nc`, as on Windows ([0.3](docs/releases/dev.md#windows)).

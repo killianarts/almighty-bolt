@@ -4510,6 +4510,125 @@ process.)"
           (assert-true (search "(:tabs :beta :gamma :beta)" (s:node-name (node-of screen :layout)))
                        (s:node-name (node-of screen :layout))))))))
 
+;;; --- tabs that the app draws, and a pane's controls in its group's bar ---
+
+(defun make-faced-dock ()
+  (session-let ((layout '(:split :horizontal 200 (:tabs :alpha :alpha :beta) (:tabs :gamma :gamma)))
+                (acted 0))
+    (lambda ()
+      (column (:id :page :fill t :cross-align :stretch)
+        (setf layout
+              (dock (:id :panes :layout layout :flex 1
+                     ;; Each tab its title in angle brackets, the one shown marked.
+                     :tab (lambda (key title chosen alone)
+                            (declare (ignore key alone))
+                            (label (format nil "<~a>~:[~;*~]" title chosen) :id :face))
+                     ;; Beta has a button in the bar while it is shown.
+                     :bar (lambda (key)
+                            (and (eq key :beta)
+                                 (lambda ()
+                                   (when (button "Act" :id :act)
+                                     (incf acted))))))
+                (:alpha "Alpha" (label "In alpha" :id :alpha-words))
+                (:beta "Beta" (label "In beta" :id :beta-words))
+                (:gamma "Gamma" (label "In gamma" :id :gamma-words))))
+        (label (format nil "Acted ~d" acted) :id :acted)))))
+
+(define-test a-dock-s-tabs-can-look-as-the-app-draws-them-and-are-tabs-still ()
+  (let* ((screen (show 'make-faced-dock))
+         (session (screen-session screen)))
+    (flet ((face (key) (s:node-name (m:find-node session :id :face :within key)))
+           (shown-p (id) (and (core:lookup-target (screen-app screen) id) t)))
+      ;; What each tab shows is what the app drew, the one its group shows marked.
+      (assert-equal "<Alpha>*" (face :alpha))
+      (assert-equal "<Beta>" (face :beta))
+      (assert-equal "<Gamma>*" (face :gamma))
+      ;; Pressed, it shows its pane, as the dock's own tab does; and it has the tab's menu.
+      (m:click session :id :beta)
+      (assert-true (shown-p :beta-words))
+      (assert-false (shown-p :alpha-words))
+      (assert-equal "<Beta>*" (face :beta))
+      (assert-true (s:node-property (node-of screen :beta) :menu))
+      ;; Alone in its group, with no controls, a tab is as wide as the group's bar: its right edge
+      ;; is the dock's.
+      (destructuring-bind (x y w h) (bounds-of screen :gamma)
+        (declare (ignore y h))
+        (destructuring-bind (dx dy dw dh) (bounds-of screen :panes)
+          (declare (ignore dy dh))
+          (assert-true (< (abs (- (+ x w) (+ dx dw))) 1) (list x w dx dw)))))))
+
+(define-test a-pane-s-controls-are-in-its-group-s-bar-while-it-is-shown ()
+  (let* ((screen (show 'make-faced-dock))
+         (session (screen-session screen)))
+    (flet ((shown-p (id) (and (core:lookup-target (screen-app screen) id) t)))
+      ;; Alpha shown: Beta's button is not there.
+      (assert-false (shown-p :act))
+      (m:click session :id :beta)
+      ;; Beta shown: its button is, after the tabs, in the same row, and it works.
+      (assert-true (shown-p :act))
+      (destructuring-bind (ax ay aw ah) (bounds-of screen :act)
+        (declare (ignore aw ah))
+        (destructuring-bind (bx by bw bh) (bounds-of screen :beta)
+          (declare (ignore bh))
+          (assert-true (>= ax (+ bx bw)))
+          (assert-true (< (abs (- ay by)) 12))))
+      (m:click session :id :act)
+      (assert-equal "Acted 1" (text-in screen :acted))
+      (m:click session :id :alpha)
+      (assert-false (shown-p :act)))))
+
+;;; --- a tab bar without its rule ---
+
+(defun make-two-tab-bars ()
+  (lambda ()
+    (column (:id :page :gap 16)
+      (tabs '("One" "Two") 0 :id :ruled)
+      (tabs '("One" "Two") 0 :id :unruled :rule nil))))
+
+(define-test a-tab-bar-without-its-rule-marks-the-chosen-tab-alone ()
+  (let ((screen (show 'make-two-tab-bars))
+        (theme (theme:find-theme :dark)))
+    (flet ((bottom-under-second (id)
+             ;; The bar's last line of points, under the tab not chosen.
+             (destructuring-bind (one two) (s:node-property (node-of screen id) :option-bounds)
+               (declare (ignore one))
+               (color-at screen (+ (first two) (/ (third two) 2)) (+ (second two) (fourth two) -0.5))))
+           (under-first (id)
+             (destructuring-bind (one two) (s:node-property (node-of screen id) :option-bounds)
+               (declare (ignore two))
+               (color-at screen (+ (first one) (/ (third one) 2)) (+ (second one) (fourth one) -2)))))
+      ;; Both mark the chosen tab; only the one with its rule has the line under the others.
+      (assert-eql (theme:theme-row-selected theme) (under-first :ruled))
+      (assert-eql (theme:theme-row-selected theme) (under-first :unruled))
+      (assert-eql (theme:theme-field-border theme) (bottom-under-second :ruled))
+      (assert-false (eql (theme:theme-field-border theme) (bottom-under-second :unruled))))))
+
+;;; --- a frame built again for what it learned late ---
+
+(defun make-late-count ()
+  ;; The header says how many things are under it, which is learned only after it is drawn, as a
+  ;; pane under a header learns what it shows; the things are as many as the window has room for,
+  ;; which no event says.
+  (session-let ((said 0))
+    (lambda ()
+      (column (:id :page :gap 8)
+        (label (format nil "~d shown" said) :id :header)
+        (let ((count (floor (core:context-width (current-context)) 100)))
+          (dotimes (i count)
+            (label "Thing" :id (list :thing i)))
+          (unless (= said count)
+            (setf said count)
+            (build-again)))))))
+
+(define-test what-a-frame-learned-after-drawing-a-thing-is-shown-by-it-when-built-again ()
+  (let ((screen (show 'make-late-count)))
+    ;; The first frame, and one after the window is made wider: the header drawn before the count
+    ;; was learned says it when the frame is shown.
+    (assert-equal "3 shown" (text-in screen :header))
+    (setf (core:context-width (screen-context screen)) 520f0)
+    (draw screen)
+    (assert-equal "5 shown" (text-in screen :header))))
+
 ;;; --- a sidebar that keeps its width, and a window made smaller and larger ---
 
 (defun make-sidebar-dock ()

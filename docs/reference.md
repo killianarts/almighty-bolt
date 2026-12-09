@@ -123,7 +123,8 @@ VoiceOver. `(bolt:tabs '("Design" "Wire") page :id :pages)` is a tab bar, a
 choice with `:style :tabs`: the tabs' words side by side over a hairline, the
 chosen one marked under its words, and the app draws the page of the tab
 chosen. It is a `:radio-group` with `:style :tabs` in the semantic tree, and a
-tab group of radio buttons to VoiceOver.
+tab group of radio buttons to VoiceOver. With `:rule nil` there is no hairline,
+only the chosen tab's mark.
 
 A `tree` shows ROOTS and what `:children` (a function of an item) gives
 for each, one under another, each called by `:label` (a function of an item,
@@ -183,7 +184,8 @@ button with Control down, as a Mac takes it) opens a menu of `:items` where the
 pointer is. It returns the item chosen, on the frame it is chosen. A context
 menu inside another's area takes the press first. What can be pressed in its
 area says `:menu t` in the semantic tree, and VoiceOver offers to show the
-menu there (VO-Shift-M), which it then reads.
+menu there (VO-Shift-M), which it then reads. `:flex` is its share of the room
+of the row or column it is in, its contents stretched across it.
 
 ```lisp
 (let ((command (bolt:context-menu (:id :row-menu :items '("Rename" "Delete"))
@@ -510,6 +512,27 @@ with KEY put in ANCHOR's group (`:into`) or beside it in a group of its own
 or tall), and `(bolt:pane-group layout key)` the keys of the group that has
 KEY.
 
+The app can draw the tabs. `:tab` is a function of a pane's key, its title,
+whether it is the pane its group shows and whether it is alone in the group,
+which draws what the tab shows (in place of its title on a pill): the tab is
+still the dock's, pressed, dragged and with its menu, and the same to a screen
+reader. `:bar` is a function of the key of the pane a group shows, which gives
+a function that draws after the tabs, in the same row, or `nil`: the pane's
+own tools in its group's bar. A tab alone in its group, with nothing in the
+bar, is as wide as the group.
+
+```lisp
+(bolt:dock (:id :studio :layout layout :flex 1
+            :tab (lambda (key title chosen alone)
+                   (declare (ignore key alone))
+                   (bolt:label (string-upcase title) :id :face
+                               :color (if chosen :text :dim-text)))
+            :bar (lambda (key)
+                   (and (eq key :canvas)
+                        (lambda () (bolt:button "Zoom" :id :zoom)))))
+  ...)
+```
+
 `app-pane` (`constructor &key id zoom width height flex mode selected tag
 appearance` and the size limits) is another app, working, in an area of this one: a designer
 showing the app being made. `(bolt:app-pane 'my-app:make-app :id :running
@@ -679,7 +702,11 @@ color)` its `"#rrggbb"`.
 
 `(bolt:now)` is the time of the frame in nanoseconds, and `(bolt:ask-for-frame)`
 asks for another one: a still app draws nothing and costs no CPU, and an
-animation asks for the next frame itself.
+animation asks for the next frame itself. `(bolt:build-again)` has the frame
+being built built once more before it is shown, for something drawn early that
+says what is learned later: a header that counts what the pane under it shows
+keeps the count, and when it changes asks, and the frame shown says it. (A
+frame is built again a few times at most.)
 
 ## Canvas
 
@@ -968,7 +995,8 @@ it too is not overwritten: Save asks where).
 `(bolt:drag-source (:id :new-card :payload card :label "Card") ...)` is a container whose contents
 can be dragged: a press on it and a move of the pointer (four points) begins a drag that carries
 PAYLOAD, and a ghost under the pointer says LABEL. A press and a release in place is a click, and
-then it returns `:clicked`. `(bolt:drop-target (:id :list :direction :vertical :gap 4 :accepts
+then it returns `:clicked`. With `:stretch t` it is as wide (or tall) as the column (or row) it
+is in. `(bolt:drop-target (:id :list :direction :vertical :gap 4 :accepts
 fn) ...)` is a container, one under another (or side by side), that what is dragged can be let go
 on: while it is over it, a bar shows where among its children it would go, and on the frame it is
 let go it returns what was dragged and the index it goes at (the number of children with ids before

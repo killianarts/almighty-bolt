@@ -94,6 +94,7 @@
                 #:toast
                 #:shortcut
                 #:spacer
+                #:build-again
                 #:grid
                 #:pressable
                 #:app-menu
@@ -178,7 +179,7 @@
            #:missing-id #:duplicate-id #:duplicate-id-id
            #:label #:paragraph #:button #:text-field #:text-area #:code-view #:appearance #:combo-box #:slider #:choice #:checkbox
            #:switch #:tabs #:spinner #:dropdown #:menu-button #:context-menu #:popover
-           #:dialog #:toast #:shortcut #:spacer #:grid #:pressable #:open-file-dialog #:save-file-dialog #:list-box
+           #:dialog #:toast #:shortcut #:spacer #:build-again #:grid #:pressable #:open-file-dialog #:save-file-dialog #:list-box
            #:progress #:canvas #:scrim #:design-surface #:app-menu #:drag-source #:drop-target #:dragging
            #:split #:tree #:dock #:show-pane #:place-pane #:pane-group #:app-pane #:app-pane-frames
            #:app-pane-variables #:app-pane-last-press #:set-app-pane-variable #:pin-app-pane-variable #:inspector-pane

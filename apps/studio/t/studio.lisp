@@ -933,17 +933,18 @@ window): its app, after a few frames."
 (define-test the-designers-sections-have-the-studios-headers ()
   (multiple-value-bind (screen session) (open-studio)
     (declare (ignore screen))
-    ;; Title, kana and count; the heading keeps its id, which the outline is labelled by.
+    ;; Title, kana and count; the heading keeps its id, which the outline is labelled by. The
+    ;; catalogue's header is its pane's tab, the count in the bar after it.
     (assert-equal "CATALOGUE" (name-of session :palette-heading))
     (assert-equal "カタログ" (name-of session :kana (list :palette-heading :header)))
     (assert-equal (princ-to-string (length (almighty-bolt/ui/catalogue:catalogue)))
-                  (name-of session :count (list :palette-heading :header)))
+                  (name-of session :count (list :palette-heading :bar)))
     (assert-equal "9" (name-of session :count (list :outline-heading :header)))
     (assert-equal "OUTLINE" (name-of session :outline-tree))
     (assert-equal "配線" (name-of session :kana (list :wiring-heading :header)))
     ;; The catalogue's count is of what it shows, searched.
     (m:set-value session "field" :id :palette-search)
-    (assert-equal "1" (name-of session :count (list :palette-heading :header)))))
+    (assert-equal "1" (name-of session :count (list :palette-heading :bar)))))
 
 (defun status-of (session)
   (words-of session :status-words))
@@ -976,7 +977,7 @@ window): its app, after a few frames."
              (assert-true (search "1 WIRE ■ 2 PROBLEMS ■" status) status))
            (assert-true (search "Saving would drop :count" (second (first (problem-rows session)))))
            (assert-true (search ":COUNT is wired" (second (second (problem-rows session)))))
-           (assert-equal "Problems · 2" (name-of session :problems-pane))
+           (assert-equal "PROBLEMS · 2" (name-of session :problems-pane))
            ;; The bottom panel in every mode.
            (to-mode session "DEBUG")
            (assert-true (shown-p session (list :problem 0))))
@@ -1207,7 +1208,7 @@ its spaces, with START."
       (assert-equal (format nil "studio.lisp:~d"
                             (line-of (uiop:read-file-string (views:wiring-file 'tiny-view))
                                      "(defun make-viewed ()"))
-                    (s:node-name (m:find-node session :id :count :within '(:code-heading :header))))
+                    (s:node-name (m:find-node session :id :count :within '(:code-heading :bar))))
       (assert-true view-start)
       ;; The caret put on a widget's line in the view selects it, and its line is marked there and
       ;; in the code.
@@ -1253,7 +1254,7 @@ its spaces, with START."
                                      (label :words~%       :text \"From a file\"))))~%")
                         (code))
           (assert-equal (format nil "~a:6" (file-namestring file))
-                        (s:node-name (m:find-node session :id :count :within '(:code-heading :header))))
+                        (s:node-name (m:find-node session :id :count :within '(:code-heading :bar))))
           (caret-to-line session :view-code-text
                          (line-of (s:node-value (m:find-node session :id :view-code-text))
                                   "(:label :words"))
@@ -1266,7 +1267,7 @@ its spaces, with START."
           (m:press-key session :escape)
           (assert-true (search "Written again" (code)))
           (assert-equal (format nil "~a:9" (file-namestring file))
-                        (s:node-name (m:find-node session :id :count :within '(:code-heading :header))))
+                        (s:node-name (m:find-node session :id :count :within '(:code-heading :bar))))
           (assert-equal (list (list (line-of (code) "(label :words") ":words, selected"))
                         (marks-of session :code-text)))))))
 ;;; --- Wire: the wires ---

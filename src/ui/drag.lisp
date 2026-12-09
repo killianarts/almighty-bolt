@@ -122,11 +122,13 @@ nothing to press) do not count, and HORIZONTAL is for a row."
             (ui:ui-consumed ui) t)
       (ui:drag-payload drag))))
 
-(defun begin-drag-source (id payload label)
+(defun begin-drag-source (id payload label &optional stretch)
   (let* ((ui ui:*ui*)
          (box (ui:open-box ui :drag-source :id (or id (widgets:required-id 'drag-source))))
          (key (box:box-key box)))
     (setf (box:box-interactive box) t)
+    (when stretch
+      (setf (box:box-cross-align box) :stretch))
     (when (and (= (ui:ui-hot ui) key) (ui:ui-pressed ui))
       (ui:consume-press ui)
       (begin-drag key payload label))
@@ -137,13 +139,14 @@ nothing to press) do not count, and HORIZONTAL is for a row."
   (drag-ghost (box:box-key box))
   (and clicked :clicked))
 
-(defmacro drag-source ((&key id payload label) &body body)
+(defmacro drag-source ((&key id payload label stretch) &body body)
   "What BODY describes, one under another, which a press and a move of the pointer drags: PAYLOAD
 is what is carried (to a DROP-TARGET or whatever takes it), and LABEL what the ghost under the
-pointer says (PAYLOAD if not given). Returns :CLICKED on the frame it is pressed and let go of
-without moving, as a button is, and otherwise NIL. The :id is required."
+pointer says (PAYLOAD if not given). With STRETCH, what is in it is made as wide as it is. Returns
+:CLICKED on the frame it is pressed and let go of without moving, as a button is, and otherwise NIL.
+The :id is required."
   (let ((box (gensym "BOX")) (clicked (gensym "CLICKED")))
-    `(multiple-value-bind (,box ,clicked) (begin-drag-source ,id ,payload ,label)
+    `(multiple-value-bind (,box ,clicked) (begin-drag-source ,id ,payload ,label ,stretch)
        ,@body
        (end-drag-source ,box ,clicked))))
 
