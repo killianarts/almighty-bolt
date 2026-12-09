@@ -2590,7 +2590,9 @@ NIL) marked. Returns the index now and whether the person changed it this frame.
                  (flex 0))
   "An area of WIDTH by HEIGHT. PAINTER is called every frame with the list to append to, the
 context, and the width and height, and draws from the top left of the area, which it clips
-to; if what it draws is what it drew last frame, nothing more is done for it. Returns the
+to; if what it draws is what it drew last frame, nothing more is done for it. Laid out at another
+size (given a share of a row by FLEX, or held smaller by its container), it is painted at the size
+it is laid out at, from the frame after the one that lays it out so, which is asked for at once. Returns the
 events for the canvas, oldest first: (:press x y button click-count), (:move x y), (:drag x y),
 (:release x y inside-p), (:key event), (:text string), (:composition kind text selection-start
 selection-length), (:wheel dx dy) and (:exit), with points in the canvas. The code that handles
@@ -2663,13 +2665,18 @@ frame to frame, as what is under the pointer changes."
                        (almighty-bolt/internals:composition-event-selection-start event)
                        (almighty-bolt/internals:composition-event-selection-length event))
                  events)))))
-    ;; What it draws now, compared with what it drew before.
-    (let ((fragment (canvas-state-fragment state)))
+    ;; What it draws now, compared with what it drew before, at the size it was laid out at last
+    ;; (or, the first time, the size asked for), which N1 and N2 keep: painted, a size laid out
+    ;; since that is not that asks for the next frame (see PAINT-BOX).
+    (let ((fragment (canvas-state-fragment state))
+          (w (if rect (ui:rect-w rect) (float width 1f0)))
+          (h (if rect (ui:rect-h rect) (float height 1f0))))
+      (setf (box:box-n1 box) w
+            (box:box-n2 box) h)
       (loop
         (core:clear-display-list fragment)
         (handler-case (progn (core:with-painting ((ui:ui-context ui) id)
-                               (funcall painter fragment (ui:ui-context ui) (float width 1f0)
-                                        (float height 1f0)))
+                               (funcall painter fragment (ui:ui-context ui) w h))
                              (return))
           (almighty-bolt/internals:display-list-full ()
             (setf fragment (core:make-display-list

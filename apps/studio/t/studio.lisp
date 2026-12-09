@@ -80,7 +80,7 @@ inside every clip it is in."
 (define-test the-studio-is-in-its-own-theme-and-what-it-designs-in-the-windows ()
   (multiple-value-bind (screen session) (open-studio)
     (m:click session :id :add-button :within :left)
-    (flet ((check (appearance background)
+    (flet ((check (appearance background panel)
              (setf (core:context-appearance (screen-context screen)) appearance)
              (draw screen)
              ;; The title bar is white, or black in the dark, and so are the panes under it.
@@ -89,13 +89,20 @@ inside every clip it is in."
                (declare (ignore w h))
                (assert-eql (bolt:parse-color background) (color-at screen (+ x 1) (+ y 1))
                            appearance))
+             ;; Round the app's window, the studio's backdrop, a step off it, whatever the
+             ;; window's theme; and under the window, what the canvas is.
+             (destructuring-bind (x y w h) (s:node-bounds (m:find-node session :id :canvas-backdrop))
+               (declare (ignore w h))
+               (assert-eql (bolt:parse-color panel) (color-at screen (+ x 5) (+ y 5)) appearance))
+             (assert-true (search "DRAWN BY THE LIBRARY"
+                                  (s:node-name (m:find-node session :id :canvas-caption-words))))
              ;; The button on the canvas is as the app would draw it, in the window's theme, and
              ;; not in the studio's black or white.
              (assert-eql (bolt:theme-setting (bolt:find-theme appearance) :button)
                          (middle-color screen session :button-1 :canvas)
                          appearance)))
-      (check :light "#ffffff")
-      (check :dark "#000000"))))
+      (check :light "#ffffff" "#f2f2f2")
+      (check :dark "#000000" "#1e1e1e"))))
 
 (define-test the-app-in-the-app-pane-is-in-the-windows-theme-not-the-studios ()
   (multiple-value-bind (screen session) (open-studio)

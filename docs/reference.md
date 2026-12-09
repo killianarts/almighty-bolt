@@ -761,7 +761,11 @@ fill the rectangle, tinted as the widget's `:tint` is.
 
 A `canvas` is an area that you draw in and handle input for. `painter` is called
 with the display list, the context, and the width and height, and draws from the
-top left; what it draws is drawn once if it is the same as last frame. Draw with
+top left; what it draws is drawn once if it is the same as last frame. The width
+and height are those it was laid out at: a canvas given `:flex`, or held smaller
+than it asks by its container, is painted at the size it has, from the frame after
+the one that lays it out so, which it asks for at once (the first frame, not yet
+laid out, paints it at the size it asks). Draw with
 `push-rect`, `push-rounded-rect`, `push-clip` and `push-unclip`, colours made by
 `pack-color`, and text with `context-push-text` after `context-font` (`context
 name size &optional weight tracking`: a weight from 1 to 1000 or a name, `:thin`

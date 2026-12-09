@@ -195,14 +195,16 @@ is typed, by the field's id. Named by LABEL (an id), or else by TOOLTIP. Returns
           (when number (return-from stage-size-field (max +least-stage+ number))))))
     value))
 
-(defun sized-stage (id width height draw drafts &key (scale 1) title (sizes t))
+(defun sized-stage (id width height draw drafts &key (scale 1) title (sizes t) caption shadow)
   "DRAW, a function, on a stage WIDTH by HEIGHT points (BOLT:STAGE): what it draws is laid out at
 that size whatever room the pane gives it, and cut off where the pane ends. Over it, its width and
 height (unless SIZES is NIL: a tool that shows them elsewhere), each typed (and taken with Return)
 into a field, and, with TITLE, a window's bar that says it (see WINDOW-BAR); under its corner, a
 grip that drags its size. DRAFTS is a hash table of what is typed in the fields, by their ids. With
 SCALE, the size is in points of what is on the stage, which is shown SCALE times larger (an app in a
-pane at a zoom). Returns the width and height as the person left them."
+pane at a zoom). With SHADOW (as a panel's :shadow takes it), the window is drawn as one, on its
+background, edged, casting it; CAPTION, a function of the window's width, draws what goes under it. Returns the width and
+height as the person left them."
   (let ((w width) (h height))
     (progn
       (bolt:column (:id id :gap 6)
@@ -213,11 +215,18 @@ pane at a zoom). Returns the width and height as the person left them."
             (bolt:label "Height" :id :stage-height-label :color :dim-text)
             (setf h (stage-size-field :stage-height h drafts :label :stage-height-label))))
         ;; The bar on the window, with nothing between them.
-        (bolt:column (:id :window :gap 0)
-          (when title
-            (window-bar title (* w scale)))
-          (bolt:stage (:id :stage :width (* w scale) :height (* h scale))
-            (funcall draw)))
+        (flet ((window ()
+                 (when title
+                   (window-bar title (* w scale)))
+                 (bolt:stage (:id :stage :width (* w scale) :height (* h scale))
+                   (funcall draw))))
+          (if shadow
+              (bolt:panel (:id :window :radius 0 :color :background :border-color :field-border
+                           :shadow shadow)
+                (bolt:column (:id :window-parts :gap 0)
+                  (window)))
+              (bolt:column (:id :window :gap 0)
+                (window))))
         ;; The grip, under the stage's corner; dragged, the stage follows it.
         (bolt:row (:id :stage-grip-row :width (* w scale))
           (bolt:spacer)
@@ -234,7 +243,9 @@ pane at a zoom). Returns the width and height as the person left them."
                   ;; Where it is within the grip, which has moved with the size since: the
                   ;; middle of the grip is where the size is.
                   (setf w (max +least-stage+ (+ w (/ (- x 7) scale)))
-                        h (max +least-stage+ (+ h (/ (- y 7) scale)))))))))))
+                        h (max +least-stage+ (+ h (/ (- y 7) scale)))))))))
+        (when caption
+          (funcall caption (* w scale)))))
     (values w h)))
 
 ;;; --- pieces of the screen ---
@@ -1012,9 +1023,15 @@ longer has: then ask first (Save Anyway does it)."
                   (bolt:column (:gap 20)
                     (catalogue)
                     (outline-part))))))
-        (lambda (&key app (zoom 1) (mode :design) appearance title (sizes t))
+        (lambda (&key app (zoom 1) (mode :design) appearance title (sizes t) (back :background)
+                      (margin 24) (top margin) caption shadow)
           (let ((running nil))
-            (bolt:panel (:id :canvas-back :color :background :radius 0 :flex 1 :all 24)
+            ;; On BACK (NIL: on what is under it, the studio's backdrop), MARGIN in from its edges
+            ;; (TOP from its top), in the middle where there is room.
+            (flet ((middle ()
+             ;; As wide as the room, the stage in the middle of it, given what of it there is.
+             (bolt:row (:id :canvas-middle :fill t)
+              (bolt:column (:id :canvas-centre :flex 1 :cross-align :center)
               (multiple-value-bind (w h)
                   (sized-stage
                    :canvas-stage stage-w stage-h
@@ -1053,8 +1070,16 @@ longer has: then ask first (Save Anyway does it)."
                            (when drop
                              (destructuring-bind (payload into at) drop
                                (dropped payload into at))))))
-                   stage-drafts :scale (if app zoom 1) :title title :sizes sizes)
-                (setf stage-w w stage-h h)))
+                   stage-drafts :scale (if app zoom 1) :title title :sizes sizes
+                                :caption caption :shadow shadow)
+                (setf stage-w w stage-h h))))))
+              (if back
+                  (bolt:panel (:id :canvas-back :color back :radius 0 :flex 1 :left margin
+                               :right margin :bottom margin :top top)
+                    (middle))
+                  (bolt:padding (:id :canvas-back :flex 1 :left margin :right margin
+                                 :bottom margin :top top)
+                    (middle))))
             running))
         (lambda ()
           (let ((new view) (now selected) (edit nil))

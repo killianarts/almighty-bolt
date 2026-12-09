@@ -4735,6 +4735,40 @@ process.)"
     (m:click session :id :on-right)
     (assert-equal "near on-right" (text-in screen :pressed))))
 
+;;; --- a canvas painted at the size it is laid out at ---
+
+(defvar *painted* nil "The width and height the canvas of MAKE-SHARED-CANVAS was last painted at.")
+
+(defun make-shared-canvas ()
+  (lambda ()
+    (row (:id :page :fill t)
+      (label "Beside" :id :beside)
+      ;; Asked for 10 by 40, and given the rest of the row's width.
+      (canvas 10 40 (lambda (list context width height)
+                      (declare (ignore context))
+                      (setf *painted* (list width height))
+                      (push-rect list 0 0 width height (parse-color "#336699")))
+              :id :shared :flex 1))))
+
+(define-test a-canvas-is-painted-at-the-size-it-is-laid-out-at ()
+  (let* ((*painted* nil)
+         (screen (show 'make-shared-canvas)))
+    (flet ((laid-out () (subseq (s:node-bounds (node-of screen :shared)) 2))
+           (frames-asked-for ()
+             ;; The frames the app asks for, as a window would draw them.
+             (loop :repeat 5 :while (core:take-frame-request (screen-context screen))
+                   :do (draw screen))))
+      ;; The first frame paints it at the size asked for, and asks for the next, which paints it at
+      ;; the size it was laid out at.
+      (frames-asked-for)
+      (assert-equal (laid-out) *painted*)
+      ;; The window made wider: painted at its new width in the frame after, which it asks for.
+      (setf (core:context-width (screen-context screen)) 520f0)
+      (draw screen)
+      (frames-asked-for)
+      (assert-true (> (first (laid-out)) 400))
+      (assert-equal (laid-out) *painted*))))
+
 ;;; --- a dropdown that is its words, and a field named by its tooltip ---
 
 (defun make-status-words ()

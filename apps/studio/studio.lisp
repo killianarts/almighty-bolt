@@ -170,15 +170,27 @@ a bar of three parts, the latest on the right, and the last in words."
                        ;; drawn alone (its sample data); in the theme the bar picks, or the window's,
                        ;; not the studio's.
                        (canvas-pane ()
-                         (bolt:column (:id :canvas-column :flex 1 :fill t :cross-align :stretch)
-                           (bolt:with-theme ((or look (bolt:appearance)))
-                             (bolt:stack (:id :canvas-part :flex 1)
-                               (setf *running*
-                                     (let ((gui-designer:*window-lights* :rings))
-                                       (funcall canvas :app (and (eq data :live) constructor)
-                                                       :zoom zoom :mode canvas-mode :appearance look
-                                                       :sizes nil :title #'window-title))))))
+                         ;; On the studio's backdrop, a grid of marks; the app's window in its
+                         ;; own theme, in the middle, and what the canvas is under it.
+                         (bolt:stack (:id :canvas-part :flex 1)
+                           (chrome:backdrop :canvas-backdrop)
+                           (setf *running*
+                                 (bolt:with-theme ((or look (bolt:appearance)))
+                                   (let ((gui-designer:*window-lights* :rings))
+                                     (funcall canvas :app (and (eq data :live) constructor)
+                                                     :zoom zoom :mode canvas-mode :appearance look
+                                                     :sizes nil :title #'window-title
+                                                     :back nil :top 64
+                                                     :shadow studio-theme:+popover-shadow+
+                                                     :caption #'canvas-caption)))))
                          (funcall view-keys))
+                       ;; Under the window, in the studio's theme again: what the canvas is.
+                       (canvas-caption (width)
+                         (bolt:with-theme ((studio-theme:studio-theme))
+                           (bolt:padding (:id :canvas-caption :top 12 :max-width width)
+                             (bolt:paragraph (chrome:caps "Drawn by the library, live: what you see is what the app draws. Drop a widget to insert it; ⌘-click to try it.")
+                                             :id :canvas-caption-words :font chrome:+small+
+                                             :color :dim-text))))
                        ;; What the window bar over the canvas says: the app run there, by the
                        ;; function that makes it (typed there), and the view.
                        (window-title ()

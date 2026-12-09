@@ -692,6 +692,9 @@ kept, and otherwise afresh, which is then kept."
           :toast :splitter)
          (paint-cached ui box context list x y))
         (:canvas
+         ;; Laid out at another size than it was painted at: the next frame paints it at this one.
+         (when (or (/= (box:box-w box) (box:box-n1 box)) (/= (box:box-h box) (box:box-n2 box)))
+           (core:request-frame context))
          (let ((scale (core:context-scale context))
                (fragment (box:box-data box)))
            (let ((x (snap-to-pixel x scale)) (y (snap-to-pixel y scale)))

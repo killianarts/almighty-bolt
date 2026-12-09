@@ -26,11 +26,12 @@
 (defparameter +modes+ '(:design :wire :debug :theme :agent)
   "The modes, in the order of the title bar's tabs.")
 
-(defun press-node (host id)
-  "Press the thing ID where the window's semantic tree says it is (inside the canvas too), and draw
-the frames that follow."
+(defun press-node (host id &key role name)
+  "Press the thing ID (or the one of ROLE called NAME) where the window's semantic tree says it is
+(inside the canvas too), and draw the frames that follow."
   (destructuring-bind (x y w h)
-      (s:node-bounds (first (s:find-nodes (core:accessibility-tree (host:host-app host)) :id id)))
+      (s:node-bounds (first (apply #'s:find-nodes (core:accessibility-tree (host:host-app host))
+                                   (if id (list :id id) (list :role role :name name)))))
     (let ((px (float (+ x (/ w 2)) 1d0)) (py (float (+ y (/ h 2)) 1d0)))
       (dolist (step '((:move nil 0) (:down 0 1) (:up 0 0)))
         (snapshot:deliver host (core:make-pointer-event :timestamp (core:now-ns) :kind (first step)
@@ -50,6 +51,9 @@ the frames that follow."
         (snapshot:draw-frame host 3)
         ;; The sign-in button selected, as the prototype's frames have it (a second press keeps it).
         (snapshot:click-control host :modes :fx (/ 1/2 (length +modes+)))
+        ;; The app drawn light, as the prototype's frames draw it, whatever the studio is.
+        (press-node host :canvas-theme)
+        (press-node host nil :role :menu-item :name ":LIGHT")
         (press-node host :sign-in)
         (loop :for mode :in +modes+
               :for i :from 0

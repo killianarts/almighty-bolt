@@ -2,7 +2,8 @@
   (:use #:cl)
   (:local-nicknames (#:bolt #:almighty-bolt)
                     (#:studio-theme #:almighty-bolt-studio/theme))
-  (:export #:caps
+  (:export #:backdrop
+           #:caps
            #:words
            #:+small+
            #:+separator+
@@ -149,6 +150,23 @@ showing the pane KEY: a header's line, and what the pane says its heading heads 
           (bolt:panel (:id :line :color (studio-theme:tool-color :line) :radius 0 :height 1 :flex 1))
           (when count
             (bolt:label (princ-to-string count) :id :count :font +small+ :color :dim-text)))))))
+
+(defconstant +grid-step+ 48 "How far apart the marks of the backdrop are, in points.")
+
+(defun backdrop (id)
+  "What the studio shows the app on, as the prototype's canvas: the panel's grey, with a small cross
+every +GRID-STEP+ points. As large as the room it is given (a stack's)."
+  (let ((fill (bolt:theme-color :panel))
+        (mark (bolt:parse-color (studio-theme:tool-color :grid))))
+    (bolt:canvas 3000 2000
+                 (lambda (list context width height)
+                   (declare (ignore context))
+                   (bolt:push-rect list 0 0 width height fill)
+                   (loop :for x :from (/ +grid-step+ 2) :below width :by +grid-step+
+                         :do (loop :for y :from (/ +grid-step+ 2) :below height :by +grid-step+
+                                   :do (bolt:push-rect list (- x 2) y 5 1 mark)
+                                       (bolt:push-rect list x (- y 2) 1 5 mark))))
+                 :id id)))
 
 (defun pane-rule ()
   "The line across the top of a pane, under its header."

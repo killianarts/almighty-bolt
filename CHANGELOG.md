@@ -14,6 +14,7 @@ are not listed.
 
 ### Added
 
+- The studio's canvas is a stage, as the prototype's: the studio's grey with a cross every 48 points, the app's window in the middle of it, edged and casting a shadow, and under it what the canvas is ([0.3](docs/releases/dev.md#the-studios-canvas-a-stage)).
 - The studio's canvas says how the app is shown in its header, as the prototype does: WINDOW 480 × 360 ■ 100% ■ THEME :SYSTEM ■ LIVE DATA, each word a setting, and DESIGN | RUN; the app to run is typed in the window bar over the canvas, beside the view's name ([0.3](docs/releases/dev.md#the-studios-canvas-bar)).
 - `dropdown` `:style :plain`, its option's words alone; a widget with no label is named by its `:tooltip` ([0.3](docs/releases/dev.md#the-studios-canvas-bar)).
 
