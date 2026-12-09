@@ -26,6 +26,7 @@
            #:make-host
            #:win-host-window
            #:win-host-swap-chain
+           #:win-host-offscreen
            #:win-host-bridge
            #:*clear-color*))
 
@@ -127,6 +128,10 @@ Direct3D renderer's image atlas. FONTS keeps the fonts made, by name and then by
                      (:conc-name win-host-))
   (window nil)
   (swap-chain nil)
+  ;; An off-screen target (the device's MAKE-OFFSCREEN-TARGET) to draw into in place of a window's
+  ;; swap chain, for a host with no window that is timed (bench/results.lisp), as the Mac host's
+  ;; acquire function can give an off-screen texture.
+  (offscreen nil)
   ;; What a screen reader reads of the window (src/platform/windows/uia.lisp).
   (bridge nil))
 
@@ -169,16 +174,24 @@ scale text must be drawn at)."
 ;;; --- drawing a frame ---
 
 (defmethod host:acquire-target ((host win-host))
-  (let ((swap-chain (win-host-swap-chain host)))
-    (if swap-chain
-        (values (device:swap-chain-view swap-chain) swap-chain)
-        (values 0 0))))
+  (let ((swap-chain (win-host-swap-chain host))
+        (offscreen (win-host-offscreen host)))
+    (cond (offscreen (values (device:offscreen-target-view offscreen) offscreen))
+          (swap-chain (values (device:swap-chain-view swap-chain) swap-chain))
+          (t (values 0 0)))))
 
-(defmethod host:render-frame ((host win-host) view swap-chain width height scale)
-  (renderer:render-display-list (host:host-renderer host) (host:host-display-list host) view
-                                (device:swap-chain-width swap-chain) (device:swap-chain-height swap-chain)
-                                width height scale :clear-color *clear-color*)
-  (device:present swap-chain))
+(defmethod host:render-frame ((host win-host) view target width height scale)
+  ;; TARGET is the window's swap chain, which is presented, or an off-screen target, which is not.
+  (if (typep target 'device:offscreen-target)
+      (renderer:render-display-list (host:host-renderer host) (host:host-display-list host) view
+                                    (device:offscreen-target-width target)
+                                    (device:offscreen-target-height target)
+                                    width height scale :clear-color *clear-color*)
+      (progn
+        (renderer:render-display-list (host:host-renderer host) (host:host-display-list host) view
+                                      (device:swap-chain-width target) (device:swap-chain-height target)
+                                      width height scale :clear-color *clear-color*)
+        (device:present target))))
 
 (defmethod host:wait-for-render ((host win-host))
   ;; Present waits for the frame before to be shown.

@@ -32,7 +32,15 @@
            ;; be made by touch, and the measurement would be of nothing.
            (unless (probe-file path) (error "There is no ~a to touch." path))
            (sleep 1.1)
-           (uiop:run-program (list "touch" path))))
+           ;; Its own bytes written back: only its write date changes, on any system (Windows has
+           ;; no touch).
+           (let ((bytes (with-open-file (in path :element-type '(unsigned-byte 8))
+                          (let ((bytes (make-array (file-length in) :element-type '(unsigned-byte 8))))
+                            (read-sequence bytes in)
+                            bytes))))
+             (with-open-file (out path :direction :output :if-exists :overwrite
+                                       :element-type '(unsigned-byte 8))
+               (write-sequence bytes out)))))
     (timed "library" (lambda () (asdf:load-system "almighty-bolt")))
     (timed "shared-models" (lambda () (asdf:load-system "almighty-bolt-7guis")))
     (timed "apps" (lambda () (asdf:load-system apps)))

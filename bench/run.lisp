@@ -14,7 +14,9 @@
         ((string-equal which "compile")
          (funcall (intern "MAIN" "ALMIGHTY-BOLT-BENCH/COMPILE-TIME")))
         ((string-equal which "app")
-         (funcall (intern "MAIN" "ALMIGHTY-BOLT-BENCH/APP-METRICS")))
+         ;; It measures an executable from outside with ps and top, which are the Mac's.
+         #+darwin (funcall (intern "MAIN" "ALMIGHTY-BOLT-BENCH/APP-METRICS"))
+         #-darwin (error "WHICH=app measures with ps and top, and runs on macOS only."))
         ((string-equal which "results")
          (funcall (intern "MAIN" "ALMIGHTY-BOLT-BENCH/RESULTS")))
         ((string-equal which "report")

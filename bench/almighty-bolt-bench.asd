@@ -7,6 +7,6 @@
   :serial t
   :depends-on ("almighty-bolt" "almighty-bolt-7guis/apps" "almighty-bolt-bench-null"
                "almighty-bolt-stress/apps")
-  :components ((:file "results" :if-feature :darwin)
+  :components ((:file "results")
                (:file "app-metrics" :if-feature :darwin)
-               (:file "compile-time" :if-feature :darwin)))
+               (:file "compile-time")))

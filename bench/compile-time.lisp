@@ -14,13 +14,18 @@
 
 (defun run-once ()
   "The steps of one compile, as a list of (name . seconds)."
-  (let* ((cache (format nil "/tmp/almighty-bolt-compile-cache-~d/" (get-universal-time)))
+  (let* ((cache (namestring (merge-pathnames (format nil "almighty-bolt-compile-cache-~d/"
+                                                     (get-universal-time))
+                                             (uiop:temporary-directory))))
          (output (unwind-protect
-                      (uiop:run-program
-                       (list "env" (format nil "CACHE=~a" cache)
-                             "sbcl" "--noinform" "--non-interactive" "--no-sysinit" "--no-userinit"
-                             "--load" "scripts/compile-time.lisp")
-                       :output :string :error-output nil)
+                      ;; The new process has CACHE in its environment, which it inherits.
+                      (progn (setf (uiop:getenv "CACHE") cache)
+                             (uiop:run-program
+                              (list (uiop:native-namestring sb-ext:*runtime-pathname*)
+                                    "--core" (uiop:native-namestring sb-ext:*core-pathname*)
+                                    "--noinform" "--non-interactive" "--no-sysinit" "--no-userinit"
+                                    "--load" "scripts/compile-time.lisp")
+                              :output :string :error-output nil))
                    (uiop:delete-directory-tree (uiop:ensure-directory-pathname cache)
                                                :validate t :if-does-not-exist :ignore))))
     (loop :for line :in (uiop:split-string output :separator '(#\Newline))

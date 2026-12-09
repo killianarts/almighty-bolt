@@ -15,6 +15,7 @@ are not listed.
 ### Added
 
 - Windows 11, on ARM64 and x64: Direct3D 11 and DirectWrite, Control as the key of shortcuts, each window's own menu bar, the system's clipboard, dialogs, images, dark and light, Narrator through UI Automation, input methods, and the example apps saved as `build/apps.exe` ([0.3](docs/releases/dev.md#windows)).
+- On Windows, the studio's window check, read and worked as Narrator does (`apps/studio/smoke.lisp`), and the benchmarks of a frame, of the instrumentation and of compiling (`bench/run.lisp` with `WHICH=`); `WHICH=app` is the Mac's ([0.3](docs/releases/dev.md#windows)).
 - `scripts/mcp-pipe.lisp`: the pipe to an app's MCP server for a client that starts its server as a program, where there is no `nc`, as on Windows ([0.3](docs/releases/dev.md#windows)).
 - The studio's Problems, file by file: what saving the view would drop, each file of code that wires it and whether it fits (with the line of its `view` form), and what the image knows; a save that would leave a wire with nothing to wire asks first ([0.3](docs/releases/dev.md#problems-across-files-and-before-a-save)).
 - Light editing of the code in the studio's Wire mode: a clause written for the selected widget, with the code's names to complete what is typed, goes into the code's `view` form and is compiled; Write the Stub for Every Id; Rename an id in the view and in the code that wires it ([0.3](docs/releases/dev.md#wire-light-editing-of-the-code)).

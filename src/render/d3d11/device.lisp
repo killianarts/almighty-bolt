@@ -25,6 +25,8 @@
            #:offscreen-target
            #:make-offscreen-target
            #:offscreen-target-view
+           #:offscreen-target-width
+           #:offscreen-target-height
            #:read-pixels
            #:release-offscreen-target
            ;; for the renderer and its atlases

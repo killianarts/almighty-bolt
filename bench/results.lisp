@@ -2,11 +2,14 @@
   (:use #:cl)
   (:local-nicknames (#:core #:almighty-bolt/internals)
                     (#:registry #:almighty-bolt-7guis/common/registry)
-                    (#:objc #:almighty-bolt/platform/macos/objc)
                     (#:host #:almighty-bolt/host)
-                    (#:macos-host #:almighty-bolt/platform/macos/host)
-                    (#:device #:almighty-bolt/render/metal/device)
-                    (#:target #:almighty-bolt/render/metal/target)
+                    #+darwin (#:objc #:almighty-bolt/platform/macos/objc)
+                    #+darwin (#:macos-host #:almighty-bolt/platform/macos/host)
+                    #+darwin (#:device #:almighty-bolt/render/metal/device)
+                    #+darwin (#:target #:almighty-bolt/render/metal/target)
+                    #+win32 (#:windows-host #:almighty-bolt/platform/windows/host)
+                    #+win32 (#:device #:almighty-bolt/render/d3d11/device)
+                    #+win32 (#:dwrite #:almighty-bolt/text/directwrite/dwrite)
                     (#:bench-null #:almighty-bolt-bench-null/null))
   (:export #:main
            #:overhead-main
@@ -34,7 +37,9 @@
 ;;; layout and paint phases), the wait for the GPU's frame before, and the encoding, and the ring
 ;;; has the garbage collection, the first build against the rest, and the GPU's time besides.
 ;;; There is no window, so no vsync and no wait for a drawable: those numbers are not those of a
-;;; window and are not to be compared with them.
+;;; window and are not to be compared with them. On Windows nothing waits for the GPU either:
+;;; Direct3D queues the commands, and the host has no GPU time to report, so a frame there is the
+;;; build and the encoding, and the wait and the GPU are 0.
 
 (defun environment-number (name default)
   (let ((value (uiop:getenv name)))
@@ -46,6 +51,7 @@
    (let ((output (uiop:run-program command :output :string :error-output nil)))
      (string-trim '(#\Newline #\Space) output))))
 
+#+darwin
 (defun machine-profile ()
   (list :model (shell "sysctl" "-n" "hw.model")
         :cpu (shell "sysctl" "-n" "machdep.cpu.brand_string")
@@ -53,6 +59,47 @@
         :memory-bytes (let ((n (shell "sysctl" "-n" "hw.memsize"))) (and n (parse-integer n)))
         :os (format nil "macOS ~a" (shell "sw_vers" "-productVersion"))
         :lisp (format nil "~a ~a" (lisp-implementation-type) (lisp-implementation-version))))
+
+#+win32
+(defun machine-profile ()
+  (flet ((ask (expression)
+           (shell "powershell" "-NoProfile" "-Command" expression)))
+    (list :model (ask "(Get-CimInstance Win32_ComputerSystem).Model")
+          :cpu (ask "(Get-CimInstance Win32_Processor | Select-Object -First 1).Name")
+          :cores (let ((n (ask "(Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors")))
+                   (and n (parse-integer n :junk-allowed t)))
+          :memory-bytes (let ((n (ask "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory")))
+                          (and n (parse-integer n :junk-allowed t)))
+          :os (ask "$o = Get-CimInstance Win32_OperatingSystem; \"$($o.Caption) $($o.Version) $($o.OSArchitecture)\"")
+          ;; An x64 SBCL on an ARM64 Windows runs emulated, and its numbers are not the machine's.
+          :machine-type (coerce (machine-type) '(simple-array character (*)))
+          :lisp (format nil "~a ~a" (lisp-implementation-type) (lisp-implementation-version)))))
+
+;;; What differs between the platforms: how the system's code is called, the host made with no
+;;; window, and an off-screen target to draw into.
+
+(defmacro with-platform (&body body)
+  "Run BODY as the platform's code is called: on macOS with the floating-point traps masked and in
+an autorelease pool, on Windows with them masked."
+  #+darwin `(objc:with-masked-float-traps (objc:with-autorelease-pool ,@body))
+  #+win32 `(dwrite:with-traps-masked ,@body))
+
+(defun make-bench-host (instance &rest arguments)
+  "A host for INSTANCE with no window, with the default device, given the platform's MAKE-HOST's
+keyword ARGUMENTS."
+  #+darwin (apply #'macos-host:make-host instance (device:default-device) target:+pixel-format-bgra8-unorm+
+                  arguments)
+  #+win32 (apply #'windows-host:make-host instance (device:default-device) arguments))
+
+(defun draw-off-screen (host width height)
+  "Make HOST draw its frames into a texture of WIDTH by HEIGHT pixels that nobody sees."
+  #+darwin (let ((pass (target:offscreen-target-descriptor
+                        (target:make-offscreen-target (device:default-device) width height))))
+             (setf (macos-host:mac-host-acquire host) (lambda () (values pass 0))))
+  #+win32 (let ((old (windows-host:win-host-offscreen host)))
+            (when old (device:release-offscreen-target old))
+            (setf (windows-host:win-host-offscreen host)
+                  (device:make-offscreen-target (device:default-device) width height))))
 
 (defun source-state ()
   "The commit the code is at, and whether files differ from it."
@@ -157,22 +204,18 @@ off-screen texture of the script's size. Returns the replay result and the rows 
 ring, one for each frame (see +RING-COLUMNS+)."
   (let* ((header (core:script-header script))
          (scale 2)
-         (device (device:default-device))
-         (target (target:make-offscreen-target device (* scale (getf header :width 400))
-                                               (* scale (getf header :height 300))))
-         (pass (target:offscreen-target-descriptor target))
          (context (host:host-context host))
          (ring (host:host-ring host))
          (object (registry:make-app-object (registry:find-app task))))
+    (draw-off-screen host (* scale (getf header :width 400)) (* scale (getf header :height 300)))
     (setf (host:host-app host) object
-          (macos-host:mac-host-acquire host) (lambda () (values pass 0))
           (core:context-scale context) (float scale 1f0))
     (core:clear-frame-ring ring)
     (let ((result (core:replay script object context
                                :display-list (host:host-display-list host)
                                :frame-function
                                (lambda ()
-                                 (objc:with-autorelease-pool
+                                 (with-platform
                                    (host:run-frame host (core:context-width context)
                                                    (core:context-height context)
                                                    (core:context-scale context)))
@@ -271,55 +314,51 @@ is not set, those of the 7GUIs tasks and of the stress apps."
 
 (defun headless-run (scripts repetitions warmups directory date source machine)
   "The build of every app on its scripts, with the real text engine and no renderer."
-  (objc:with-masked-float-traps
-    (objc:with-autorelease-pool
-      (let* ((host (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
-                                   target:+pixel-format-bgra8-unorm+ :capacity 1024 :scale 2))
-             (context (host:host-context host)))
-        (format t "~&Headless: ~d repetitions after ~d warm-ups; the time is of the app's build of a frame~%"
-                repetitions warmups)
-        (dolist (path scripts)
-          (let* ((script (core:load-script path))
-                 (task (getf (core:script-header script) :app))
-                 (name (pathname-name path)))
-            (let* ((runs (measure-script script task context
-                                         :repetitions repetitions :warmups warmups))
-                   (summary (summary runs))
-                   (record (append (list :date date) source
-                                   (list :mode :headless :app task
-                                         :script-name name
-                                         :script (namestring (enough-namestring path))
-                                         :machine machine :repetitions repetitions
-                                         :warmups warmups :runs runs :summary summary))))
-              (print-line task name summary)
-              (write-record directory record))))))))
+  (with-platform
+    (let* ((host (make-bench-host (make-instance 'core:app-instance) :capacity 1024 :scale 2))
+           (context (host:host-context host)))
+      (format t "~&Headless: ~d repetitions after ~d warm-ups; the time is of the app's build of a frame~%"
+              repetitions warmups)
+      (dolist (path scripts)
+        (let* ((script (core:load-script path))
+               (task (getf (core:script-header script) :app))
+               (name (pathname-name path)))
+          (let* ((runs (measure-script script task context
+                                       :repetitions repetitions :warmups warmups))
+                 (summary (summary runs))
+                 (record (append (list :date date) source
+                                 (list :mode :headless :app task
+                                       :script-name name
+                                       :script (namestring (enough-namestring path))
+                                       :machine machine :repetitions repetitions
+                                       :warmups warmups :runs runs :summary summary))))
+            (print-line task name summary)
+            (write-record directory record)))))))
 
 (defun host-run (scripts repetitions warmups directory date source machine)
   "Every app on its scripts through the host's frame into an off-screen texture, with the
 instrumentation on."
-  (objc:with-masked-float-traps
-    (objc:with-autorelease-pool
-      (let ((host (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
-                                  target:+pixel-format-bgra8-unorm+ :capacity 65536 :ring-capacity 65536
-                                                                    :scale 2 :phases t)))
-        (format t "~&Host: ~d repetitions after ~d warm-ups; frames through the host into an off-screen texture (no vsync, no drawable): not a window's numbers~%"
-                repetitions warmups)
-        (dolist (path scripts)
-          (let* ((script (core:load-script path))
-                 (task (getf (core:script-header script) :app))
-                 (name (pathname-name path)))
-            (let* ((runs (measure-host-script script task host
-                                              :repetitions repetitions :warmups warmups))
-                   (summary (host-summary runs))
-                   (record (append (list :date date) source
-                                   (list :mode :host :app task
-                                         :script-name name
-                                         :script (namestring (enough-namestring path))
-                                         :machine machine :repetitions repetitions
-                                         :warmups warmups :columns +ring-columns+
-                                         :runs runs :summary summary))))
-              (print-host-line task name summary)
-              (write-record directory record))))))))
+  (with-platform
+    (let ((host (make-bench-host (make-instance 'core:app-instance)
+                                 :capacity 65536 :ring-capacity 65536 :scale 2 :phases t)))
+      (format t "~&Host: ~d repetitions after ~d warm-ups; frames through the host into an off-screen texture (no vsync, no drawable): not a window's numbers~%"
+              repetitions warmups)
+      (dolist (path scripts)
+        (let* ((script (core:load-script path))
+               (task (getf (core:script-header script) :app))
+               (name (pathname-name path)))
+          (let* ((runs (measure-host-script script task host
+                                            :repetitions repetitions :warmups warmups))
+                 (summary (host-summary runs))
+                 (record (append (list :date date) source
+                                 (list :mode :host :app task
+                                       :script-name name
+                                       :script (namestring (enough-namestring path))
+                                       :machine machine :repetitions repetitions
+                                       :warmups warmups :columns +ring-columns+
+                                       :runs runs :summary summary))))
+            (print-host-line task name summary)
+            (write-record directory record)))))))
 
 (defun main ()
   (let* ((repetitions (environment-number "REPS" 10))
@@ -374,21 +413,17 @@ on, in rounds that do one and then the other (the other first in every second ro
   "The null app through the host, off-screen, with the instrumentation off and on: the
 median over repetitions of a run's median frame time and build time. The null app does
 nothing in a build, so the difference is the instrumentation's own."
-  (let* ((host (macos-host:make-host (bench-null:make-null-app)
-                               (device:default-device) target:+pixel-format-bgra8-unorm+
-                               :capacity 4096 :ring-capacity (+ frames 16) :scale 2))
+  (let* ((host (make-bench-host (bench-null:make-null-app)
+                                :capacity 4096 :ring-capacity (+ frames 16) :scale 2))
          (context (host:host-context host))
          (ring (host:host-ring host))
-         (device (device:default-device))
-         (target (target:make-offscreen-target device 1200 800))
-         (pass (target:offscreen-target-descriptor target))
          (off '()) (on '()))
-    (setf (macos-host:mac-host-acquire host) (lambda () (values pass 0)))
+    (draw-off-screen host 1200 800)
     (flet ((run (phases)
              (setf (core:context-phases-p context) phases)
              (core:clear-frame-ring ring)
              (dotimes (i frames)
-               (objc:with-autorelease-pool (host:run-frame host 600f0 400f0 2f0)))
+               (with-platform (host:run-frame host 600f0 400f0 2f0)))
              (setf (core:context-phases-p context) nil)
              (let ((summary (core:summarize-ring ring :skip 10)))
                (list (getf (getf summary :duration) :median)
@@ -408,27 +443,26 @@ nothing in a build, so the difference is the instrumentation's own."
   (let* ((repetitions (environment-number "REPS" 10))
          (directory (uiop:ensure-directory-pathname (or (uiop:getenv "OUT") "results/")))
          (date (timestamp)) (source (source-state)) (machine (machine-profile)))
-    (objc:with-masked-float-traps
-      (objc:with-autorelease-pool
-        (let* ((context (host:host-context (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
-                                                           target:+pixel-format-bgra8-unorm+ :capacity 1024 :scale 2)))
-               (headless (overhead-headless (script-paths) repetitions context))
-               (null (overhead-null repetitions 1000)))
-          (format t "~&What the instrumentation adds (phases, build timing), median of ~d runs:~%" repetitions)
-          (dolist (row headless)
-            (format t "~&  ~(~10a~) ~22a build ~7,3f us off, ~7,3f us on: +~6,3f us (~,1f%)~%"
-                    (getf row :app) (getf row :script-name)
-                    (/ (getf row :off-ns) 1000.0) (/ (getf row :on-ns) 1000.0)
-                    (/ (getf row :added-ns) 1000.0) (* 100 (getf row :added-share))))
-          (format t "~&  null app through the host (~d frames a run): frame ~,1f us off, ~,1f us on; build ~,3f us off, ~,3f us on~%"
-                  (getf null :frames-per-run) (/ (getf null :frame-off-ns) 1000.0)
-                  (/ (getf null :frame-on-ns) 1000.0) (/ (getf null :build-off-ns) 1000.0)
-                  (/ (getf null :build-on-ns) 1000.0))
-          (write-record directory
-                        (append (list :date date) source
-                                (list :mode :overhead :app :instrumentation
-                                      :script-name "overhead" :machine machine
-                                      :repetitions repetitions :headless headless :null null))))))))
+    (with-platform
+      (let* ((context (host:host-context (make-bench-host (make-instance 'core:app-instance)
+                                                           :capacity 1024 :scale 2)))
+             (headless (overhead-headless (script-paths) repetitions context))
+             (null (overhead-null repetitions 1000)))
+        (format t "~&What the instrumentation adds (phases, build timing), median of ~d runs:~%" repetitions)
+        (dolist (row headless)
+          (format t "~&  ~(~10a~) ~22a build ~7,3f us off, ~7,3f us on: +~6,3f us (~,1f%)~%"
+                  (getf row :app) (getf row :script-name)
+                  (/ (getf row :off-ns) 1000.0) (/ (getf row :on-ns) 1000.0)
+                  (/ (getf row :added-ns) 1000.0) (* 100 (getf row :added-share))))
+        (format t "~&  null app through the host (~d frames a run): frame ~,1f us off, ~,1f us on; build ~,3f us off, ~,3f us on~%"
+                (getf null :frames-per-run) (/ (getf null :frame-off-ns) 1000.0)
+                (/ (getf null :frame-on-ns) 1000.0) (/ (getf null :build-off-ns) 1000.0)
+                (/ (getf null :build-on-ns) 1000.0))
+        (write-record directory
+                      (append (list :date date) source
+                              (list :mode :overhead :app :instrumentation
+                                    :script-name "overhead" :machine machine
+                                    :repetitions repetitions :headless headless :null null)))))))
 
 (defun latest-records (directory)
   "The most recent record for each mode, app and script in DIRECTORY. (Records before version 3
