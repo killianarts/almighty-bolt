@@ -48,9 +48,9 @@ the frames that follow."
       (dolist (appearance '(:dark :light))
         (setf (core:context-appearance (host:host-context host)) appearance)
         (snapshot:draw-frame host 3)
-        ;; The sign-in button selected, as the prototype's frames have it.
-        (when (eq appearance :dark)
-          (press-node host :sign-in))
+        ;; The sign-in button selected, as the prototype's frames have it (a second press keeps it).
+        (snapshot:click-control host :modes :fx (/ 1/2 (length +modes+)))
+        (press-node host :sign-in)
         (loop :for mode :in +modes+
               :for i :from 0
               :do (snapshot:click-control host :modes :fx (/ (+ i 1/2) (length +modes+)))

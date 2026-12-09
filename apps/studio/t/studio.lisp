@@ -938,6 +938,18 @@ window): its app, after a few frames."
     (to-mode session "THEME")
     (assert-equal "THEME ■ VIEW SIGN-IN ■ 10 WIDGETS" (name-of session :rail-words))))
 
+(define-test the-outline-shows-under-the-catalogue-which-scrolls-by-itself ()
+  (multiple-value-bind (screen session) (open-studio)
+    (declare (ignore screen))
+    ;; The outline's first and last rows are above the bottom panel, with no scrolling: the
+    ;; catalogue scrolls in the room left over it.
+    (let ((bottom (second (s:node-bounds (m:find-node session :id :bottom-panes)))))
+      (dolist (row '(:row-sign-in-form :row-forgot))
+        (destructuring-bind (x y w h) (s:node-bounds (m:find-node session :id row))
+          (declare (ignore x w))
+          (assert-true (<= (+ y h) bottom) row y h bottom))))
+    (assert-true (shown-p session :palette-scroll))))
+
 (define-test the-designers-sections-have-the-studios-headers ()
   (multiple-value-bind (screen session) (open-studio)
     (declare (ignore screen))

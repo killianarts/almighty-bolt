@@ -943,18 +943,30 @@ longer has: then ask first (Save Anyway does it)."
                       (select nil))
                   (error (condition)
                     (setf status (format nil "Could not open ~a: ~a" path condition))))))))
-        (lambda ()
-          (bolt:panel (:id :left :all 14 :radius 0 :color :background)
-            (bolt:column (:gap 20)
-              (multiple-value-bind (kind typed) (palette view query)
-                (setf query typed)
-                (when kind
-                  (multiple-value-bind (new id) (added view selected kind)
-                    (change new)
-                    (select id))))
-              (let ((chosen (outline view selected)))
-                (when chosen
-                  (select chosen))))))
+        (lambda (&key scroll)
+          ;; SCROLL: the catalogue scrolls in what room the outline under it leaves, for a pane as
+          ;; tall as the window (the studio's), rather than the two as tall as they are.
+          (flet ((catalogue ()
+                   (multiple-value-bind (kind typed) (palette view query)
+                     (setf query typed)
+                     (when kind
+                       (multiple-value-bind (new id) (added view selected kind)
+                         (change new)
+                         (select id)))))
+                 (outline-part ()
+                   (let ((chosen (outline view selected)))
+                     (when chosen
+                       (select chosen)))))
+            (if scroll
+                (bolt:panel (:id :left :all 14 :radius 0 :color :background :flex 1)
+                  (bolt:column (:gap 20 :flex 1 :cross-align :stretch)
+                    (bolt:scroll (:id :palette-scroll :flex 1)
+                      (catalogue))
+                    (outline-part)))
+                (bolt:panel (:id :left :all 14 :radius 0 :color :background)
+                  (bolt:column (:gap 20)
+                    (catalogue)
+                    (outline-part))))))
         (lambda (&key app (zoom 1) (mode :design) appearance title)
           (let ((running nil))
             (bolt:panel (:id :canvas-back :color :background :radius 0 :flex 1 :all 24)

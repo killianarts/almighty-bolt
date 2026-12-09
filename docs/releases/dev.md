@@ -120,7 +120,7 @@ Down the left of the studio is its rail: a dot that is green while a view is liv
 
 ### The studio's catalogue and outline as its design
 
-The catalogue is tiles, three to a row, each with an icon and its kind in small capitals inside a thin edge, under group headers such as "INPUT ■ 11"; the views the person has made are their own group, YOURS. The search says what to type in it. The outline's rows say each widget's kind dim, its id, and for a container how many widgets are in it at the right end; the selected row is filled, its words in the colour that reads on it. The icons are the studio's, from `apps/studio/images/icon/` (`NAME.png`, or `NAME@2x.png` for a sharper one); a kind whose icon has no file yet shows a small square. The GUI designer gives its parts a hook for them, `*tile-icon*`, as it gives `*heading*`.
+The catalogue is tiles, three to a row, each with an icon and its kind in small capitals inside a thin edge, under group headers such as "INPUT ■ 11"; the views the person has made are their own group, YOURS. The search says what to type in it. The catalogue scrolls by itself, so the outline under it shows whole, as in the prototype. The outline's rows say each widget's kind dim, its id, and for a container how many widgets are in it at the right end; the selected row is filled, its words in the colour that reads on it. The icons are the studio's, from `apps/studio/images/icon/` (`NAME.png`, or `NAME@2x.png` for a sharper one); a kind whose icon has no file yet shows a small square. The GUI designer gives its parts a hook for them, `*tile-icon*`, as it gives `*heading*`.
 
 From the library:
 

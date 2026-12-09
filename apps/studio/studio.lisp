@@ -158,9 +158,9 @@ a bar of three parts, the latest on the right, and the last in words."
                   ;; And the catalogue's tiles with the studio's icons.
                   (gui-designer:*tile-icon* 'chrome:tile-icon))
               (labels ((widgets-pane ()
-                         ;; The catalogue and the outline, which scroll when the pane is short.
-                         (bolt:scroll (:id :widgets-scroll :flex 1)
-                           (bolt:stack (:id :widgets-part) (funcall widgets)))
+                         ;; The catalogue, which scrolls, over the outline.
+                         (bolt:column (:id :widgets-part :flex 1 :cross-align :stretch)
+                           (funcall widgets :scroll t))
                          (funcall view-keys))
                        ;; The app being made, running on the canvas with its own data, or the view
                        ;; drawn alone (its sample data); in the theme the bar picks, or the window's,
