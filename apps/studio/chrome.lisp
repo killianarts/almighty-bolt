@@ -13,7 +13,9 @@
            #:pane-rule
            #:*header-counts*
            #:rail
-           #:status-bar))
+           #:status-bar
+           #:icon
+           #:tile-icon))
 
 (in-package #:almighty-bolt-studio/chrome)
 
@@ -172,3 +174,34 @@ upwards."
       (words :status-words parts :bright nil)
       (bolt:spacer)
       (bolt:label "オールマイティーになれ" :id :motto :font +small+ :color :dim-text))))
+
+;;; The studio's icons: 16 points square, from images/icon/, NAME.png or (sharper) NAME@2x.png.
+
+(defvar *icons* (make-hash-table :test 'equal)
+  "Each icon read so far, by its name, or :NONE for one there is no file of.")
+
+(defun icon (name)
+  "The studio's icon NAME (a string, as \"cursor\"), read once from its file; NIL if there is none."
+  (let ((known (gethash name *icons*)))
+    (if known
+        (and (not (eq known :none)) known)
+        (let* ((folder (asdf:system-relative-pathname "almighty-bolt-studio" "images/icon/"))
+               (file (find-if #'probe-file
+                              (list (merge-pathnames (format nil "~a@2x.png" name) folder)
+                                    (merge-pathnames (format nil "~a.png" name) folder))))
+               (image (and file (ignore-errors (bolt:load-image file)))))
+          (setf (gethash name *icons*) (or image :none))
+          image))))
+
+(defparameter +tile-icons+
+  '(:button "cursor" :pressable "cursor" :text-field "terminal" :text-area "terminal"
+    :combo-box "terminal" :checkbox "grid" :switch "grid" :choice "grid" :dropdown "chevron"
+    :slider "clock" :progress "clock" :spinner "clock" :list-box "layers" :tree "layers"
+    :column "layers" :stack "layers" :row "grid" :grid "grid" :scroll "chevron" :view "link")
+  "The icon of each kind's catalogue tile, as the prototype gives them; a kind not here, or whose icon
+has no file yet, shows the designer's square.")
+
+(defun tile-icon (kind)
+  "The image of the catalogue's tile for KIND, or NIL (see GUI-DESIGNER:*TILE-ICON*)."
+  (let ((name (getf +tile-icons+ kind)))
+    (and name (icon name))))

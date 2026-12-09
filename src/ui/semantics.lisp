@@ -130,7 +130,9 @@ called what the icon's label says."
   "What the thing is called: its own words, or the words of the widget that its :labelled-by names."
   (case (box:box-kind box)
     (:pressable (or (box:box-data box) (words-inside box)))
-    ((:drag-source :tree-row) (words-inside box))
+    (:drag-source (words-inside box))
+    ;; A row the app draws is called by the tree's label.
+    (:tree-row (if (plusp (length (box:box-text box))) (box:box-text box) (words-inside box)))
     ((:label :paragraph :image :button :switch :menu-item :menu-button :tooltip :dialog :toast)
      (box:box-text box))
     ;; A check box with no words of its own is named by its label, if it has one.

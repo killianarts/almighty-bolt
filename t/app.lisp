@@ -4606,11 +4606,14 @@ process.)"
 ;;; --- plain fields, a dropdown drawn as a field, and a check box named elsewhere ---
 
 (defun make-settings-table ()
-  (session-let ((name "Ada") (notes "One") (size 0) (on nil))
+  (session-let ((name "Ada") (notes "One") (size 0) (on nil) (search ""))
     (lambda ()
       (column (:id :page :gap 8)
         (label "Name" :id :name-label)
         (setf name (text-field name :id :name :labelled-by :name-label :plain t))
+        (label "Search" :id :search-label)
+        (setf search (text-field search :id :search :labelled-by :search-label
+                                        :placeholder "Find a fruit"))
         (label "Notes" :id :notes-label)
         (setf notes (text-area notes :id :notes :rows 2 :labelled-by :notes-label :plain t))
         (label "Size" :id :size-label)
@@ -4640,7 +4643,40 @@ process.)"
       (m:type-text session " two" :id :notes)
       (assert-eql fill (inside-edge :notes))
       (assert-false (eql fill (inside-edge :name)))
-      (assert-equal "Grace One two 0 NIL" (text-in screen :said)))))
+      (assert-equal "Grace One two 0 NIL" (text-in screen :said))
+      ;; Empty, a field says what to type there, until something is.
+      (assert-equal "Find a fruit" (text-in screen :search))
+      (m:type-text session "fig" :id :search)
+      (assert-equal "fig" (text-in screen :search)))))
+
+(defun make-faced-garden ()
+  (session-let ((picked nil))
+    (lambda ()
+      (column (:id :page :gap 8 :cross-align :stretch)
+        (multiple-value-bind (key changed)
+            (tree +garden+ :id :garden :children #'rest :label #'first :key #'garden-key
+                           :selected picked :width 200
+                           ;; Each row its name in capitals, and how many are in it, if any.
+                           :row (lambda (item selected)
+                                  (row (:id :faced :gap 6)
+                                    (label (string-upcase (first item)) :id :upper)
+                                    (when (rest item)
+                                      (label (format nil "(~d)" (length (rest item))) :id :count))
+                                    (when selected
+                                      (label "*" :id :mark)))))
+          (when changed (setf picked key)))))))
+
+(define-test a-tree-s-rows-can-be-drawn-by-the-app-and-keep-their-names ()
+  (let* ((screen (show 'make-faced-garden))
+         (session (screen-session screen)))
+    ;; What the app drew for each row, and its name, the label's.
+    (assert-equal "FRUIT(2)" (text-in screen :fruit))
+    (assert-equal "Fruit" (s:node-name (node-of screen :fruit)))
+    (assert-equal "LEEK" (text-in screen :leek))
+    ;; Pressed, it is selected, as any row is, and drawn so.
+    (m:click session :id :pear)
+    (assert-equal "PEAR*" (text-in screen :pear))
+    (assert-equal "Pear" (s:node-name (node-of screen :pear)))))
 
 (define-test a-dropdown-can-look-like-a-field-and-a-check-box-be-named-by-a-label ()
   (let* ((screen (show 'make-settings-table))

@@ -154,7 +154,9 @@ a bar of three parts, the latest on the right, and the last in words."
             (let ((constructor (named-constructor app-name))
                   (facts (funcall about))
                   ;; The designer's headings as the studio's sections.
-                  (gui-designer:*heading* 'chrome:section-header))
+                  (gui-designer:*heading* 'chrome:section-header)
+                  ;; And the catalogue's tiles with the studio's icons.
+                  (gui-designer:*tile-icon* 'chrome:tile-icon))
               (labels ((widgets-pane ()
                          ;; The catalogue and the outline, which scroll when the pane is short.
                          (bolt:scroll (:id :widgets-scroll :flex 1)

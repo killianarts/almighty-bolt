@@ -157,6 +157,12 @@ is when its selection shows."
                                 (theme:theme-selection theme:*theme*)))))
           (core:context-push-text context list font shown left (+ y pad ascent)
                                   (if enabled (theme:theme-text theme:*theme*) (theme:theme-dim-text theme:*theme*)))
+          ;; Empty, what it says to type there, dimmed.
+          (when (and (zerop (length string)) (plusp (length (widgets:field-state-placeholder field)))
+                     (null (widgets:marked-range field (widgets:field-state-state field))))
+            (core:context-push-text context list font
+                                    (fit-text context font (widgets:field-state-placeholder field) inner)
+                                    left (+ y pad ascent) (theme:theme-dim-text theme:*theme*)))
           ;; What the input method is composing, underlined, and the part it has selected more so.
           (multiple-value-bind (from to chosen-from chosen-to)
               (widgets:marked-range field (widgets:field-state-state field))

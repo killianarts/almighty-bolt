@@ -118,6 +118,15 @@ Over the studio is its title bar, as the prototype draws it: its name; the modes
 
 Down the left of the studio is its rail: a dot that is green while a view is live, and, turned to read upwards, the mode, the view and how many widgets it has. The designer's sections have the studio's headers, a title, its kana, a line and a count, as "CATALOGUE カタログ ── 27". Under the panes, in every mode, is a bottom panel of its own panes, which the person arranges and makes taller: the REPL, the problems (what does not fit between the live view and the code that wires it, counted on its tab), the events and the agent. Along the bottom, the status bar says what was last done, where the view is saved, how many of its widgets are wired, how many problems there are and how many steps Undo can take back. The GUI designer's parts take `*heading*`, a function that draws their headings, which the studio gives.
 
+### The studio's catalogue and outline as its design
+
+The catalogue is tiles, three to a row, each with an icon and its kind in small capitals inside a thin edge, under group headers such as "INPUT ■ 11"; the views the person has made are their own group, YOURS. The search says what to type in it. The outline's rows say each widget's kind dim, its id, and for a container how many widgets are in it at the right end; the selected row is filled, its words in the colour that reads on it. The icons are the studio's, from `apps/studio/images/icon/` (`NAME.png`, or `NAME@2x.png` for a sharper one); a kind whose icon has no file yet shows a small square. The GUI designer gives its parts a hook for them, `*tile-icon*`, as it gives `*heading*`.
+
+From the library:
+
+- `tree` takes `:row`, a function of an item and whether it is selected that draws what its row shows. The row is the tree's still, and a screen reader calls it by `:label`.
+- `text-field` takes `:placeholder`, what it shows, dimmed, while it is empty.
+
 ### The studio's inspector as its design
 
 The inspector says what is selected as the prototype does: its kind, large, and its id beside it, with WIRED when the code wires it. Its id and options are a table, each a row of the option's name, its value, edited where it is shown, and where the value comes from (GIVEN, WIRED or DEFAULT), with a line under each. Under them, the container it is in and where in it, "IN ROW :ACTIONS ■ 2ND OF 2", over the container's gap and alignments. The wiring's code is in the code's font with no box around it, and under it a line says whether the code was checked against the view and fits, and the file and line of its `view` form. In the GUI designer's own window the selection is drawn the same way.

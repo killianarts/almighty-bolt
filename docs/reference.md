@@ -149,7 +149,11 @@ with its `:level` (from 0), whether it is `:selected` and, for one with
 children, whether it is `:expanded`; to VoiceOver it is an outline of rows. In a
 view its items are lines, each indented two spaces for every level it is in
 (`(:items ("Fruit" "  Apple" "Vegetables"))`), and its value is the place of
-the line selected. A `switch` is a check box that looks like a light switch, for a
+the line selected. `:row`, a function of an item and whether it is selected,
+draws what its row shows in place of its label's words: its kind dim and its
+name bright, a count at the right end. The row is still the tree's, with its
+mark, its indent and its press, and a screen reader still calls it by
+`:label`. A `switch` is a check box that looks like a light switch, for a
 setting that takes effect at once. A `spinner` (`:size`, 18 points) is a ring of
 dots that goes round, for work whose end is not known; it asks for a frame about
 ten times a second while it is shown, so show it only while the work goes on.
@@ -280,6 +284,9 @@ scrolls itself to keep the caret in sight, and the wheel scrolls it. In the
 semantic tree it is a `:text-area` with the text as its value and `:caret`,
 `:selection` and `:offset` in its state; the machine interface's `type-text` and
 `set-value` type a line feed as Return.
+
+A text field given `:placeholder` shows it, dimmed, while it is empty: what to
+type there (`:placeholder "Search widgets"`).
 
 A text field or a text area given `:plain t` is drawn as its text alone, with
 no box, until it has the keyboard (or, a text field, is `:invalid`): a value in

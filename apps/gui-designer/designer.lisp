@@ -11,7 +11,8 @@
            #:write-view
            #:read-view
            #:wiring-text
-           #:*heading*))
+           #:*heading*
+           #:*tile-icon*))
 
 (in-package #:almighty-bolt-gui-designer)
 
@@ -269,6 +270,24 @@ shows the parts (the studio) gives one of its own.")
   (or (first (find-if (lambda (group) (member kind (rest group))) +groups+))
       "Other"))
 
+(defparameter +tile-width+ 84
+  "How wide a tile of the catalogue is: three to a row in the studio's catalogue, each with room for
+\"TEXT FIELD\".")
+
+(defvar *tile-icon* nil
+  "A function of a kind of widget (or :VIEW, for a view of the person's) that gives the image its
+catalogue tile shows, or NIL. A tool that shows the designer's parts (the studio) gives one with its
+own icons; without one, or for a kind it has none for, a tile shows a small square.")
+
+(defun tile-icon (kind)
+  "The icon of a catalogue tile for KIND, 16 points square, in the text's colour."
+  (let ((image (and *tile-icon* (funcall *tile-icon* kind))))
+    (if image
+        (bolt:image image :id :icon :width 16 :height 16 :tint :text)
+        (bolt:padding (:id :icon :all 2)
+          (bolt:panel (:id :square :width 12 :height 12 :radius 2 :color :background
+                       :border-color '(:text :alpha 0.4)))))))
+
 (defun palette (view query)
   "The widgets that can be added to VIEW, in groups, each with how many it shows, those whose names
 have QUERY in them; each is dragged with the id it will have in VIEW. Returns the kind of the one
@@ -283,38 +302,41 @@ pressed, or NIL, and what is searched for, as typed."
     (bolt:column (:id :palette :gap 8 :cross-align :stretch)
       (heading :palette-heading "Add" (length entries))
       (multiple-value-bind (text edited)
-          (bolt:text-field query :id :palette-search :width 240 :labelled-by :palette-heading)
+          (bolt:text-field query :id :palette-search :width 240 :labelled-by :palette-heading
+                                 :placeholder "Search widgets and views")
         (when edited (setf query text)))
-      (dolist (group (append (mapcar #'first +groups+) '("Other")))
-        (let ((shown (remove-if-not (lambda (entry)
-                                      (string= group (group-of (catalogue:entry-kind entry))))
-                                    entries)))
-          (when shown
-            (bolt:label (format nil "~:@(~a~) · ~d" group (length shown))
-                        :id (id "group" group) :size 11 :color :dim-text)
-            (bolt:grid (:id (id "group" group "grid") :columns 2 :gap 6)
-              ;; Each is pressed to add it, or dragged to where it goes.
-              (dolist (entry shown)
-                (when (bolt:drag-source (:id (id "add" (catalogue:entry-kind entry))
-                                         :payload (catalogue:entry-kind entry)
-                                         :label (format nil "~a ~(~s~)" (catalogue:entry-title entry)
-                                                        (designer-view:fresh-id
-                                                         view (catalogue:entry-kind entry))))
-                        (bolt:panel (:id :tile :all 6 :radius 4)
-                          (bolt:label (catalogue:entry-title entry) :id :title)))
-                  (setf pressed (catalogue:entry-kind entry))))))))
-      ;; The views defined, each to put inside this one.
-      (when names
-        (heading :views-heading "Views" (length names))
-        (bolt:grid (:id :views-grid :columns 2 :gap 6)
-          (dolist (name names)
-            (when (bolt:drag-source (:id (id "add-view" (symbol-name name))
-                                     :payload (list :view name)
-                                     :label (format nil "~(~a ~s~)" (symbol-name name)
-                                                    (designer-view:fresh-id view :view)))
-                    (bolt:panel (:id :tile :all 6 :radius 4)
-                      (bolt:label (string-downcase (symbol-name name)) :id :title)))
-              (setf pressed (list :view name)))))))
+      (flet ((group (id title count)
+               (small-caps (format nil "~a ■ ~d" title count) id))
+             (tile (id payload drag title icon)
+               ;; Pressed to add it, or dragged to where it goes.
+               (when (bolt:drag-source (:id id :payload payload :label drag)
+                       (bolt:panel (:id :tile :left 7 :right 4 :top 8 :bottom 8 :radius 3
+                                    :width +tile-width+ :color :background
+                                    :border-color '(:text :alpha 0.17))
+                         (bolt:column (:gap 8)
+                           (tile-icon icon)
+                           (small-caps title :title :color :text))))
+                 (setf pressed payload))))
+        (dolist (group (append (mapcar #'first +groups+) '("Other")))
+          (let ((shown (remove-if-not (lambda (entry)
+                                        (string= group (group-of (catalogue:entry-kind entry))))
+                                      entries)))
+            (when shown
+              (group (id "group" group) group (length shown))
+              (bolt:grid (:id (id "group" group "grid") :columns 3 :gap 6)
+                (dolist (entry shown)
+                  (tile (id "add" (catalogue:entry-kind entry)) (catalogue:entry-kind entry)
+                        (format nil "~a ~(~s~)" (catalogue:entry-title entry)
+                                (designer-view:fresh-id view (catalogue:entry-kind entry)))
+                        (catalogue:entry-title entry) (catalogue:entry-kind entry)))))))
+        ;; The views defined, the person's own, each to put inside this one.
+        (when names
+          (group :group-yours "Yours" (length names))
+          (bolt:grid (:id :views-grid :columns 3 :gap 6)
+            (dolist (name names)
+              (tile (id "add-view" (symbol-name name)) (list :view name)
+                    (format nil "~(~a ~s~)" (symbol-name name) (designer-view:fresh-id view :view))
+                    (string-downcase (symbol-name name)) :view))))))
     (values pressed query)))
 
 (defparameter +abbreviations+
@@ -343,6 +365,19 @@ are in it."
 and the widget in the view are not taken for each other."
   (id "row" (symbol-name node-id)))
 
+(defun outline-row (node selected)
+  "The outline's row of NODE: its kind abbreviated, dim, its id, and for a container how many widgets
+are in it, at the right; on the chosen row's fill, in the colour words on it take."
+  (let ((on (and selected :button-text)))
+    (bolt:row (:id :outline-row :gap 8 :cross-align :center :flex 1)
+      (small-caps (abbreviation (designer-view:node-kind node)) :kind
+                  :color (if selected :button-text :dim-text))
+      (bolt:label (format nil "~(~s~)" (designer-view:node-id node)) :id :name :color on)
+      (when (catalogue:entry-container-p (catalogue:find-entry (designer-view:node-kind node)))
+        (bolt:spacer)
+        (small-caps (princ-to-string (length (designer-view:node-children node))) :count
+                    :color (if selected :button-text :dim-text))))))
+
 (defun outline (view selected)
   "The view's widgets as a tree, each called by its kind and id, the selected one chosen in it.
 Returns the id of the one chosen there, on the frame it is, or NIL."
@@ -358,7 +393,7 @@ Returns the id of the one chosen there, on the frame it is, or NIL."
         (multiple-value-bind (key changed)
             (bolt:tree (list view) :id :outline-tree :width 260 :children #'designer-view:node-children
                                         :key (lambda (node) (row-key (designer-view:node-id node)))
-                                        :label #'outline-label
+                                        :label #'outline-label :row #'outline-row
                                         :selected (and selected (row-key selected))
                                         :labelled-by :outline-heading)
           (when changed

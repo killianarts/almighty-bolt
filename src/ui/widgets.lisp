@@ -115,6 +115,7 @@
            #:field-state
            #:field-state-state
            #:field-state-view-start
+           #:field-state-placeholder
            #:editable-marked-selection
            #:editable-marked-selection-length
            #:shown-text-state
@@ -1171,7 +1172,9 @@ that it can be undone."
 
 (defstruct (field-state (:include editable) (:constructor make-field-state ()))
   (state (core:make-text-state "") :type almighty-bolt/internals:text-state)
-  (view-start 0 :type fixnum))
+  (view-start 0 :type fixnum)
+  ;; What it shows while it is empty (see TEXT-FIELD), as it was last described.
+  (placeholder "" :type string))
 
 (defun field-index-at (ui key state x)
   "Two values: the index in the text of the field KEY that the pointer, at X, is nearest, and the
@@ -1222,10 +1225,11 @@ field was laid out last."
 
 (defun text-field (string
                    &key (id (required-id 'text-field)) tooltip labelled-by
-                     (width 180) invalid (enabled t) (flex 0) font plain)
+                     (width 180) invalid (enabled t) (flex 0) font plain placeholder)
   "An editable line showing STRING, in FONT (see LABEL; the theme's body font if not given). Returns the text now, whether the person changed it this
 frame, and whether Return was pressed. A PLAIN field is drawn as its text alone, with no box, until it
-has the keyboard (or is INVALID): a value in a table that is edited where it is shown. The shortcut key (Command on a Mac, Control elsewhere) with C,
+has the keyboard (or is INVALID): a value in a table that is edited where it is shown. PLACEHOLDER
+is what an empty field shows, dimmed, until something is typed: what to type there. The shortcut key (Command on a Mac, Control elsewhere) with C,
 X and V copies, cuts and pastes (a line break that is pasted becomes a space). Pass what it returned back in the next frame; if the
 application passes something else, that is what is shown."
   (let* ((ui ui:*ui*)
@@ -1245,6 +1249,7 @@ application passes something else, that is what is shown."
           (box:box-pref-w box) (float width 1f0)
           (box:box-n3 box) (if invalid 1 0)
           (box:box-n2 box) (if plain 1f0 0f0)
+          (field-state-placeholder state) (or placeholder "")
           (box:box-data box) state
           (box:box-flex box) (float flex 1f0))
     (when enabled
@@ -2877,7 +2882,9 @@ counting its children."
                                          (core:text-state-anchor (field-state-state state))
                                          (field-state-view-start state)
                                          (editable-marked-selection state)
-                                         (editable-marked-selection-length state))))
+                                         (editable-marked-selection-length state)
+                                         ;; And what it says while it is empty.
+                                         (sxhash (field-state-placeholder state)))))
             (:text-area (let* ((area (box:box-data box))
                                (state (area-state-state area)))
                           (hash-numbers (marks-hash paint (area-state-marks area))

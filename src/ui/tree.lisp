@@ -31,10 +31,14 @@ whether it has children, and whether they are shown."
 
 (defvar *row-font* nil "The font of the rows of the tree being described.")
 
+(defvar *row-face* nil
+  "A function of an item and whether it is selected that draws its row's contents, for the tree being
+described; NIL, its label's words.")
+
 (defun describe-row (ui tree state item key text depth parent-p open selected)
   "Describe the row of ITEM, and take a press on it. Returns what it was pressed for: :SELECT,
 :TOGGLE (the mark, or a double press), or NIL."
-  (declare (ignore item state))
+  (declare (ignore state))
   (let* ((row (ui:open-box ui :tree-row :id key))
          (row-key (box:box-key row))
          (pressed nil))
@@ -64,7 +68,11 @@ whether it has children, and whether they are shown."
       (ui:consume-release ui)
       (setf (ui:ui-active ui) 0))
     (setf (box:box-look row) (widgets:look-of ui row-key t))
-    (widgets:label text :id :text :font *row-font*)
+    (cond (*row-face*
+           ;; Drawn by the app, and called by its label's words.
+           (setf (box:box-text row) text)
+           (funcall *row-face* item selected))
+          (t (widgets:label text :id :text :font *row-font*)))
     (ui:close-box ui)
     pressed))
 
@@ -92,14 +100,18 @@ what it opens or closes: (values new-selection key-to-open key-to-close)."
 
 (defun tree (roots &key (id (widgets:required-id 'tree)) (children (constantly '()))
                           (label #'princ-to-string) (key #'identity) selected labelled-by tooltip
-                          (flex 0) width height min-width min-height max-width max-height font)
+                          (flex 0) width height min-width min-height max-width max-height font row)
   "A tree of ROOTS and what CHILDREN (a function of an item) gives for each, one under another, each
 called by LABEL (a function of an item) and known by KEY (another, whose values are unique in the
 tree and compared with EQUAL; also each row's id). SELECTED is the key of the item selected, or NIL.
 Returns the key selected now and whether the person changed it this frame. What is closed is kept
-by the tree's id; everything is open until it is closed. FONT is the rows' (see LABEL)."
+by the tree's id; everything is open until it is closed. FONT is the rows' (see LABEL). ROW, if
+given, is a function of an item and whether it is selected that draws what its row shows, in place
+of LABEL's words, which are still what a screen reader calls the row: the row is still the tree's,
+its mark, its indent and the press that selects it."
   (let* ((ui ui:*ui*)
          (*row-font* font)
+         (*row-face* row)
          (tree (ui:open-box ui :tree :id id :labelled-by labelled-by :tooltip tooltip))
          (tree-key (box:box-key tree))
          (state (ui:state-of ui tree-key #'make-tree-state))
