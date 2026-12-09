@@ -32,7 +32,7 @@ almighty-bolt runs on Windows 11, on ARM64 and x64: the same app, the same widge
 - Each window has a menu bar of its own with the app's menus, chosen by their Control shortcuts, the mouse or Alt and F10.
 - `"System"` is Segoe UI and `"System Mono"` Cascadia Mono (or Consolas). A window is dark or light as the person has Windows's apps, and follows a change.
 - The clipboard, the Open and Save dialogs and image files are Windows's (WIC for images).
-- Narrator reads the window through UI Automation and works it as a hand would: buttons, check boxes, sliders, choices and rows, dropdowns opened and closed, fields typed into; a `:live` label and a toast are read out.
+- Narrator reads the window through UI Automation and works it as a hand would: buttons, check boxes, sliders, choices and rows, dropdowns opened and closed, context menus shown, fields typed into; a `:live` label and a toast are read out.
 - What an input method composes is drawn at the caret, its candidates under it.
 - The windows have a thread of their own, so any REPL can open one.
 - The MCP server works there too. Windows has no `nc`, so `scripts/mcp-pipe.lisp`, run with `sbcl --script` and the port, is the pipe for an MCP client that starts its server as a program; the server prints that command with the script's path.

@@ -318,12 +318,14 @@ thing that is not told yet."
               (item-height item) height)))))
 
 (defun fill-item (item node)
-  "Make ITEM say what NODE says. True if the value changed."
+  "Make ITEM say what NODE says. True if the value changed, and as the second value true if it opened
+or closed."
   (let* ((state (getf node :state))
          (name (getf node :name))
          (id (getf node :id))
          (old-value (item-value item))
-         (old-label (item-label item)))
+         (old-label (item-label item))
+         (old-expanded (item-expanded item)))
     (multiple-value-bind (moved resized) (place-item item (getf node :bounds))
       (setf (item-moved item) moved
             (item-resized item) resized))
@@ -374,8 +376,9 @@ thing that is not told yet."
                   (item-selected item) (and (getf state :selected) t)))
       ((:radio-group :tab-group :list :outline :group) (setf (item-label item) name
                                          (item-value item) nil)))
-    (not (and (equal old-value (item-value item))
-              (equal old-label (item-label item))))))
+    (values (not (and (equal old-value (item-value item))
+                      (equal old-label (item-label item))))
+            (not (eq old-expanded (item-expanded item))))))
 
 (defun fill-part (item parent label value selected bounds)
   "Make ITEM, an option of a choice or a row of a list inside PARENT, say what it says. Returns true if
@@ -420,8 +423,9 @@ its value changed, and true if it became chosen or stopped being."
 (defun refresh (bridge)
   "Make the items again from the tree of the frame last built, keeping the ones that are still there
 (by their path, so that the elements are the same objects) and taking the others away. Returns the
-items whose value changed, whether any came or went, the lists whose chosen row changed, and the items
-that were already there and have moved and the ones that have a new size."
+items whose value changed, whether any came or went, the lists whose chosen row changed, the items
+that were already there and have moved and the ones that have a new size, the things that came and
+are read out as they come, and the things that opened or closed."
   (let* ((old (bridge-items bridge))
          (new (make-hash-table :test 'equal))
          (changed '())
@@ -429,6 +433,7 @@ that were already there and have moved and the ones that have a new size."
          (moved '())
          (resized '())
          (arrived '())
+         (opened '())
          (structure nil)
          (tree (funcall (bridge-tree bridge))))
     (labels ((note-frame (item)
@@ -471,14 +476,16 @@ that were already there and have moved and the ones that have a new size."
                  (if role
                      (multiple-value-bind (item fresh)
                          (claim path role parent (and (getf (getf node :state) :menu) t))
-                       (let ((value-changed (fill-item item node)))
+                       (multiple-value-bind (value-changed expanded-changed) (fill-item item node)
                          ;; A thing that is to be read out as it comes (a toast), and has come.
                          (when (and fresh (getf (getf node :state) :announce))
                            (push item arrived))
                          (unless fresh
                            (note-frame item)
                            (when value-changed
-                             (push item changed))))
+                             (push item changed))
+                           (when expanded-changed
+                             (push item opened))))
                        (setf (item-children item)
                              (case role
                                ((:radio-group :tab-group)
@@ -502,7 +509,7 @@ that were already there and have moved and the ones that have a new size."
         (setf (bridge-roots bridge) roots
               (bridge-stale bridge) nil)
         (values (nreverse changed) structure (nreverse chosen)
-                (nreverse moved) (nreverse resized) (nreverse arrived))))))
+                (nreverse moved) (nreverse resized) (nreverse arrived) (nreverse opened))))))
 
 (defun ensure-fresh (bridge)
   (when (and (bridge-stale bridge) (not (bridge-closed bridge)))
@@ -535,9 +542,10 @@ drawn last, or NIL if there is none."
   "Make the items again and tell the system what is new: a layout change if things came or went, a
 move or a new size for the things that have one, and a layout change that names them (a screen
 reader draws its cursor where it last drew it until told so), a change of value for the ones whose value changed, a change of the chosen row
-for a list, the new focus, and the new words of a live text that changed. A screen reader says what
+for a list, an opening or closing for a thing that opens, the new focus, and the new words of a live
+text that changed. A screen reader says what
 changed on the thing that its cursor is on, so only the last is read out wherever the cursor is."
-  (multiple-value-bind (changed structure chosen moved resized arrived) (refresh bridge)
+  (multiple-value-bind (changed structure chosen moved resized arrived opened) (refresh bridge)
     (let ((focus (focused-item bridge))
           (post (bridge-poster bridge)))
       (when structure
@@ -555,6 +563,8 @@ changed on the thing that its cursor is on, so only the last is read out whereve
         (funcall post (item-element item) :value-changed))
       (dolist (item chosen)
         (funcall post (item-element item) :selection-changed))
+      (dolist (item opened)
+        (funcall post (item-element item) :expanded-changed))
       (when (and focus (not (eq focus (bridge-announced-focus bridge))))
         (funcall post (item-element focus) :focused-changed))
       (setf (bridge-announced-focus bridge) focus)

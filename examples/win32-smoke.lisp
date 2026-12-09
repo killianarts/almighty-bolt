@@ -326,6 +326,7 @@ input, so a press of Alt comes first."
 (defvar *reader-pick* 0)
 (defvar *reader-name* "Ada")
 (defvar *reader-colour* 0)
+(defvar *reader-menu* nil "What was chosen in the reading app's context menu.")
 
 (defun make-reading-app ()
   (lambda ()
@@ -339,6 +340,10 @@ input, so a press of Alt comes first."
       (setf *reader-name* (bolt:text-field *reader-name* :id :name :width 200))
       (bolt:button "Off" :id :off :enabled nil)
       (setf *reader-colour* (bolt:dropdown '("Red" "Green") *reader-colour* :id :colour))
+      ;; A thing a secondary press opens a menu on, as a dock's tab is.
+      (let ((chosen (bolt:context-menu (:id :tab-area :items '("Rename" "Remove"))
+                      (bolt:button "Tab" :id :tab))))
+        (when chosen (setf *reader-menu* chosen)))
       ;; Last, so that nothing moves when it goes.
       (when (zerop *reader-count*)
         (bolt:label "Soon gone" :id :gone)))))
@@ -376,6 +381,7 @@ function Slots($first, $last, $real) {
 }
 $automationSlots = Slots 3 68 @{
   6 = 'IUIAutomationElement ElementFromHandle(IntPtr hwnd);'
+  7 = 'IUIAutomationElement ElementFromPoint(Pt point);'
   32 = 'void AddAutomationEventHandler(int eventId, IUIAutomationElement element, int scope, IntPtr cacheRequest, IUIAutomationEventHandler handler);'
   34 = 'void AddPropertyChangedEventHandlerNativeArray(IUIAutomationElement element, int scope, IntPtr cacheRequest, IUIAutomationPropertyChangedEventHandler handler, [MarshalAs(UnmanagedType.LPArray)] int[] properties, int count);'
   37 = 'void AddStructureChangedEventHandler(IUIAutomationElement element, int scope, IntPtr cacheRequest, IUIAutomationStructureChangedEventHandler handler);'
@@ -383,6 +389,7 @@ $automationSlots = Slots 3 68 @{
   68 = 'void AddNotificationEventHandler(IUIAutomationElement element, int scope, IntPtr cacheRequest, IUIAutomationNotificationEventHandler handler);'
 }
 $elementSlots = Slots 3 29 @{ 29 = 'string CurrentAutomationId { [return: MarshalAs(UnmanagedType.BStr)] get; }' }
+$element3Slots = Slots 3 91 @{ 29 = 'string CurrentAutomationId { [return: MarshalAs(UnmanagedType.BStr)] get; }'; 91 = 'void ShowContextMenu();' }
 Add-Type -TypeDefinition @\"
 using System;
 using System.Collections.Concurrent;
@@ -390,6 +397,12 @@ using System.Runtime.InteropServices;
 [ComImport, Guid(\"d22108aa-8ac5-49a5-837b-37bbb3d7591e\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IUIAutomationElement {
 $elementSlots
+}
+[StructLayout(LayoutKind.Sequential)]
+public struct Pt { public int X; public int Y; }
+[ComImport, Guid(\"8471df34-aee0-4a01-a7de-7db9af12c296\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IUIAutomationElement3 {
+$element3Slots
 }
 [ComImport, Guid(\"146c3c17-f12e-4e22-8c27-f894b9b79c69\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IUIAutomationEventHandler { void HandleAutomationEvent(IUIAutomationElement sender, int eventId); }
@@ -425,10 +438,18 @@ public class Heard : IUIAutomationEventHandler, IUIAutomationPropertyChangedEven
     listener = new Heard();
     // TreeScope_Subtree (7): the window and everything in it.
     automation.AddFocusChangedEventHandler(IntPtr.Zero, listener);
-    automation.AddPropertyChangedEventHandlerNativeArray(window, 7, IntPtr.Zero, listener, new int[] { 30005, 30045, 30086, 30047, 30079 }, 5);
+    automation.AddPropertyChangedEventHandlerNativeArray(window, 7, IntPtr.Zero, listener, new int[] { 30005, 30045, 30086, 30047, 30079, 30070 }, 6);
     automation.AddStructureChangedEventHandler(window, 7, IntPtr.Zero, listener);
     automation.AddAutomationEventHandler(20012, window, 7, IntPtr.Zero, listener);
     automation.AddNotificationEventHandler(window, 7, IntPtr.Zero, listener);
+  }
+  // A screen reader's Show Context Menu on what is at X, Y on the screen: the element's id, and what
+  // the call answered (OK, or why not).
+  public static string ShowMenuAt(int x, int y) {
+    IUIAutomationElement e = automation.ElementFromPoint(new Pt { X = x, Y = y });
+    string id = Id(e);
+    try { ((IUIAutomationElement3)e).ShowContextMenu(); return id + \"|OK\"; }
+    catch (Exception caught) { return id + \"|\" + caught.GetType().Name; }
   }
 }
 \"@
@@ -486,6 +507,20 @@ Start-Sleep -Milliseconds 1000
 (Pattern (ById 'colour') ([System.Windows.Automation.ExpandCollapsePattern])).Collapse()
 Start-Sleep -Milliseconds 1000
 'collapsed|' + (Opened) + '|' + (Shown 'Green')
+# Show Context Menu: on a button with no menu, then on one that has one, whose item is then chosen.
+function Middle($id) { $r = (ById $id).Current.BoundingRectangle; [int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2) }
+$at = Middle 'count-button'
+'nomenu|' + [Heard]::ShowMenuAt($at[0], $at[1])
+Start-Sleep -Milliseconds 1000
+'nomenu-shown|' + (Shown 'Rename')
+$at = Middle 'tab'
+'menu|' + [Heard]::ShowMenuAt($at[0], $at[1])
+Start-Sleep -Milliseconds 1000
+'menu-shown|' + (Shown 'Rename')
+$rename = $win.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+  (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Rename')))
+if ($rename -ne $null) { (Pattern $rename ([System.Windows.Automation.InvokePattern])).Invoke() }
+Start-Sleep -Milliseconds 1000
 [Heard]::Lines.ToArray()
 "
   "What a client of UI Automation in another process (as Narrator is) reads of the reading app's window,
@@ -518,7 +553,7 @@ and does to it, one line each: a kind, then what it found, split by bars.")
     (cffi:foreign-funcall "SendInput" :uint32 2 :pointer buffer :int32 40 :uint32)))
 
 (defun check-screen-reader ()
-  (let* ((host (bolt:open-window #'make-reading-app :title "Win32 reading" :width 320 :height 440))
+  (let* ((host (bolt:open-window #'make-reading-app :title "Win32 reading" :width 320 :height 480))
          (hwnd (hwnd host)))
     (check "the reading window opens, in front" (and (host:wait-for-first-frame host) (bring-to-front hwnd)))
     (let* ((lines (read-window hwnd))
@@ -590,7 +625,19 @@ and does to it, one line each: a kind, then what it found, split by bars.")
                  (equal (state "closed") '("Collapsed" "none")) (state "closed"))
           (check "Expand opens it, and keeps it open, its options shown"
                  (equal (state "opened") '("Expanded" "ControlType.MenuItem")) (state "opened"))
-          (check "and Collapse closes it" (equal (state "collapsed") '("Collapsed" "none")) (state "collapsed")))
+          (check "and Collapse closes it" (equal (state "collapsed") '("Collapsed" "none")) (state "collapsed"))
+          (check "a client hears it open and close"
+                 (let ((heard (mapcar #'rest (remove "heard" lines :key #'first :test-not #'string=))))
+                   (and (member '("property" "colour" "30070" "1") heard :test #'equal)
+                        (member '("property" "colour" "30070" "0") heard :test #'equal)))
+                 (remove "heard" lines :key #'first :test-not #'string=))
+          (check "Show Context Menu on a thing with no menu opens none"
+                 (and (equal (first (state "nomenu")) "count-button") (equal (state "nomenu-shown") '("none")))
+                 (list (state "nomenu") (state "nomenu-shown")))
+          (check "on one with a menu, opens its menu, as a secondary press there does"
+                 (and (equal (state "menu") '("tab" "OK")) (equal (state "menu-shown") '("ControlType.MenuItem")))
+                 (list (state "menu") (state "menu-shown")))
+          (check "and what is chosen in it reaches the app" (equal *reader-menu* "Rename") *reader-menu*))
         ;; Where UI Automation says a widget is, a mouse presses it: the rectangle is on the screen,
         ;; in its pixels.
         (destructuring-bind (x y width height)

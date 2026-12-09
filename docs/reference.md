@@ -819,13 +819,14 @@ its widget is on the screen, as with VoiceOver.
 What a screen reader does to an element is done as a hand would, by a press
 where it is: Invoke presses a button, a menu item or a menu button; Toggle checks
 a check box; Select chooses an option or a row; a slider is set to a value;
-Expand and Collapse open and close a dropdown or a menu button; and SetValue
-types into a field, in place of what it held (a click on it, the shortcut that
+Expand and Collapse open and close a dropdown or a menu button; Show Context Menu
+opens the menu of a thing in a `context-menu` (a dock's tab among them), as a
+secondary press there does; and SetValue types into a field, in place of what it held (a click on it, the shortcut that
 selects all, then the text). A field can be given the keyboard. A disabled one
 answers that it is not enabled, and one that went away that it is not there.
 While a client listens, the window tells UI Automation when the keyboard moved,
-when a value changed, when an option or a row was chosen and when things came or
-went; a `:live` label's new words and a toast are read out as notifications of
+when a value changed, when an option or a row was chosen, when a dropdown or a
+menu button opened or closed and when things came or went; a `:live` label's new words and a toast are read out as notifications of
 the window's, wherever Narrator is.
 
 Two other things use the tree, in different systems because they are for

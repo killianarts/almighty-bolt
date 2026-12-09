@@ -73,6 +73,9 @@ client's proxies and delivered none of their events.")
           :do (setf (aref octets i) octet))
     octets))
 
+(defparameter *simple-2* (guid-octets #xa0a839a9 #x8da1 #x4a82 #x80 #x6a #x8e #x0d #x44 #xe7 #x9f #x56)
+  "IRawElementProviderSimple2's id.")
+
 (defparameter *interface-ids*
   ;; Each interface's id, and the slot it is in; IUnknown is the block itself.
   (list (cons (guid-octets 0 0 0 #xc0 0 0 0 0 0 0 #x46) +simple+)
@@ -84,7 +87,10 @@ client's proxies and delivered none of their events.")
         (cons (guid-octets #x2acad808 #xb2d4 #x452d #xa4 #x07 #x91 #xff #x1a #xd1 #x67 #xb2) +selection-item+)
         (cons (guid-octets #xc7935180 #x6fb3 #x4201 #xb1 #x74 #x7d #xf7 #x3a #xdb #xf6 #x4a) +value+)
         (cons (guid-octets #x36dc7aef #x33e6 #x4691 #xaf #xe1 #x2b #xe7 #x27 #x4b #x3d #x33) +range-value+)
-        (cons (guid-octets #xd847d3a5 #xcab0 #x4a98 #x8c #x32 #xec #xb4 #x5c #x59 #xad #x24) +expand-collapse+)))
+        (cons (guid-octets #xd847d3a5 #xcab0 #x4a98 #x8c #x32 #xec #xb4 #x5c #x59 #xad #x24) +expand-collapse+)
+        ;; IRawElementProviderSimple2, whose table is the first's with ShowContextMenu after it: given
+        ;; only for a thing with a menu (see QUERY-INTERFACE).
+        (cons *simple-2* +simple+)))
 
 (defparameter *patterns*
   ;; UI Automation's number for each control pattern a provider may have, and its interface's slot.
@@ -223,18 +229,23 @@ not unwind through COM's frames."
          (let ((provider (provider-at (base this ,slot))))
            (if provider (release-reference provider) 0))))))
 
-(defun iid-slot (iid)
-  "The slot of the interface whose id is at IID, comparing all sixteen bytes, or NIL."
-  (cdr (find-if (lambda (entry)
-                  (let ((octets (car entry)))
-                    (dotimes (i 16 t)
-                      (unless (= (cffi:mem-aref iid :uint8 i) (aref octets i))
-                        (return nil)))))
-                *interface-ids*)))
+(defun iid-is-p (iid octets)
+  "True if the interface id at IID is OCTETS, comparing all sixteen bytes."
+  (dotimes (i 16 t)
+    (unless (= (cffi:mem-aref iid :uint8 i) (aref octets i))
+      (return nil))))
 
-(defun has-interface-p (provider slot)
+(defun iid-slot (iid)
+  "The slot of the interface whose id is at IID, or NIL."
+  (cdr (find-if (lambda (entry) (iid-is-p iid (car entry))) *interface-ids*)))
+
+(defun has-interface-p (provider slot &optional iid)
   (let ((item (provider-item provider)))
-    (cond ((member slot (list +simple+ +fragment+)) t)
+    (cond ((and iid (iid-is-p iid *simple-2*))
+           ;; ShowContextMenu is for a thing a secondary press opens a menu on; a client asks the
+           ;; others for their menu as a person would (Shift-F10).
+           (and item (screen-reader:item-menu item)))
+          ((member slot (list +simple+ +fragment+)) t)
           ((= slot +fragment-root+) (null item))
           (item (pattern-p item slot)))))
 
@@ -243,7 +254,7 @@ not unwind through COM's frames."
   (handler-case
       (let ((provider (provider-at block))
             (slot (iid-slot iid)))
-        (if (and provider slot (has-interface-p provider slot))
+        (if (and provider slot (has-interface-p provider slot iid))
             (hand-out provider out slot)
             +e-nointerface+))
     (error (condition)
@@ -360,6 +371,10 @@ says the provider has nothing to say, so that UI Automation gives its default)."
 (define-method simple-property-value +simple+ ((id :int32) (out :pointer))
   ;; The window's own (its name, its control type) come from the provider Windows has for it.
   (set-variant out (and item (property item id))))
+
+(define-method simple-show-context-menu +simple+ ()
+  ;; IRawElementProviderSimple2's: the menu opened by a secondary press where the thing is.
+  (if (and item (screen-reader:show-item-menu item)) nil +element-not-enabled+))
 
 (define-method simple-host-provider +simple+ ((out :pointer))
   (setf (cffi:mem-ref out :pointer) (cffi:null-pointer))
@@ -566,7 +581,7 @@ says the provider has nothing to say, so that UI Automation gives its default)."
                              :do (setf (cffi:mem-aref table :pointer i) (cffi:get-callback name)))
                        table)))
               (vector (table 0 'simple-provider-options 'simple-pattern-provider
-                             'simple-property-value 'simple-host-provider)
+                             'simple-property-value 'simple-host-provider 'simple-show-context-menu)
                       (table 1 'fragment-navigate 'fragment-runtime-id 'fragment-bounding-rectangle
                              'fragment-embedded-roots 'fragment-set-focus 'fragment-root)
                       (table 2 'root-element-at 'root-focus)
@@ -626,6 +641,9 @@ an item's provider, or the window (its handle). Nothing is told when no client l
              ;; An option that became the chosen one is selected.
              (when (and (eq (screen-reader:item-role item) :radio-button) (screen-reader:item-selected item))
                (raise-event thing 20012)))                            ; SelectionItem.ElementSelected
+            ;; A thing that opens opened or closed: ExpandCollapse.ExpandCollapseState, 1 for expanded.
+            (:expanded-changed
+             (raise-property thing 30070 (if (eq (screen-reader:item-expanded item) :expanded) 1 0)))
             ;; A list whose chosen row changed: the row is selected.
             (:selection-changed
              (let ((row (find-if #'screen-reader:item-selected (screen-reader:item-children item))))

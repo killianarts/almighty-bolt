@@ -267,7 +267,9 @@ deepest and drawn last, or zero if there is none."
   "Tell the system that NOTIFICATION happened to ELEMENT (zero is no element, and is not told). With
 ELEMENTS, a list of elements, a layout change is told of the window of ELEMENT, a view, and names them:
 it is what makes VoiceOver draw its cursor again where the thing it is on has gone."
-  (unless (zerop element)
+  ;; VoiceOver hears a pop-up open from its menu, whose rows come as things that came; an opening or
+  ;; closing is not told on its own (it has no constant).
+  (unless (or (zerop element) (null (notification-constant notification)))
     (if elements
         (relayout element elements)
         (sb-alien:alien-funcall
@@ -300,7 +302,8 @@ it is what makes VoiceOver draw its cursor again where the thing it is on has go
        (:selection-changed
         (objc:foreign-constant "NSAccessibilitySelectedChildrenChangedNotification"))
        (:focused-changed
-        (objc:foreign-constant "NSAccessibilityFocusedUIElementChangedNotification"))))
+        (objc:foreign-constant "NSAccessibilityFocusedUIElementChangedNotification"))
+       (:expanded-changed nil)))
 
 (defun speak (view text)
   "Have a screen reader read TEXT out now, though its cursor is on something else: an announcement,
