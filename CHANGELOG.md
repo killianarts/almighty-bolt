@@ -101,6 +101,7 @@ are not listed.
 
 ### Changed
 
+- A `canvas` is painted at the size it was laid out at, not the size it asks for: a canvas given `:flex`, or held smaller by its container, gets its real width and height from the frame after it is laid out, which it asks for ([0.3](docs/releases/dev.md#the-studios-canvas-a-stage)).
 - What a container given a greatest size cuts off is out of sight to a screen reader and the machine interface too, as it is on the screen; the machine refuses to press it ([0.3](docs/releases/dev.md#the-studios-canvas-bar)).
 - The studio's canvas settings are named in capitals, as they are drawn: `"RUN"`, `":DARK"`, `"SAMPLE DATA"` for `set-value` ([0.3](docs/releases/dev.md#the-studios-canvas-bar)).
 - `state-let` is renamed `session-let`, for the kind of state it keeps: the app's working data, kept across reloads until the app quits ([0.3](docs/releases/dev.md#state-let-is-session-let)).

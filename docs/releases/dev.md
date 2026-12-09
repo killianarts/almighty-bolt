@@ -118,6 +118,14 @@ Over the studio is its title bar, as the prototype draws it: its name; the modes
 
 Down the left of the studio is its rail: a dot that is green while a view is live, and, turned to read upwards, the mode, the view and how many widgets it has. The designer's sections have the studio's headers, a title, its kana, a line and a count, as "CATALOGUE カタログ ── 27". Under the panes, in every mode, is a bottom panel of its own panes, which the person arranges and makes taller: the REPL, the problems (what does not fit between the live view and the code that wires it, counted on its tab), the events and the agent. Along the bottom, the status bar says what was last done, where the view is saved, how many of its widgets are wired, how many problems there are and how many steps Undo can take back. The GUI designer's parts take `*heading*`, a function that draws their headings, which the studio gives.
 
+### The studio's canvas, a stage
+
+The canvas is drawn as the prototype draws it. Behind the app is the studio's grey (a step off its background), with a small cross every 48 points. On it the app's window sits in the middle, its bar over it, edged and casting a shadow, in the theme the bar picks. Under the window a caption says what the canvas is: drawn by the library, live; drop a widget to insert it; Command-click to try it.
+
+From the library:
+
+- A `canvas` is painted at the size it was laid out at. Before, the painter was given the width and height the canvas asked for, even when `:flex` gave it more room or its container held it smaller, so a flexible canvas drew at its nominal size. Now the first frame paints at the size asked for, and when the canvas is laid out at another size, the frame after paints it at that size; the canvas asks for that frame itself.
+
 ### The studio's canvas bar
 
 The canvas's settings were two rows of buttons over it. Now, as in the prototype, they are words in the canvas pane's header, after its tabs: WINDOW 480 × 360 ■ 100% ■ THEME :SYSTEM ■ LIVE DATA, then DESIGN and RUN at the right. The window's width and height are typed where they are said, and the zoom, the theme and the data are each a word that opens a menu of the others. In a narrow pane the settings are cut off where the room ends, and DESIGN and RUN always show. The app to run is typed in the window bar over the canvas, before the view's name. Its buttons are drawn as rings, so the studio stays black and white.
