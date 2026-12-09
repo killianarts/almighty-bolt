@@ -260,6 +260,11 @@ inside every clip it is in."
         (button :plus :on-press (incf count))
         (label :count :text (format nil "Count ~d" count))))))
 
+(defun selected-what (session)
+  "What the inspector says is selected: its kind and its id, as \"BUTTON :PLUS\"."
+  (format nil "~a ~a" (s:node-name (m:find-node session :id :selected-what))
+          (s:node-name (m:find-node session :id :selected-id))))
+
 (define-test a-widget-picked-in-the-running-app-is-edited-in-its-view-and-the-app-changes ()
   (multiple-value-bind (screen session) (open-studio)
     (labels ((inner (id)
@@ -298,8 +303,8 @@ inside every clip it is in."
              (dotimes (i 2) (draw screen))
              ;; On the canvas, the running app, where what is edited shows.
              (assert-true (shown-p session :running))
-             (assert-equal "Button :plus"
-                           (s:node-name (m:find-node session :id :selected-what)))
+             (assert-equal "BUTTON :PLUS"
+                           (selected-what session))
              ;; Its words changed there: the running app changes as they are typed, and keeps its
              ;; count.
              (m:set-value session "Add two" :id :option-text)
@@ -443,7 +448,7 @@ ACROSS of the way along it."
              ;; A plain press picks again.
              (press-in-running screen :plus)
              (assert-equal "Count 1" (inner :count))
-             (assert-equal "Button :plus" (s:node-name (m:find-node session :id :selected-what)))
+             (assert-equal "BUTTON :PLUS" (selected-what session))
              ;; The app drawn dark in a light window, and as the window again.
              (assert-eql (bolt:theme-setting (bolt:find-theme :light) :button) (button-color))
              (m:set-value session "Dark" :id :canvas-theme)
@@ -472,14 +477,17 @@ ACROSS of the way along it."
              (dotimes (i 3) (draw screen))
              ;; The count's words are the code's; its size the kind's default.
              (press-in-running screen :count)
-             (assert-equal "wired" (said :option-text-source))
-             (assert-equal "default" (said :option-size-source))
+             (assert-equal "WIRED" (said :option-text-source))
+             (assert-equal "DEFAULT" (said :option-size-source))
              ;; The button's words are the view's.
              (press-in-running screen :plus)
-             (assert-equal "given" (said :option-text-source))
-             (assert-equal "default" (said :option-enabled-source))
-             ;; The column it is in, whose gap is changed from here: the view has it, live.
-             (assert-equal "In COL :tiny-page · 2" (said :container-what))
+             (assert-equal "GIVEN" (said :option-text-source))
+             (assert-equal "DEFAULT" (said :option-enabled-source))
+             ;; The code wires the button: the header says so.
+             (assert-true (shown-p session :selected-wired))
+             ;; The column it is in, and where in it; whose gap is changed from here: the view has
+             ;; it, live.
+             (assert-equal "IN COL :TINY-PAGE ■ 1ST OF 2" (said :container-what))
              (assert-equal "8" (s:node-value (m:find-node session :id :container-gap)))
              (m:set-value session "20" :id :container-gap)
              (assert-eql 20 (getf (third (views:find-view 'tiny-view)) :gap))
@@ -491,7 +499,7 @@ ACROSS of the way along it."
                                  :while text
                                  :when (search "(bolt:view tiny-view" text)
                                    :return number))))
-               (assert-equal (format nil "Wired in studio.lisp, line ~d." line)
+               (assert-equal (format nil "CHECKED AGAINST THE VIEW ■ STUDIO.LISP:~d" line)
                              (said :wiring-where))))
         (views:set-view 'tiny-view *tiny-view*)))))
 
@@ -529,7 +537,7 @@ ACROSS of the way along it."
              ;; of it.
              (press-in-running screen :plus)
              (assert-equal "Count 0" (inner :count))
-             (assert-equal "Button :plus" (s:node-name (m:find-node session :id :selected-what)))
+             (assert-equal "BUTTON :PLUS" (selected-what session))
              ;; Marked where the app draws it: a bracket just outside its corner, and a tag that
              ;; says it and that the code wires it.
              (assert-equal "Button :plus · wired"
@@ -542,12 +550,12 @@ ACROSS of the way along it."
                              (color-at screen (+ px x -1) (+ py y -1)))))
              ;; Another widget of the view, picked as the view is live.
              (press-in-running screen :count)
-             (assert-equal "Label :count" (s:node-name (m:find-node session :id :selected-what)))
+             (assert-equal "LABEL :COUNT" (selected-what session))
              ;; Run: the press is the app's, and the selection stays.
              (m:set-value session "Run" :id :canvas-mode)
              (press-in-running screen :plus)
              (assert-equal "Count 1" (inner :count))
-             (assert-equal "Label :count" (s:node-name (m:find-node session :id :selected-what))))
+             (assert-equal "LABEL :COUNT" (selected-what session)))
         (almighty-bolt/ui/views:set-view 'tiny-view *tiny-view*)))))
 
 (defun pick-in-running (screen session id)
@@ -612,7 +620,7 @@ ACROSS of the way along it."
              ;; selected, the running app on the canvas.
              (emacs:point-in-view "tiny-view" "almighty-bolt-studio/t/studio" "plus")
              (dotimes (i 3) (draw screen))
-             (assert-equal "Button :plus" (s:node-name (m:find-node session :id :selected-what)))
+             (assert-equal "BUTTON :PLUS" (selected-what session))
              (assert-true (shown-p session :running))
              ;; The view typed in Emacs: the running app and the designer both take it up.
              (emacs-there)
@@ -759,7 +767,7 @@ ACROSS of the way along it."
              (dotimes (i 3) (draw screen))
              (assert-eql 0 (s:node-property (m:find-node session :id :modes) :selected))
              (assert-true (shown-p session :canvas-part))
-             (assert-equal "Button :plus" (s:node-name (m:find-node session :id :selected-what)))
+             (assert-equal "BUTTON :PLUS" (selected-what session))
              (assert-equal "VIEW ■ TINY-VIEW ■ STUDIO ■ STUDIO.LISP"
                            (words-of session :where))
              (assert-equal "The view tiny-view is live in this image: an edit changes the running app as it is made."

@@ -118,6 +118,16 @@ Over the studio is its title bar, as the prototype draws it: its name; the modes
 
 Down the left of the studio is its rail: a dot that is green while a view is live, and, turned to read upwards, the mode, the view and how many widgets it has. The designer's sections have the studio's headers, a title, its kana, a line and a count, as "CATALOGUE カタログ ── 27". Under the panes, in every mode, is a bottom panel of its own panes, which the person arranges and makes taller: the REPL, the problems (what does not fit between the live view and the code that wires it, counted on its tab), the events and the agent. Along the bottom, the status bar says what was last done, where the view is saved, how many of its widgets are wired, how many problems there are and how many steps Undo can take back. The GUI designer's parts take `*heading*`, a function that draws their headings, which the studio gives.
 
+### The studio's inspector as its design
+
+The inspector says what is selected as the prototype does: its kind, large, and its id beside it, with WIRED when the code wires it. Its id and options are a table, each a row of the option's name, its value, edited where it is shown, and where the value comes from (GIVEN, WIRED or DEFAULT), with a line under each. Under them, the container it is in and where in it, "IN ROW :ACTIONS ■ 2ND OF 2", over the container's gap and alignments. The wiring's code is in the code's font with no box around it, and under it a line says whether the code was checked against the view and fits, and the file and line of its `view` form. In the GUI designer's own window the selection is drawn the same way.
+
+What it took from the library:
+
+- `text-field` and `text-area` take `:plain`: the text alone, with no box, until it has the keyboard (or a text field is invalid).
+- `dropdown` takes `:style :field`, drawn as a field, with an arrow down, rather than as a button.
+- `checkbox` takes `:labelled-by`: with `""` for its words, the box alone, called what its label says.
+
 ### The studio's panes headed as its design
 
 The studio's panes are headed as the prototype draws them. The tabs of each group are its header: the pane shown in bold capitals with its kana, the others as dim words beside it, then the header's line and the count of what the pane shows, as "CATALOGUE カタログ  THEME ── 27"; a pane alone in its group is headed as one section. The bottom panel's tabs are small capitals, the one shown underlined, and the frames' header has its legend. The panels are the window's background with a line between them, and the mode tabs have no line under them. `make studio-shots` draws the studio in each mode, dark and light, at the prototype's size, off-screen with the real renderer, to compare with its frames.

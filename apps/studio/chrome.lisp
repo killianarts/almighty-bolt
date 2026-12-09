@@ -69,6 +69,10 @@ what it is given.")
   "The heading of each of the studio's panes, which its tab draws (see PANE-TAB): what is in the pane
 does not draw it again.")
 
+(defparameter +silent-headings+ '(:selection-heading)
+  "The headings of the designer's sections that the studio leaves out: the inspector's header is its
+pane's tab, and what is selected says its kind under it.")
+
 (defvar *header-counts* nil
   "What each heading drawn by a pane's tab heads, by the heading's id, as the pane last said (a hash
 table): the tab, drawn before the pane, says it.")
@@ -89,14 +93,16 @@ table): the tab, drawn before the pane, says it.")
   "A section's header: its title (the studio's, if +KANA+ has the heading ID, else TITLE) in
 capitals, with the label ID, which what it heads is labelled by; its kana; a line; and COUNT, if
 there is one. A heading a pane's tab draws (+PANE-HEADINGS+) is not drawn here: its COUNT is kept
-for the tab."
+for the tab. One of +SILENT-HEADINGS+ is not drawn at all."
   (let ((known (assoc id +kana+)))
-    (if (rassoc id +pane-headings+)
+    (cond
+      ((member id +silent-headings+) nil)
+      ((rassoc id +pane-headings+)
         (when *header-counts*
           (unless (equal count (gethash id *header-counts*))
             (setf (gethash id *header-counts*) count)
-            (bolt:build-again)))
-        (header-row id (if known (second known) title) (third known) count))))
+            (bolt:build-again))))
+      (t (header-row id (if known (second known) title) (third known) count)))))
 
 (defun heading-of (key)
   "The id of the heading of the studio's pane KEY."

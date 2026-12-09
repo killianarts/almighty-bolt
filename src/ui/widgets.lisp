@@ -1222,9 +1222,10 @@ field was laid out last."
 
 (defun text-field (string
                    &key (id (required-id 'text-field)) tooltip labelled-by
-                     (width 180) invalid (enabled t) (flex 0) font)
+                     (width 180) invalid (enabled t) (flex 0) font plain)
   "An editable line showing STRING, in FONT (see LABEL; the theme's body font if not given). Returns the text now, whether the person changed it this
-frame, and whether Return was pressed. The shortcut key (Command on a Mac, Control elsewhere) with C,
+frame, and whether Return was pressed. A PLAIN field is drawn as its text alone, with no box, until it
+has the keyboard (or is INVALID): a value in a table that is edited where it is shown. The shortcut key (Command on a Mac, Control elsewhere) with C,
 X and V copies, cuts and pastes (a line break that is pasted becomes a space). Pass what it returned back in the next frame; if the
 application passes something else, that is what is shown."
   (let* ((ui ui:*ui*)
@@ -1243,6 +1244,7 @@ application passes something else, that is what is shown."
           (box:box-focusable box) enabled
           (box:box-pref-w box) (float width 1f0)
           (box:box-n3 box) (if invalid 1 0)
+          (box:box-n2 box) (if plain 1f0 0f0)
           (box:box-data box) state
           (box:box-flex box) (float flex 1f0))
     (when enabled
@@ -1553,7 +1555,7 @@ window, from where the area was laid out last."
 
 (defun text-area (string
                   &key (id (required-id 'text-area)) tooltip labelled-by
-                    (width 320) (rows 6) (enabled t) (flex 0) font)
+                    (width 320) (rows 6) (enabled t) (flex 0) font plain)
   "An editable text of several lines showing STRING in FONT (see LABEL; the theme's body font if not
 given), its lines as far apart as FONT's line height (or its ascent and descent), WIDTH points wide
 and ROWS lines tall, whose long
@@ -1561,10 +1563,11 @@ lines go on in the next. Returns the text now and whether the person changed it 
 puts in a line feed; Up and Down move a line (Command with them, to the start and the end), Command
 with Left and Right to the start and the end of the line; the other keys, and copy, cut and paste,
 are a text field's. Pass what it returned back in the next frame; if the application passes something
-else, that is what is shown."
+else, that is what is shown. A PLAIN area is its text alone, with no box, until it has the keyboard:
+code to read and copy, say, where a box would be one more line on the page."
   (multiple-value-bind (text changed)
       (lines-of-text string id tooltip labelled-by width rows enabled flex (widget-face font :body)
-                     nil '())
+                     nil '() plain)
     (values text changed)))
 
 (defun code-view (string
@@ -1592,7 +1595,8 @@ is on."
                   number from 1 and NOTE a string, not ~s." mark))
     (list line (theme:theme-color color) (theme:theme-color (list color :alpha 0.25)) note)))
 
-(defun lines-of-text (string id tooltip labelled-by width rows enabled flex face numbered marks)
+(defun lines-of-text (string id tooltip labelled-by width rows enabled flex face numbered marks
+                      &optional plain)
   "A text area or a code view (NUMBERED, with MARKS): see TEXT-AREA and CODE-VIEW."
   (let* ((ui ui:*ui*)
          (box (ui:open-box ui :text-area :id id :tooltip tooltip :labelled-by labelled-by))
@@ -1614,8 +1618,8 @@ is on."
           (box:box-n3 box) rows
           (box:box-data box) area
           (box:box-flex box) (float flex 1f0)
-          ;; Numbered or not, which the layout hash takes.
-          (box:box-n2 box) (if numbered 1f0 0f0)
+          ;; Numbered or not, which the layout hash takes, and plain or not (2 more).
+          (box:box-n2 box) (+ (if numbered 1f0 0f0) (if plain 2f0 0f0))
           (area-state-numbered area) numbered
           (area-state-marks area) marks)
     (unless numbered
@@ -2030,12 +2034,15 @@ letters typed move the highlight to the first row they begin."
 
 (defun dropdown (options selected
                  &key (id (required-id 'dropdown)) tooltip labelled-by width (enabled t) (flex 0)
-                   max-rows font)
+                   max-rows font (style :button))
   "A button showing the SELECTED one (an index) of OPTIONS (strings), which a press opens into a menu
 of them all: a pop-up button. WIDTH is how wide it is (by default, as wide as the option it shows).
 Its menu shows as many options as fit in the window, or MAX-ROWS, and scrolls.
 Returns the index now and whether the person changed it this frame. With the keyboard on it, the
-space bar, Return and the arrows open the menu."
+space bar, Return and the arrows open the menu. STYLE :FIELD draws it as a text field is drawn, its
+edge and its fill, with an arrow down at its right: a value among others in a form, where a button
+would stand out."
+  (check-type style (member :button :field))
   (let* ((ui ui:*ui*)
          (box (ui:open-box ui :dropdown :id id :tooltip tooltip :labelled-by labelled-by))
          (*face* (setf (box:box-font box) (widget-face font :body)))
@@ -2048,7 +2055,8 @@ space bar, Return and the arrows open the menu."
           (box:box-focusable box) enabled
           (box:box-pref-w box) (if width (float width 1f0) 0f0)
           (box:box-data box) options
-          (box:box-flex box) (float flex 1f0))
+          (box:box-flex box) (float flex 1f0)
+          (box:box-n2 box) (if (eq style :field) 1f0 0f0))
     (cond
       ((not enabled) (setf (menu-state-open state) nil))
       ((not (menu-state-open state))
@@ -2388,12 +2396,14 @@ frame the person dismissed it with Escape (its buttons say what they do as any b
 
 ;;; --- a box that is checked or not, with a label ---
 
-(defun checkbox (label checked &key (id (required-id 'checkbox)) tooltip (enabled t) (flex 0) font)
+(defun checkbox (label checked &key (id (required-id 'checkbox)) tooltip labelled-by (enabled t) (flex 0)
+                                    font)
   "A box with LABEL beside it, CHECKED or not (what the application holds). Returns the state now
 and whether the person changed it this frame: the primary button went down and up over the box or
-the label, or the space bar was pressed with the keyboard on it."
+the label, or the space bar was pressed with the keyboard on it. With LABEL \"\" and LABELLED-BY,
+the box alone, named by a label elsewhere (as in a table of settings)."
   (let* ((ui ui:*ui*)
-         (box (ui:open-box ui :checkbox :id id :tooltip tooltip))
+         (box (ui:open-box ui :checkbox :id id :tooltip tooltip :labelled-by labelled-by))
          (*face* (setf (box:box-font box) (widget-face font :body)))
          (key (box:box-key box))
          (new (and checked t)))

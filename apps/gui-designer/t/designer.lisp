@@ -68,6 +68,10 @@ event changed shows in it."
 (defun shown-name (session id)
   (s:node-name (m:find-node session :id id)))
 
+(defun selected-what (session)
+  "What the selection says is selected: its kind and its id, as \"BUTTON :SIGN-IN\"."
+  (format nil "~a ~a" (shown-name session :selected-what) (shown-name session :selected-id)))
+
 (defun shown-value (session id)
   (s:node-value (m:find-node session :id id)))
 
@@ -103,10 +107,10 @@ event changed shows in it."
   (multiple-value-bind (screen session) (open-designer)
     (declare (ignore screen))
     (m:click session :id :sign-in :within :canvas)
-    (assert-equal "Button :sign-in" (shown-name session :selected-what))
+    (assert-equal "BUTTON :SIGN-IN" (selected-what session))
     (assert-equal "Sign in" (shown-value session :option-text))
     (m:click session :id :heading :within :canvas)
-    (assert-equal "Label :heading" (shown-name session :selected-what))
+    (assert-equal "LABEL :HEADING" (selected-what session))
     (assert-equal ":bold" (shown-value session :option-weight))))
 
 (define-test typing-on-a-text-field-of-the-view-selects-it-and-types-nothing ()
@@ -116,13 +120,13 @@ event changed shows in it."
     (declare (ignore screen))
     (m:type-text session "abc" :id :name :within :canvas)
     (assert-equal "" (s:node-value (m:find-node session :id :name :within :canvas)))
-    (assert-equal "Text field :name" (shown-name session :selected-what))))
+    (assert-equal "TEXT FIELD :NAME" (selected-what session))))
 
 (define-test a-press-between-widgets-selects-the-container-they-are-in ()
   (multiple-value-bind (screen session) (open-designer)
     ;; Right of the heading, which is narrower than the form: in the form, on nothing in it.
     (press-beside-heading screen)
-    (assert-equal "Column :sign-in-form" (shown-name session :selected-what))))
+    (assert-equal "COLUMN :SIGN-IN-FORM" (selected-what session))))
 
 (define-test the-pointer-and-the-selection-are-outlined ()
   (multiple-value-bind (screen session) (open-designer)
@@ -140,7 +144,7 @@ event changed shows in it."
           (assert-eql (bolt:theme-setting dark :ring) (corner))
           (assert-false (eql (bolt:theme-setting dark :ring) (edge)))
           (pointer screen :up (+ x 10) (+ y (/ h 2)))
-          (assert-equal "Button :forgot" (shown-name session :selected-what))
+          (assert-equal "BUTTON :FORGOT" (selected-what session))
           (assert-equal "Button :forgot · not wired" (shown-name session :selection-tag-text))
           ;; The tag is over the widget, not on it.
           (destructuring-bind (tx ty tw th)
@@ -157,13 +161,13 @@ event changed shows in it."
     ;; With the form selected, at its end, below the buttons.
     (press-beside-heading screen)
     (m:click session :id :add-button :within :left)
-    (assert-equal "Button :button-1" (shown-name session :selected-what))
+    (assert-equal "BUTTON :BUTTON-1" (selected-what session))
     (assert-equal "Button" (s:node-name (in-view session :button-1)))
     (assert-true (> (top-of session :button-1) (top-of session :sign-in)))
     ;; With a label selected, just after it: between the heading and the label under it.
     (m:click session :id :heading :within :canvas)
     (m:click session :id :add-label :within :left)
-    (assert-equal "Label :label-1" (shown-name session :selected-what))
+    (assert-equal "LABEL :LABEL-1" (selected-what session))
     (assert-true (< (top-of session :heading) (top-of session :label-1)
                     (top-of session :name-label)))))
 
@@ -192,16 +196,16 @@ event changed shows in it."
     (m:click session :id :sign-in :within :canvas)
     ;; Typed, it is not changed yet: Return changes it.
     (m:set-value session "submit" :id :option-id)
-    (assert-equal "Button :sign-in" (shown-name session :selected-what))
+    (assert-equal "BUTTON :SIGN-IN" (selected-what session))
     (m:press-key session :return)
-    (assert-equal "Button :submit" (shown-name session :selected-what))
+    (assert-equal "BUTTON :SUBMIT" (selected-what session))
     (assert-true (in-view session :submit))
     (assert-false (in-view session :sign-in))
     ;; Another widget's id is shown as wrong, and Return leaves the widget its own.
     (m:set-value session "forgot" :id :option-id)
     (assert-true (s:node-property (m:find-node session :id :option-id) :invalid))
     (m:press-key session :return)
-    (assert-equal "Button :submit" (shown-name session :selected-what))
+    (assert-equal "BUTTON :SUBMIT" (selected-what session))
     (assert-true (in-view session :forgot))))
 
 (define-test remove-takes-the-selected-widget-out-of-the-view ()
@@ -354,14 +358,14 @@ event changed shows in it."
       (pointer screen :up (+ x 4 16 8) (+ y (/ h 2))))
     ;; The ten rows less the row's two buttons.
     (assert-equal 8 (length (outline-rows session)))
-    (assert-equal "Row :actions" (shown-name session :selected-what))))
+    (assert-equal "ROW :ACTIONS" (selected-what session))))
 
 (define-test a-row-of-the-outline-selects-its-widget-and-the-view-selects-its-row ()
   (multiple-value-bind (screen session) (open-designer)
     (declare (ignore screen))
     ;; The row of the row of buttons, which a press in the view could only find between them.
     (m:click session :id :row-actions :within :outline)
-    (assert-equal "Row :actions" (shown-name session :selected-what))
+    (assert-equal "ROW :ACTIONS" (selected-what session))
     (m:click session :id :password :within :canvas)
     (assert-true (s:node-property (m:find-node session :id :row-password) :selected))
     (assert-false (s:node-property (m:find-node session :id :row-actions) :selected))))
@@ -390,9 +394,9 @@ event changed shows in it."
                                (t (mapcar (lambda (choice) (string-downcase (prin1-to-string choice)))
                                           (rest type)))))
             (m:set-value session value :id editor)
-            (assert-equal (format nil "~a ~(~s~)" (catalogue:entry-title entry)
+            (assert-equal (format nil "~:@(~a ~s~)" (catalogue:entry-title entry)
                                   (intern (format nil "~a-1" (catalogue:entry-kind entry)) :keyword))
-                          (shown-name session :selected-what)
+                          (selected-what session)
                           (catalogue:entry-kind entry) (catalogue:option-name option) value)))))))
 
 ;;; --- undo ---
@@ -435,7 +439,7 @@ event changed shows in it."
     (m:click session :id :sign-in :within :canvas)
     (m:press-key session :g :modifiers '(:shortcut))
     ;; In the row, first, as the button was: a column with the button in it, selected.
-    (assert-equal "Column :column-1" (shown-name session :selected-what))
+    (assert-equal "COLUMN :COLUMN-1" (selected-what session))
     (let ((rows (outline-rows session)))
       (assert-equal '(("ROW :actions · 2" 1) ("COL :column-1 · 1" 2) ("BTN :sign-in" 3)
                       ("BTN :forgot" 2))
@@ -620,7 +624,7 @@ collector sees, where a local one that is not used again may not be.")
       (multiple-value-bind (ax ay aw ah) (core:lookup-target (screen-app screen) :sign-in)
         (let ((fx (core:lookup-target (screen-app screen) :forgot)))
           (drag-to screen sx sy (/ (+ ax aw fx) 2) (+ ay (/ ah 2))))))
-    (assert-equal "Button :button-1" (shown-name session :selected-what))
+    (assert-equal "BUTTON :BUTTON-1" (selected-what session))
     (assert-true (< (left-of session :sign-in) (left-of session :button-1)
                     (left-of session :forgot)))))
 
@@ -677,7 +681,7 @@ collector sees, where a local one that is not used again may not be.")
   (multiple-value-bind (screen session) (open-designer)
     (declare (ignore screen))
     (m:click session :id :add-view-t-nested :within :left)
-    (assert-equal "View :view-1" (shown-name session :selected-what))
+    (assert-equal "VIEW :VIEW-1" (selected-what session))
     (assert-equal "t-nested" (shown-value session :option-name))
     ;; Its widgets, drawn inside, the outermost with the node's id.
     (assert-equal "Inside" (s:node-name (m:find-node session :id :inner :within :view-1)))))

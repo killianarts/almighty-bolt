@@ -162,7 +162,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                             (format nil "Hello, ~a." name))
                         :greeting)
                   (bolt:text-field "Not enabled" :id :locked :width 220 :enabled nil)
-                  (call "(bolt:text-field string &key id tooltip labelled-by (width 180) invalid (enabled t) (flex 0) font)"
+                  (call "(bolt:text-field string &key id tooltip labelled-by (width 180) invalid (enabled t) (flex 0) font plain)"
                         :text-field-call)
                   (bolt:label "Fruit, with suggestions" :id :fruit-search-label)
                   (multiple-value-bind (text changed)
@@ -184,7 +184,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                   (note (format nil "~d character~:p on ~d line~:p."
                                 (length notes) (1+ (count #\Newline notes)))
                         :notes-count)
-                  (call "(bolt:text-area string &key id tooltip labelled-by (width 320) (rows 6) (enabled t) (flex 0) font)"
+                  (call "(bolt:text-area string &key id tooltip labelled-by (width 320) (rows 6) (enabled t) (flex 0) font plain)"
                         :text-area-call)))
 
               (bolt:row (:id :third :gap 20 :fill t)
@@ -192,7 +192,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                   (multiple-value-bind (checked changed)
                       (bolt:checkbox "Send me the newsletter" subscribed :id :subscribe)
                     (when changed (setf subscribed checked)))
-                  (call "(bolt:checkbox label checked &key id tooltip (enabled t) (flex 0) font)"
+                  (call "(bolt:checkbox label checked &key id tooltip labelled-by (enabled t) (flex 0) font)"
                         :checkbox-call)
                   (bolt:label "Size" :id :size-label)
                   (multiple-value-bind (index changed)
@@ -219,7 +219,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                       (bolt:dropdown +colours+ colour :id :colour :labelled-by :colour-label)
                     (when changed (setf colour index)))
                   (note (format nil "~a it is." (nth colour +colours+)) :colour-note)
-                  (call "(bolt:dropdown options selected &key id tooltip labelled-by width (enabled t) (flex 0) max-rows font)"
+                  (call "(bolt:dropdown options selected &key id tooltip labelled-by width (enabled t) (flex 0) max-rows font (style :button))"
                         :dropdown-call))
                 (section ("List and menus" :list)
                   (bolt:label "Fruit (right-click it for a menu)" :id :fruit-label)

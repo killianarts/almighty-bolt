@@ -126,13 +126,14 @@ not, and is edited where the code is."
             (= views 1))))
     (error () nil)))
 
-(defun wiring-where (live)
-  "Where the code that wires the live view LIVE (or NIL) is, as a sentence. It reads the file."
-  (cond ((null live) "Not live: not checked against code.")
-        (t (multiple-value-bind (file line) (views:wiring-place live)
-             (cond ((null file) "No code from a file wires it.")
-                   (line (format nil "Wired in ~a, line ~d." (file-namestring file) line))
-                   (t (format nil "Wired in ~a." (file-namestring file))))))))
+(defun wiring-where (live problems)
+  "Whether the code that wires the live view LIVE (or NIL) was checked against it and fits (PROBLEMS
+are what does not), and where that code is, in a few words. It reads the file."
+  (if (null live)
+      "Not live ■ not checked against code"
+      (multiple-value-bind (file line) (views:wiring-place live)
+        (format nil "~:[Checked against the view~;~:*~d problem~:p with the view~] ■ ~:[no file~;~:*~a~]~@[:~d~]"
+                (and problems (length problems)) (and file (file-namestring file)) line))))
 
 (defun wiring-text (name view)
   "The start of the code that draws the view called NAME (as written): a line for each widget, by
@@ -364,69 +365,106 @@ Returns the id of the one chosen there, on the frame it is, or NIL."
             (setf chosen (gethash key ids))))))
     chosen))
 
-(defun option-editor (node option drafts &key source (prefix "option"))
-  "An editor of NODE's OPTION, of the option's type, and, if SOURCE is given, where its value comes
-from, in a word. Its parts' ids begin with PREFIX. Returns the new value if it was changed, and true
-as a second value."
+(defparameter +small+ '(:label :size 10)
+  "The font of the small capitals of the selection's table: its labels, sources and the line about
+the container.")
+
+(defparameter +value-width+ 150
+  "How wide the value of a row of the selection's table is: its name before it and where it comes from
+after it fit beside it in the inspector's width.")
+
+(defun small-caps (text id &key (color :dim-text))
+  "TEXT in small capitals, as the selection's table says a name or where a value comes from."
+  (bolt:label (string-upcase text) :id id :font +small+ :color color))
+
+(defun table-rule (id)
+  "The line under a row of the selection's table."
+  (bolt:panel (:id id :radius 0 :height 1 :color '(:text :alpha 0.17))))
+
+(defun option-editor (node option drafts &key source (prefix "option") compact)
+  "An editor of NODE's OPTION, of the option's type, as a row of the selection's table: the option's
+name, its value to change, and, if SOURCE is given, where the value comes from, in a word, with a
+line under it. COMPACT, its name in small capitals over a narrower editor (the container's options,
+side by side). Its parts' ids begin with PREFIX. Returns the new value if
+it was changed, and true as a second value."
   (let* ((name (catalogue:option-name option))
          (value (node-option node name))
          (editor (id prefix name))
+         (label (id prefix name "label"))
          (key (cons (designer-view:node-id node) name))
          (result nil)
          (changed nil))
-    (bolt:row (:id (id prefix name "row") :gap 8 :cross-align :center)
-      ;; A check box says its own name.
-      (unless (eq (catalogue:option-type option) :boolean)
-        (bolt:label (string-downcase (string name)) :id (id prefix name "label")))
-      (when source
-        (bolt:label source :id (id prefix name "source") :size 11 :color :dim-text))
-      (let ((type (catalogue:option-type option)))
-        (cond ((eq type :string)
-               (multiple-value-bind (text edited)
-                   (bolt:text-field value :id editor :width 200
-                                          :labelled-by (id prefix name "label"))
-                 (when edited (setf result text changed t))))
-              ((eq type :number)
-               (let ((shown (gethash key drafts (princ-to-string value))))
-                 (multiple-value-bind (text edited)
-                     (bolt:text-field shown :id editor :width 80 :invalid (null (number-text shown))
-                                            :labelled-by (id prefix name "label"))
-                   (when edited
-                     (setf (gethash key drafts) text)
-                     (let ((number (number-text text)))
-                       (when number (setf result number changed t)))))))
-              ((eq type :list)
-               ;; One item to a line.
-               ;; A draft while it is typed, so that a line just begun is not taken away.
-               (multiple-value-bind (text edited)
-                   (bolt:text-area (gethash key drafts (format nil "~{~a~^~%~}" value))
-                                   :id editor :width 200 :rows 3
-                                   :labelled-by (id prefix name "label"))
-                 (when edited
-                   (setf (gethash key drafts) text
-                         result (remove "" (uiop:split-string text :separator '(#\Newline))
-                                        :test #'string=)
-                         changed t))))
-              ((eq type :view)
-               ;; The views defined, by name.
-               (let* ((names (views:view-names))
-                      (shown (mapcar (lambda (n) (string-downcase (symbol-name n))) names)))
-                 (multiple-value-bind (index moved)
-                     (bolt:dropdown (or shown '("No view yet")) (position value names)
-                                    :id editor :labelled-by (id prefix name "label"))
-                   (when (and moved names)
-                     (setf result (nth index names) changed t)))))
-              ((eq type :boolean)
-               (multiple-value-bind (on moved)
-                   (bolt:checkbox (string-downcase (string name)) value :id editor)
-                 (when moved (setf result on changed t))))
-              ((and (consp type) (eq (first type) :choice))
-               (let ((choices (rest type)))
-                 (multiple-value-bind (index moved)
-                     (bolt:dropdown (mapcar #'show-value choices) (position value choices)
-                                    :id editor :labelled-by (id prefix name "label"))
-                   (when moved (setf result (nth index choices) changed t))))))))
+    (flet ((editor ()
+             (let ((type (catalogue:option-type option)))
+               (cond ((eq type :string)
+                      (multiple-value-bind (text edited)
+                          (bolt:text-field value :id editor :width +value-width+ :plain t
+                                                 :labelled-by label)
+                        (when edited (setf result text changed t))))
+                     ((eq type :number)
+                      (let ((shown (gethash key drafts (princ-to-string value))))
+                        (multiple-value-bind (text edited)
+                            (bolt:text-field shown :id editor :width (if compact 44 +value-width+) :plain t
+                                                   :invalid (null (number-text shown))
+                                                   :labelled-by label)
+                          (when edited
+                            (setf (gethash key drafts) text)
+                            (let ((number (number-text text)))
+                              (when number (setf result number changed t)))))))
+                     ((eq type :list)
+                      ;; One item to a line. A draft while it is typed, so that a line just begun is
+                      ;; not taken away.
+                      (multiple-value-bind (text edited)
+                          (bolt:text-area (gethash key drafts (format nil "~{~a~^~%~}" value))
+                                          :id editor :width +value-width+ :rows 3 :plain t
+                                          :labelled-by label)
+                        (when edited
+                          (setf (gethash key drafts) text
+                                result (remove "" (uiop:split-string text :separator '(#\Newline))
+                                               :test #'string=)
+                                changed t))))
+                     ((eq type :view)
+                      ;; The views defined, by name.
+                      (let* ((names (views:view-names))
+                             (shown (mapcar (lambda (n) (string-downcase (symbol-name n))) names)))
+                        (multiple-value-bind (index moved)
+                            (bolt:dropdown (or shown '("No view yet")) (position value names)
+                                           :id editor :width (if compact 120 +value-width+)
+                                           :style :field :labelled-by label)
+                          (when (and moved names)
+                            (setf result (nth index names) changed t)))))
+                     ((eq type :boolean)
+                      (multiple-value-bind (on moved)
+                          (bolt:checkbox "" value :id editor :labelled-by label)
+                        (when moved (setf result on changed t))))
+                     ((and (consp type) (eq (first type) :choice))
+                      (let ((choices (rest type)))
+                        (multiple-value-bind (index moved)
+                            (bolt:dropdown (mapcar #'show-value choices) (position value choices)
+                                           :id editor :width (if compact 120 +value-width+)
+                                           :style :field :labelled-by label)
+                          (when moved (setf result (nth index choices) changed t)))))))))
+      (if compact
+          (bolt:column (:id (id prefix name "row") :gap 4)
+            (small-caps (string name) label)
+            (editor))
+          (bolt:column (:id (id prefix name "row") :cross-align :stretch)
+            (bolt:row (:gap 8 :cross-align :center :min-height 30)
+              (bolt:row (:width 96)
+                (small-caps (string name) label))
+              (bolt:row (:width +value-width+)
+                (editor))
+              (when source
+                (small-caps source (id prefix name "source"))))
+            (table-rule (id prefix name "rule")))))
     (values result changed)))
+
+(defun ordinal (n)
+  "N as an ordinal in figures: 1ST, 2ND, 3RD, 4TH, 11TH, 21ST."
+  (format nil "~d~a" n
+          (if (<= 11 (mod n 100) 13)
+              "TH"
+              (case (mod n 10) (1 "ST") (2 "ND") (3 "RD") (t "TH")))))
 
 (defun given-p (node name)
   "True if NODE's options give NAME (and it is not its kind's default)."
@@ -452,36 +490,48 @@ changed changes), and, if an option was changed, which: the widget's id and the 
 a cons."
   (let ((edit nil))
   (bolt:padding (:id :selection :all 14)
-    (bolt:column (:gap 8 :min-width 300)
+    (bolt:column (:gap 8 :min-width 300 :cross-align :stretch)
       (heading :selection-heading "Selected")
       (let ((node (and selected (designer-view:find-by-id view selected))))
         (if (null node)
             (bolt:paragraph "Nothing. Press a widget in the view to select it."
                             :id :selected-nothing)
             (let ((entry (catalogue:find-entry (designer-view:node-kind node))))
-              (bolt:label (format nil "~a ~(~s~)" (catalogue:entry-title entry) (designer-view:node-id node))
-                          :id :selected-what :weight :bold)
+              ;; Its kind, large, and its id; and whether the code wires it.
+              (bolt:row (:id :selected-header :gap 10 :cross-align :center)
+                (bolt:label (string-upcase (catalogue:entry-title entry)) :id :selected-what
+                            :size 26 :weight 800)
+                (small-caps (format nil "~s" (designer-view:node-id node)) :selected-id)
+                (when wired
+                  (bolt:panel (:id :selected-wired :radius 2 :color :text :left 5 :right 5
+                               :top 2 :bottom 2)
+                    (small-caps "Wired" :wired-words :color :background))))
               ;; The id: what the app's code will know it by, so one no other widget has. It is
               ;; changed when Return is pressed, and not as it is typed, which would make an id of
               ;; every start of the one wanted (and stop at one that another widget has).
-              (bolt:row (:id :id-row :gap 8 :cross-align :center)
-                (bolt:label "id" :id :id-label)
-                (let* ((key (cons (designer-view:node-id node) :id))
-                       (shown (gethash key drafts (string-downcase (string (designer-view:node-id node)))))
-                       (wanted (and (id-text-p shown) (intern (string-upcase shown) :keyword)))
-                       (free (and wanted (or (eq wanted (designer-view:node-id node))
-                                             (not (member wanted (designer-view:all-ids view)))))))
-                  (multiple-value-bind (text edited submitted)
-                      (bolt:text-field shown :id :option-id :width 200 :invalid (not free)
-                                             :labelled-by :id-label)
-                    (when edited
-                      (setf (gethash key drafts) text))
-                    (when (and submitted free (not (eq wanted (designer-view:node-id node))))
-                      (remhash key drafts)
-                      (setf view (designer-view:with-id view (designer-view:node-id node) wanted)
-                            selected wanted
-                            node (designer-view:find-by-id view wanted)))))
-                (bolt:label "Return renames" :id :id-hint :color :dim-text))
+              (bolt:column (:id :option-table :cross-align :stretch)
+              (bolt:column (:id :id-row :cross-align :stretch)
+                (bolt:row (:gap 8 :cross-align :center :min-height 30)
+                  (bolt:row (:width 96)
+                    (small-caps "id" :id-label))
+                  (let* ((key (cons (designer-view:node-id node) :id))
+                         (shown (gethash key drafts (string-downcase (string (designer-view:node-id node)))))
+                         (wanted (and (id-text-p shown) (intern (string-upcase shown) :keyword)))
+                         (free (and wanted (or (eq wanted (designer-view:node-id node))
+                                               (not (member wanted (designer-view:all-ids view)))))))
+                    (multiple-value-bind (text edited submitted)
+                        (bolt:text-field shown :id :option-id :width +value-width+ :plain t
+                                               :invalid (not free) :labelled-by :id-label
+                                               :tooltip "Return renames it")
+                      (when edited
+                        (setf (gethash key drafts) text))
+                      (when (and submitted free (not (eq wanted (designer-view:node-id node))))
+                        (remhash key drafts)
+                        (setf view (designer-view:with-id view (designer-view:node-id node) wanted)
+                              selected wanted
+                              node (designer-view:find-by-id view wanted)))))
+                  (small-caps "given" :id-source))
+                (table-rule :id-rule))
               (dolist (option (catalogue:entry-options entry))
                 (multiple-value-bind (value changed)
                     (option-editor node option drafts
@@ -491,8 +541,8 @@ a cons."
                     (setf view (designer-view:with-option view (designer-view:node-id node) (catalogue:option-name option) value
                                                           (catalogue:option-default option))
                           edit (cons (designer-view:node-id node) (catalogue:option-name option))
-                          node (designer-view:find-by-id view (designer-view:node-id node))))))
-              ;; The container it is in, and how that lays out what is in it.
+                          node (designer-view:find-by-id view (designer-view:node-id node)))))))
+              ;; The container it is in, where among what is in it, and how that lays it out.
               (let* ((parent (designer-view:parent-of view (designer-view:node-id node)))
                      (options (and parent
                                    (remove-if-not (lambda (option)
@@ -502,19 +552,26 @@ a cons."
                                                    (catalogue:find-entry
                                                     (designer-view:node-kind parent)))))))
                 (when parent
-                  (bolt:column (:id :container-part :gap 8)
-                    (bolt:label (format nil "In ~a" (outline-label parent))
-                                :id :container-what :weight :bold)
-                    (dolist (option options)
-                      (multiple-value-bind (value changed)
-                          (option-editor parent option drafts :prefix "container")
-                        (when changed
-                          (setf view (designer-view:with-option
-                                      view (designer-view:node-id parent)
-                                      (catalogue:option-name option) value
-                                      (catalogue:option-default option))
-                                edit (cons (designer-view:node-id parent)
-                                           (catalogue:option-name option))))))))))))))
+                  (bolt:column (:id :container-part :gap 8 :cross-align :stretch)
+                    (small-caps (format nil "In ~a ~s ■ ~a of ~d"
+                                        (abbreviation (designer-view:node-kind parent))
+                                        (designer-view:node-id parent)
+                                        (ordinal (1+ (position (designer-view:node-id node)
+                                                               (designer-view:node-children parent)
+                                                               :key #'designer-view:node-id)))
+                                        (length (designer-view:node-children parent)))
+                                :container-what)
+                    (bolt:row (:id :container-options :gap 12 :cross-align :end)
+                      (dolist (option options)
+                        (multiple-value-bind (value changed)
+                            (option-editor parent option drafts :prefix "container" :compact t)
+                          (when changed
+                            (setf view (designer-view:with-option
+                                        view (designer-view:node-id parent)
+                                        (catalogue:option-name option) value
+                                        (catalogue:option-default option))
+                                  edit (cons (designer-view:node-id parent)
+                                             (catalogue:option-name option)))))))))))))))
     (values view selected edit)))
 
 (defun new-node (view what)
@@ -724,7 +781,7 @@ view or the views have changed (asking may collect the garbage)."
                          problems (and live (views:wiring-problems live))
                          checks (and live (views:wiring-checks live))
                          drops (and live (views:dropped-wires live (designer-view:node-form view)))
-                         where (wiring-where live))))
+                         where (wiring-where live problems))))
                problems)
              (selected-tag ()
                "What the tag over the selected widget says: its kind, its id, and whether the code
@@ -915,18 +972,27 @@ longer has: then ask first (Save Anyway does it)."
                 (selection view selected drafts
                            (and live selected (views:wired-keys live selected))))
               (bolt:padding (:id :wiring-pane :all 14)
-                (bolt:column (:gap 8)
+                (bolt:column (:gap 8 :cross-align :stretch)
                   (heading :wiring-heading "Wiring")
-                  ;; Where the code that wires the view is, and what of it does not fit.
-                  (bolt:paragraph (progn (current-problems) where) :id :wiring-where)
-                  (loop :for problem :in (current-problems)
-                        :for i :from 0
-                        :do (bolt:paragraph problem :id (list :wiring-problem i)
-                                                    :color :field-invalid))
-                  (bolt:paragraph "The start of the code that draws this view, to copy."
-                                  :id :wiring-note :color :dim-text)
-                  (bolt:text-area (wiring-text name view) :id :wiring :width 300 :rows 8
-                                                          :labelled-by :wiring-heading)))))
+                  ;; The start of the code that draws the view, to copy, in the code's font.
+                  (let ((text (wiring-text name view)))
+                    (bolt:text-area text :id :wiring :width 300 :plain t :font :code
+                                         :rows (min 16 (1+ (count #\Newline text)))
+                                         :tooltip "The start of the code that draws this view, to copy."
+                                         :labelled-by :wiring-heading))
+                  ;; Whether the code that wires the view fits it, and where it is; and what of it
+                  ;; does not.
+                  (let ((problems (current-problems)))
+                    (bolt:row (:id :wiring-status :gap 8 :cross-align :center)
+                      (bolt:panel (:id :wiring-dot :width 8 :height 8 :radius 4
+                                   :color (cond ((not live) :dim-text)
+                                                (problems :field-invalid)
+                                                (t "#3dd68c"))))
+                      (small-caps where :wiring-where))
+                    (loop :for problem :in problems
+                          :for i :from 0
+                          :do (bolt:paragraph problem :id (list :wiring-problem i)
+                                                      :color :field-invalid)))))))
             (change new edit)
             (unless (eq now selected)
               (select now))))

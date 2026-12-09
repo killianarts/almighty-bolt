@@ -161,7 +161,9 @@ dropdown (or over it, if there is no room under it). A row of it chooses; Up and
 Down move the highlight and Return chooses it; Escape, or a press anywhere
 outside the menu, closes it, and that press goes nowhere else. While the menu is
 open the wheel scrolls nothing under it. `:width` makes the dropdown as wide as
-that; by default it is as wide as what it shows.
+that; by default it is as wide as what it shows. `:style :field` draws it as a
+text field is drawn, its edge and its fill, with an arrow down at its right: a
+value among others in a form, where a button would stand out.
 
 A menu with more rows than fit in the window shows as many as fit, with a bar at
 its right edge that says where they are among them all; a `dropdown` or
@@ -279,6 +281,10 @@ semantic tree it is a `:text-area` with the text as its value and `:caret`,
 `:selection` and `:offset` in its state; the machine interface's `type-text` and
 `set-value` type a line feed as Return.
 
+A text field or a text area given `:plain t` is drawn as its text alone, with
+no box, until it has the keyboard (or, a text field, is `:invalid`): a value in
+a table of settings, edited where it is shown, or code to read and copy.
+
 A `code-view` is a text area for code: `(bolt:code-view source :id :source
 :marks '((3 :field-invalid "NAME is not bound")))`. It is drawn in the theme's
 `:code` font (Menlo in the library's themes) unless given `:font`, `:width` wide
@@ -308,7 +314,8 @@ area, a slider, a choice, a list, a progress bar, a canvas) takes
 it by: `(bolt:text-field name :id :name :labelled-by :name-label)`. The label is
 the one with that id nearest the widget: in its own container first, then
 outward, so two panels can each have a label `:title` and a field labelled by
-it.
+it. A `checkbox` given `""` as its words and `:labelled-by` is the box alone,
+called what its label says.
 
 ## Containers
 

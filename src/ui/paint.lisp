@@ -132,11 +132,13 @@ is when its selection shows."
          (enabled (box:box-enabled box)))
     (multiple-value-bind (height ascent) (line-metrics context box)
       (declare (ignore height))
-      (draw-outlined-box list x y w h
-                         (cond ((not enabled) (theme:theme-field-disabled theme:*theme*))
-                               ((plusp (box:box-n3 box)) (theme:theme-field-invalid theme:*theme*))
-                               (t (theme:theme-field-fill theme:*theme*)))
-                         focused)
+      ;; A plain field is its text alone until it has the keyboard, or is invalid.
+      (unless (and (eql (box:box-n2 box) 1f0) (not focused) (zerop (box:box-n3 box)))
+        (draw-outlined-box list x y w h
+                           (cond ((not enabled) (theme:theme-field-disabled theme:*theme*))
+                                 ((plusp (box:box-n3 box)) (theme:theme-field-invalid theme:*theme*))
+                                 (t (theme:theme-field-fill theme:*theme*)))
+                           focused))
       (let* ((side (theme:theme-field-padding-x theme:*theme*))
              (pad (theme:theme-field-padding-y theme:*theme*))
              (inner (- w (* 2 side)))
@@ -194,9 +196,11 @@ is when its selection shows."
          (pad (theme:theme-field-padding-y theme:*theme*))
          (number 0))
     (multiple-value-bind (height ascent) (line-metrics context box)
-      (draw-outlined-box list x y w h
-                         (if enabled (theme:theme-field-fill theme:*theme*) (theme:theme-field-disabled theme:*theme*))
-                         focused)
+      ;; A plain area is its text alone until it has the keyboard.
+      (unless (and (>= (box:box-n2 box) 2f0) (not focused))
+        (draw-outlined-box list x y w h
+                           (if enabled (theme:theme-field-fill theme:*theme*) (theme:theme-field-disabled theme:*theme*))
+                           focused))
       (core:push-clip list (+ x 1) (+ y 1) (- w 2) (- h 2))
       (when numbered
         ;; A rule between the numbers and the lines, halfway along the gap.
@@ -376,8 +380,31 @@ when the bar has the keyboard)."
                                           (+ row (/ (- h (+ ascent 4f0)) 2) ascent)
                                           (if (box:box-enabled box) (theme:theme-text theme:*theme*) (theme:theme-dim-text theme:*theme*))))))))
 
+(defun draw-field-dropdown (box context list x y)
+  "A dropdown drawn as a field: its edge and fill, its option in the text's colour, and an arrow down
+at the right."
+  (let ((w (box:box-w box)) (h (box:box-h box))
+        (font (widgets:ui-font context box))
+        (enabled (box:box-enabled box))
+        (color (if (box:box-enabled box) (theme:theme-text theme:*theme*) (theme:theme-dim-text theme:*theme*))))
+    (draw-outlined-box list x y w h
+                       (if enabled (theme:theme-field-fill theme:*theme*) (theme:theme-field-disabled theme:*theme*))
+                       (nth-value 1 (look-state box)))
+    (multiple-value-bind (width ascent) (core:context-measure context font (box:box-text box))
+      (declare (ignore width))
+      (core:context-push-text context list font (fit-text context font (box:box-text box) (- w 40))
+                              (+ x (theme:theme-field-padding-x theme:*theme*)) (+ y 7 ascent) color)
+      ;; An arrow down, as a chevron's point.
+      (let ((cx (+ x w -16)) (cy (+ y (/ h 2) -2)))
+        (loop :for i :from 0 :below 4
+              :do (core:push-rect list (- cx (- 3 i)) (+ cy i) 1.5 1 color)
+                  (core:push-rect list (+ cx (- 3 i) -0.5) (+ cy i) 1.5 1 color))))))
+
 (defun draw-dropdown (box context list x y)
-  "A button that shows its option, with the arrows of a pop-up button at the right."
+  "A button that shows its option, with the arrows of a pop-up button at the right (or, its style
+:field, a field: see DRAW-FIELD-DROPDOWN)."
+  (when (eql (box:box-n2 box) 1f0)
+    (return-from draw-dropdown (draw-field-dropdown box context list x y)))
   (let ((w (box:box-w box)) (h (box:box-h box))
         (font (widgets:ui-font context box)))
     (multiple-value-bind (state focused) (look-state box)

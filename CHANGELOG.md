@@ -14,6 +14,8 @@ are not listed.
 
 ### Added
 
+- The studio's inspector is drawn as the prototype draws it: the kind of what is selected large, its id, and whether the code wires it; its options a table of name, value and where the value comes from; the container it is in and where in it, over its gap and alignments; the wiring's code without a box, and whether it was checked against the view ([0.3](docs/releases/dev.md#the-studios-inspector-as-its-design)).
+- `:plain` on `text-field` and `text-area` (the text alone until it has the keyboard), `:style :field` on `dropdown`, and `:labelled-by` on `checkbox` ([0.3](docs/releases/dev.md#the-studios-inspector-as-its-design)).
 - The studio's panes are headed as the prototype draws them: each group's tabs are its header, the pane shown in bold capitals with its kana and the others as dim words beside it, then the header's line and the count; the bottom panel's tabs are underlined capitals; `make studio-shots` draws each mode, dark and light, off-screen ([0.3](docs/releases/dev.md#the-studios-panes-headed-as-its-design)).
 - `:tab` and `:bar` on `dock`: the face of each tab drawn by the app, and controls of the pane shown in its group's bar after the tabs ([0.3](docs/releases/dev.md#the-studios-panes-headed-as-its-design)).
 - `build-again`: the frame is built once more before it is shown, for what was learned after something that says it was drawn ([0.3](docs/releases/dev.md#the-studios-panes-headed-as-its-design)).

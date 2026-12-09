@@ -4603,6 +4603,60 @@ process.)"
       (assert-eql (theme:theme-field-border theme) (bottom-under-second :ruled))
       (assert-false (eql (theme:theme-field-border theme) (bottom-under-second :unruled))))))
 
+;;; --- plain fields, a dropdown drawn as a field, and a check box named elsewhere ---
+
+(defun make-settings-table ()
+  (session-let ((name "Ada") (notes "One") (size 0) (on nil))
+    (lambda ()
+      (column (:id :page :gap 8)
+        (label "Name" :id :name-label)
+        (setf name (text-field name :id :name :labelled-by :name-label :plain t))
+        (label "Notes" :id :notes-label)
+        (setf notes (text-area notes :id :notes :rows 2 :labelled-by :notes-label :plain t))
+        (label "Size" :id :size-label)
+        (multiple-value-bind (index changed)
+            (dropdown '("Small" "Large") size :id :size :width 140 :style :field
+                                               :labelled-by :size-label)
+          (when changed (setf size index)))
+        (label "Wrapped" :id :wrapped-label)
+        (multiple-value-bind (now changed) (checkbox "" on :id :wrapped :labelled-by :wrapped-label)
+          (when changed (setf on now)))
+        (label (format nil "~a ~a ~d ~a" name notes size on) :id :said)))))
+
+(define-test a-plain-field-is-its-text-alone-until-it-has-the-keyboard ()
+  (let* ((screen (show 'make-settings-table))
+         (session (screen-session screen))
+         (fill (theme:theme-field-fill (theme:find-theme :dark))))
+    (flet ((inside-edge (id)
+             ;; Inside the box's edge, past its text: the field's fill if it is drawn.
+             (destructuring-bind (x y w h) (bounds-of screen id)
+               (color-at screen (+ x w -4) (+ y (/ h 2))))))
+      (assert-false (eql fill (inside-edge :name)))
+      (assert-false (eql fill (inside-edge :notes)))
+      ;; Given the keyboard, each has its box; and it is typed in as any field is.
+      (m:set-value session "Grace" :id :name)
+      (assert-eql fill (inside-edge :name))
+      (assert-false (eql fill (inside-edge :notes)))
+      (m:type-text session " two" :id :notes)
+      (assert-eql fill (inside-edge :notes))
+      (assert-false (eql fill (inside-edge :name)))
+      (assert-equal "Grace One two 0 NIL" (text-in screen :said)))))
+
+(define-test a-dropdown-can-look-like-a-field-and-a-check-box-be-named-by-a-label ()
+  (let* ((screen (show 'make-settings-table))
+         (session (screen-session screen))
+         (theme (theme:find-theme :dark)))
+    ;; Drawn as a field, its fill the field's and not a button's; it opens and chooses as before.
+    (destructuring-bind (x y w h) (bounds-of screen :size)
+      (declare (ignore w))
+      (assert-eql (theme:theme-field-fill theme) (color-at screen (+ x 4) (+ y (/ h 2)))))
+    (m:set-value session "Large" :id :size)
+    (assert-equal "Ada One 1 NIL" (text-in screen :said))
+    ;; The box alone, called what its label says, and pressed by that name.
+    (assert-equal "Wrapped" (s:node-name (node-of screen :wrapped)))
+    (m:set-value session t :id :wrapped)
+    (assert-equal "Ada One 1 T" (text-in screen :said))))
+
 ;;; --- a frame built again for what it learned late ---
 
 (defun make-late-count ()

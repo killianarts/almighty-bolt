@@ -131,11 +131,18 @@ called what the icon's label says."
   (case (box:box-kind box)
     (:pressable (or (box:box-data box) (words-inside box)))
     ((:drag-source :tree-row) (words-inside box))
-    ((:label :paragraph :image :button :checkbox :switch :menu-item :menu-button :tooltip :dialog
-      :toast)
+    ((:label :paragraph :image :button :switch :menu-item :menu-button :tooltip :dialog :toast)
      (box:box-text box))
-    (t (let ((label (and (box:box-labelled-by box) (find-labelling-box ui box (box:box-labelled-by box)))))
-         (and label (box:box-text label))))))
+    ;; A check box with no words of its own is named by its label, if it has one.
+    (:checkbox (if (and (equal (box:box-text box) "") (box:box-labelled-by box))
+                   (labelling-words ui box)
+                   (box:box-text box)))
+    (t (labelling-words ui box))))
+
+(defun labelling-words (ui box)
+  "The words of the widget that BOX's :labelled-by names, or NIL."
+  (let ((label (and (box:box-labelled-by box) (find-labelling-box ui box (box:box-labelled-by box)))))
+    (and label (box:box-text label))))
 
 (defun help-of (box)
   "What BOX says when the pointer rests on it, and for a code view what its marks say, line by line:

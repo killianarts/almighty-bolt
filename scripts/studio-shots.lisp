@@ -6,7 +6,8 @@
 
 (defpackage #:almighty-bolt-scripts/studio-shots
   (:use #:cl)
-  (:local-nicknames (#:s #:almighty-bolt-snapshot/snapshot)
+  (:local-nicknames (#:snapshot #:almighty-bolt-snapshot/snapshot)
+                    (#:s #:almighty-bolt/ui/semantics)
                     (#:app #:almighty-bolt/app)
                     (#:core #:almighty-bolt/internals)
                     (#:host #:almighty-bolt/host)
@@ -25,20 +26,36 @@
 (defparameter +modes+ '(:design :wire :debug :theme :agent)
   "The modes, in the order of the title bar's tabs.")
 
+(defun press-node (host id)
+  "Press the thing ID where the window's semantic tree says it is (inside the canvas too), and draw
+the frames that follow."
+  (destructuring-bind (x y w h)
+      (s:node-bounds (first (s:find-nodes (core:accessibility-tree (host:host-app host)) :id id)))
+    (let ((px (float (+ x (/ w 2)) 1d0)) (py (float (+ y (/ h 2)) 1d0)))
+      (dolist (step '((:move nil 0) (:down 0 1) (:up 0 0)))
+        (snapshot:deliver host (core:make-pointer-event :timestamp (core:now-ns) :kind (first step)
+                                                        :x px :y py :button (second step)
+                                                        :buttons (third step)))
+        (snapshot:draw-frame host))
+      (snapshot:draw-frame host 2))))
+
 (defun shoot ()
   (let ((out (let ((given (uiop:getenv "OUT")))
                (if (plusp (length given)) given "tmp/studio-shots/")))
         (studio (app:make-app-instance 'studio:make-studio)))
     (ensure-directories-exist out)
-    (s:with-snapshot-host (host target studio :width 1728 :height 1117 :capacity 262144)
+    (snapshot:with-snapshot-host (host target studio :width 1728 :height 1117 :capacity 262144)
       (dolist (appearance '(:dark :light))
         (setf (core:context-appearance (host:host-context host)) appearance)
-        (s:draw-frame host 3)
+        (snapshot:draw-frame host 3)
+        ;; The sign-in button selected, as the prototype's frames have it.
+        (when (eq appearance :dark)
+          (press-node host :sign-in))
         (loop :for mode :in +modes+
               :for i :from 0
-              :do (s:click-control host :modes :fx (/ (+ i 1/2) (length +modes+)))
-                  (s:draw-frame host 2)
-                  (s:write-snapshot target (format nil "~a~(~a-~a~).png" out mode appearance)))))
+              :do (snapshot:click-control host :modes :fx (/ (+ i 1/2) (length +modes+)))
+                  (snapshot:draw-frame host 2)
+                  (snapshot:write-snapshot target (format nil "~a~(~a-~a~).png" out mode appearance)))))
     (format t "~&Wrote the studio's shots to ~a.~%" out)))
 
 (shoot)
