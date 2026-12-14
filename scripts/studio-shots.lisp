@@ -3,11 +3,13 @@
  (list :source-registry (list :tree (uiop:getcwd)) :ignore-inherited-configuration))
 (asdf:load-system "almighty-bolt-snapshot")
 (asdf:load-system "almighty-bolt-studio")
+(asdf:load-system "almighty-bolt-examples/sign-in")
 
 (defpackage #:almighty-bolt-scripts/studio-shots
   (:use #:cl)
   (:local-nicknames (#:snapshot #:almighty-bolt-snapshot/snapshot)
                     (#:s #:almighty-bolt/ui/semantics)
+                    (#:m #:almighty-bolt/machine)
                     (#:app #:almighty-bolt/app)
                     (#:core #:almighty-bolt/internals)
                     (#:host #:almighty-bolt/host)
@@ -21,7 +23,8 @@
 ;;;;   make studio-shots OUT=/tmp/shots/
 ;;;; The files are OUT/<mode>-<appearance>.png (design-dark.png, ...), in the dark and the light, at
 ;;;; the prototype's size (1728 by 1117 points) and twice its scale. OUT is tmp/studio-shots/ if it
-;;;; is not given.
+;;;; is not given. The studio has the sign-in example open, as the frames have their app: its view
+;;;; login, live, and the app running on the canvas, with a name typed and Sign In pressed twice.
 
 (defparameter +modes+ '(:design :wire :debug :theme :agent)
   "The modes, in the order of the title bar's tabs.")
@@ -40,12 +43,36 @@
         (snapshot:draw-frame host))
       (snapshot:draw-frame host 2))))
 
+(defun open-example (host)
+  "Open the sign-in example in the studio, as a person would: the view login (in Wire's views), and
+the app made by MAKE-LOGIN on the canvas, run, with a name typed and Sign In pressed twice; then
+back to Design, which picks."
+  (let ((session (m:make-session :app (lambda () (host:host-app host))
+                                 :deliver (lambda (event)
+                                            (snapshot:deliver host event)
+                                            (snapshot:draw-frame host))
+                                 :settle (lambda () (snapshot:draw-frame host 4))
+                                 :on-main #'funcall)))
+    (m:set-value session "WIRE" :id :modes)
+    (m:click session :id (list :view-row (find-symbol "LOGIN" "ALMIGHTY-BOLT-EXAMPLES/SIGN-IN")))
+    (m:set-value session "DESIGN" :id :modes)
+    (m:set-value session "almighty-bolt-examples/sign-in:make-login" :id :app-name)
+    (m:set-value session "RUN" :id :canvas-mode)
+    (snapshot:draw-frame host 2)
+    (m:set-value session "Ann" :id :name :role :text-field)
+    (m:set-value session "password" :id :password :role :text-field)
+    (dotimes (i 2) (m:click session :id :sign-in :role :button))
+    (m:set-value session "DESIGN" :id :canvas-mode)
+    (snapshot:draw-frame host 2)))
+
 (defun shoot ()
   (let ((out (let ((given (uiop:getenv "OUT")))
                (if (plusp (length given)) given "tmp/studio-shots/")))
         (studio (app:make-app-instance 'studio:make-studio)))
     (ensure-directories-exist out)
     (snapshot:with-snapshot-host (host target studio :width 1728 :height 1117 :capacity 262144)
+      (snapshot:draw-frame host 3)
+      (open-example host)
       (dolist (appearance '(:dark :light))
         (setf (core:context-appearance (host:host-context host)) appearance)
         (snapshot:draw-frame host 3)

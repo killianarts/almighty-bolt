@@ -1,6 +1,7 @@
 (defpackage #:almighty-bolt-studio/wire
   (:use #:cl)
   (:local-nicknames (#:bolt #:almighty-bolt)
+                    (#:catalogue #:almighty-bolt/ui/catalogue)
                     (#:code-edit #:almighty-bolt-studio/code-edit)
                     (#:studio-theme #:almighty-bolt-studio/theme)
                     (#:chrome #:almighty-bolt-studio/chrome))
@@ -32,7 +33,8 @@ the frame it is, or NIL."
       (chrome:section-header :views-heading "Views" (length views))
       (loop :for (name count) :in views
             :do (when (bolt:pressable (:id (list :view-row name) :selected (eq name open)
-                                       :radius 0 :left 8 :right 8 :top 4 :bottom 4
+                                       :radius 0 :left 12 :right 12 :top 5 :bottom 5
+                                       :color :background
                                        :name (format nil "View ~(~a~), ~d wire~:p" name count)
                                        :tooltip (format nil "~(~s~): ~d of its widgets wired. ~
                                                              Press to open it."
@@ -92,16 +94,20 @@ variable keeps its value when the app is made again even if its first value was 
                         (key (list name occurrence))
                         (printed (readable-text value package))
                         (draft (gethash key drafts)))
-                   (bolt:row (:id (list :state-row name occurrence) :gap 8 :cross-align :center
-                              :fill t)
-                     (bolt:label (format nil "~a~@[ ~d~]" (symbol-name name)
-                                         (and (> occurrence 1) occurrence))
-                                 :id :state-name :font chrome:+small+ :color :dim-text)
+                   ;; As the prototype's: the name, the value (a field with no box until it is
+                   ;; typed in) and where it is kept, a line under each.
+                   (bolt:column (:id (list :state-row name occurrence) :gap 0 :fill t
+                                 :cross-align :stretch)
+                    (bolt:row (:id :state-row-parts :gap 8 :cross-align :center :fill t)
+                     (bolt:padding (:id :state-name-room :width 96 :top 6 :bottom 6)
+                       (bolt:label (format nil "~a~@[ ~d~]" (symbol-name name)
+                                           (and (> occurrence 1) occurrence))
+                                   :id :state-name :font chrome:+small+ :color :dim-text))
                      (if printed
                          (multiple-value-bind (text edited entered)
                              (bolt:text-field (or draft printed) :id :state-value :width 80 :flex 1
                                                                  :labelled-by :state-name
-                                                                 :font :code
+                                                                 :plain t
                                                                  :invalid (and draft
                                                                                (not (nth-value
                                                                                      1 (read-text draft package)))))
@@ -117,13 +123,17 @@ variable keeps its value when the app is made again even if its first value was 
                          ;; What does not print to be read back is shown, not edited.
                          (bolt:label (let ((*package* package) (*print-length* 8) (*print-level* 3))
                                        (prin1-to-string value))
-                                     :id :state-value :flex 1 :font :code))
-                     (when (bolt:pressable (:id :state-pin :selected pinned :radius 4 :all 4
+                                     :id :state-value :flex 1))
+                     ;; Where it is kept, which pins it: pinned, it says so.
+                     (when (bolt:pressable (:id :state-pin :selected pinned :radius 3 :all 3
+                                            :color :background :selected-color :background
                                             :name (format nil "Pin ~(~a~)" name)
-                                            :tooltip "Pinned, it keeps its value when the app is made again, even if its first value was edited.")
-                             (bolt:label "PIN" :id :state-pin-words :font chrome:+small+))
-                       (bolt:pin-app-pane-variable app name (not pinned) :occurrence occurrence))))))
-             (bolt:paragraph "Live, from the running app. Type a value and press Return, and the app shows it; pin one to keep it when its first value is edited."
+                                            :tooltip "Kept by STATE-LET. Press to pin it: pinned, it keeps its value when the app is made again, even if its first value was edited.")
+                             (bolt:label (if pinned "PINNED" "STATE-LET") :id :state-pin-words
+                                         :font chrome:+small+ :color (if pinned :text :dim-text)))
+                       (bolt:pin-app-pane-variable app name (not pinned) :occurrence occurrence)))
+                    (chrome:pane-rule)))))
+             (bolt:paragraph "Live, from the running app. Type a value and press Return, and the app shows it; pin one (press STATE-LET) to keep it when its first value is edited."
                              :id :state-note :color :dim-text))))))
 
 ;;; --- the view's file and the code's ---
@@ -181,10 +191,10 @@ given), the id of IDS whose clause begins on it: a list of (line-number id), fro
   "TEXT in a code view, under a header that says TITLE and PLACE, the line of SELECTED (one of
 LINES-IDS, a list of (line id)) marked. Returns the id on the line the caret was moved to, on the
 frame it was, or NIL. MEMORY keeps the caret's line from one frame to the next."
-  (chrome:section-header heading title place)
+  (chrome:section-header heading title (chrome:caps place))
   (let ((line (first (find selected lines-ids :key #'second))))
     (multiple-value-bind (now edited caret)
-        (bolt:code-view text :id id :flex 1 :rows 20 :width 300 :labelled-by heading
+        (bolt:code-view text :id id :flex 1 :rows 20 :width 300 :labelled-by heading :plain t
                              :marks (and line (list (list line :ring
                                                           (format nil "~(~s~), selected" selected)))))
       (declare (ignore now edited))
@@ -194,14 +204,21 @@ frame it was, or NIL. MEMORY keeps the caret's line from one frame to the next."
              (second (find caret lines-ids :key #'first)))))))
 
 (defun foot (id parts)
-  "A line of PARTS under a pane, each (dot-p words): with a green dot, or an empty one."
-  (bolt:row (:id id :gap 8 :cross-align :center)
-    (loop :for (on words) :in parts
-          :for i :from 0
-          :do (bolt:panel (:id (list :dot i) :radius 4 :width 8 :height 8
-                           :color (studio-theme:tool-color (if on :ok :line-strong))))
-              (bolt:label (chrome:caps words) :id (list :words i) :font chrome:+small+
-                                              :color :dim-text))))
+  "A line of PARTS along the foot of a pane, under a rule, each (dot-p words): with a green dot, or a
+ring."
+  (bolt:column (:id id :gap 0 :cross-align :stretch)
+    (chrome:pane-rule)
+    (bolt:padding (:id :foot-room :left 12 :right 12 :top 8 :bottom 8)
+      (bolt:row (:id :foot-words :gap 8 :cross-align :center)
+        (loop :for (on words) :in parts
+              :for i :from 0
+              :do (if on
+                      (bolt:panel (:id (list :dot i) :radius 4 :width 8 :height 8
+                                   :color (studio-theme:tool-color :ok)))
+                      (bolt:panel (:id (list :dot i) :radius 4 :width 8 :height 8
+                                   :border-color (studio-theme:tool-color :line-strong))))
+                  (bolt:label (chrome:caps words) :id (list :words i) :font chrome:+small+
+                                                  :color :dim-text))))))
 
 (defun view-code (about memory)
   "The view being designed, as the file it is saved as (ABOUT, the GUI designer's, says it), with the
@@ -210,11 +227,12 @@ the frame it was, or NIL. MEMORY is a table the caller keeps."
   (let* ((text (getf about :source))
          (file (getf about :file))
          (picked nil))
-    (bolt:column (:id :view-code :gap 8 :flex 1 :fill t :cross-align :stretch)
-      (setf picked (code-pane :view-code-text :view-code-heading "View"
-                              (if file (file-namestring file) "not saved") text
-                              (clause-lines (lines-of text) (getf about :ids))
-                              (getf about :selected) memory))
+    (bolt:column (:id :view-code :gap 0 :flex 1 :fill t :cross-align :stretch)
+      (bolt:padding (:id :view-code-room :left 8 :right 8 :top 12 :flex 1)
+        (setf picked (code-pane :view-code-text :view-code-heading "View"
+                                (if file (chrome:file-place file) "not saved") text
+                                (clause-lines (lines-of text) (getf about :ids))
+                                (getf about :selected) memory)))
       (foot :view-code-foot (list (list (getf about :live)
                                         (if (getf about :live) "Defined in the image" "Not in the image"))
                                   (list nil "Written by the designer, readable by you"))))
@@ -259,26 +277,28 @@ was moved to, on the frame it was, or NIL."
          (at (and lines (position-if (lambda (line) (view-form-line-p line (getf about :name)))
                                      lines)))
          (picked nil))
-    (bolt:column (:id :wiring-code :gap 8 :flex 1 :fill t :cross-align :stretch)
+    (bolt:column (:id :wiring-code :gap 0 :flex 1 :fill t :cross-align :stretch)
       (cond ((null at)
              (chrome:section-header :code-heading "Code")
-             (bolt:paragraph (cond ((not (getf about :live))
+             (bolt:padding (:id :code-note-room :all 12)
+              (bolt:paragraph (cond ((not (getf about :live))
                                     "The view is not live: open a view of the image (in Views) to see the code that wires it.")
                                    ((null file) "No code from a file wires this view.")
                                    ((null text) (format nil "~a cannot be read." (file-namestring file)))
                                    (t (format nil "~a no longer has the form that wires the view."
                                               (file-namestring file))))
-                             :id :code-note :color :dim-text))
+                             :id :code-note :color :dim-text)))
             (t
              (multiple-value-bind (start end) (top-form-around lines at)
                (let ((form (subseq lines start end)))
-                 (setf picked (code-pane :code-text :code-heading "Code"
-                                         (format nil "~a:~d" (file-namestring file) (1+ start))
-                                         ;; Ending in a line break, so that the caret, at
-                                         ;; the end until the person moves it, is on no clause.
-                                         (format nil "~{~a~%~}" (coerce form 'list))
-                                         (clause-lines form (getf about :ids) :from (- at start))
-                                         (getf about :selected) memory))))
+                 (bolt:padding (:id :code-room :left 8 :right 8 :top 12 :flex 1)
+                   (setf picked (code-pane :code-text :code-heading "Code"
+                                           (format nil "~a:~d" (chrome:file-place file) (1+ start))
+                                           ;; Ending in a line break, so that the caret, at
+                                           ;; the end until the person moves it, is on no clause.
+                                           (format nil "~{~a~%~}" (coerce form 'list))
+                                           (clause-lines form (getf about :ids) :from (- at start))
+                                           (getf about :selected) memory)))))
              (foot :code-foot
                    (list (list t "Compiled")
                          (list (null (getf about :problems))
@@ -337,36 +357,61 @@ such form, or it does not read. Read with *READ-EVAL* off, again only when the f
 (defun wire-keys (clause)
   (loop :for (key) :on (third clause) :by #'cddr :collect key))
 
-(defun wires-list (about clauses)
-  "Each id of the view being designed (ABOUT, the GUI designer's), and what of it CLAUSES (VIEW-
-CLAUSES's) wire, or that nothing does; the selected one chosen. Returns the id pressed, on the frame
-it is, or NIL."
-  (let ((pressed nil)
-        (ids (getf about :ids)))
+(defun wireable-p (id about)
+  "True if the widget ID of the view (ABOUT, the GUI designer's) is one the code would wire to say
+what it does: one that takes a press, or holds a value the person sets."
+  (let ((kind (second (assoc id (getf about :kinds)))))
+    (and kind
+         (let ((entry (ignore-errors (catalogue:find-entry kind))))
+           (and entry (or (member :on-press (catalogue:entry-wires entry))
+                          (catalogue:entry-value entry))
+                t)))))
+
+(defun wire-ends (clause package)
+  "What CLAUSE (VIEW-CLAUSES's) wires, as the prototype says it: each key, and for :VALUE the place
+it shows and sets (:VALUE NAME)."
+  (loop :for (key form) :on (third clause) :by #'cddr
+        :collect (if (and (eq key :value) (symbolp form))
+                     (format nil "~s ~a" key (written form package))
+                     (format nil "~s" key))))
+
+(defun wires-list (about clauses &optional package)
+  "The ids of the view being designed (ABOUT, the GUI designer's) that CLAUSES (VIEW-CLAUSES's, read
+in PACKAGE) wire, each with what of it they wire, then those that take a press or hold a value
+and are not wired, as the prototype lists them; the selected one chosen. Returns the id pressed, on
+the frame it is, or NIL."
+  (let* ((pressed nil)
+         (ids (getf about :ids))
+         (wired (remove-if-not (lambda (id) (wire-keys (assoc id clauses))) ids))
+         (shown (append wired (remove-if-not (lambda (id)
+                                               (and (not (member id wired)) (wireable-p id about)))
+                                             ids))))
     (bolt:column (:id :wires-list :gap 2 :fill t :cross-align :stretch)
-      (chrome:section-header :wires-heading "Wires" (count-if (lambda (id) (wire-keys (assoc id clauses)))
-                                                              ids))
-      (dolist (id ids)
-        (let ((keys (wire-keys (assoc id clauses))))
-          (when (bolt:pressable (:id (list :wire-row id) :selected (eq id (getf about :selected))
-                                 :radius 0 :left 6 :right 6 :top 4 :bottom 4
-                                 :name (format nil "~(~s~), ~:[not wired~;wired to ~:*~(~{~s~^ ~}~)~]"
-                                               id keys))
-                  (bolt:row (:id :wire-row-parts :gap 8 :cross-align :center)
-                    (bolt:panel (:id :wire-dot :radius 4 :width 8 :height 8
-                                 :color (studio-theme:tool-color (if keys :ok :line-strong))))
-                    ;; Chosen, on the selection's fill, in the colour words on it take.
-                    (let ((chosen (eq id (getf about :selected))))
-                      (bolt:column (:id :wire-ends :gap 0)
-                        (bolt:label (format nil "~(~s~)" id) :id :wire-id :font chrome:+small+
-                                                             :color (cond (chosen :button-text)
-                                                                          (keys :text)
-                                                                          (t :dim-text)))
-                        (bolt:label (if keys
-                                        (format nil "TO ~:@(~{~s~^ ~}~)" keys)
-                                        "TO NOT WIRED")
-                                    :id :wire-to :font chrome:+small+
-                                    :color (if chosen :button-text :dim-text))))))
+      (chrome:section-header :wires-heading "Wires" (length wired))
+      (dolist (id shown)
+        (let* ((keys (wire-keys (assoc id clauses)))
+               (ends (wire-ends (assoc id clauses) package))
+               (chosen (eq id (getf about :selected))))
+          (when (bolt:pressable (:id (list :wire-row id) :selected chosen
+                                 :radius 0 :left 16 :right 12 :top 6 :bottom 6
+                                 ;; Chosen, a band of the window's colour on the strip's.
+                                 :color (studio-theme:tool-color :raised)
+                                 :selected-color :background
+                                 :name (format nil "~(~s~), ~:[not wired~;wired to ~:*~(~{~a~^ ~}~)~]"
+                                               id ends))
+                  (bolt:row (:id :wire-row-parts :gap 12 :cross-align :center)
+                    (if keys
+                        (bolt:panel (:id :wire-dot :radius 4 :width 8 :height 8
+                                     :color (studio-theme:tool-color :ok)))
+                        (bolt:panel (:id :wire-dot :radius 4 :width 8 :height 8
+                                     :border-color (studio-theme:tool-color :line-strong))))
+                    (bolt:column (:id :wire-ends :gap 2)
+                      (bolt:label (format nil "~:@(~s~)" id) :id :wire-id :font chrome:+small+
+                                                             :color (if keys :text :dim-text))
+                      (bolt:label (if keys
+                                      (format nil "TO ~:@(~{~a~^ ~}~)" ends)
+                                      "TO NOT WIRED")
+                                  :id :wire-to :font chrome:+small+ :color :dim-text))))
             (setf pressed id)))))
     pressed))
 
@@ -419,13 +464,19 @@ value), VALUE as written; or NIL."
              (bolt:row (:id :wire-head :gap 10 :cross-align :center)
                (bolt:label (chrome:caps (or (getf about :selected-kind) "")) :id :wire-kind
                                                                               :font '(:heading :size 20 :weight :bold))
-               (bolt:label (format nil "~(~s~)" id) :id :wire-head-id :font chrome:+small+ :color :dim-text))
+               (bolt:label (format nil "~:@(~s~)" id) :id :wire-head-id :font chrome:+small+ :color :dim-text))
+             ;; Each a row with a line under it: the key, what it is, and where that comes from.
              (flet ((row (key value source)
-                      (bolt:row (:id (list :wire-option key) :gap 8 :cross-align :center :fill t)
-                        (bolt:label (format nil "~(~s~)" key) :id :wire-key :font chrome:+small+
-                                                              :color :dim-text)
-                        (bolt:label value :id :wire-value :font :code :flex 1)
-                        (bolt:label source :id :wire-source :font chrome:+small+ :color :dim-text))))
+                      (bolt:column (:id (list :wire-option key) :gap 0 :fill t :cross-align :stretch)
+                        (bolt:row (:id :wire-option-parts :gap 8 :cross-align :center :fill t)
+                          (bolt:padding (:id :wire-key-room :width 104 :top 6 :bottom 6)
+                            (bolt:label (if (eq key :last-press)
+                                            "LAST PRESS"
+                                            (format nil "~:@(~s~)" key))
+                                        :id :wire-key :font chrome:+small+ :color :dim-text))
+                          (bolt:paragraph value :id :wire-value :flex 1)
+                          (bolt:label source :id :wire-source :font chrome:+small+ :color :dim-text))
+                        (chrome:pane-rule))))
                (loop :for (key form) :on wired :by #'cddr
                      :do (row key (written form package) "WIRED"))
                (loop :for (key value) :on given :by #'cddr
@@ -437,9 +488,10 @@ value), VALUE as written; or NIL."
                                               (clock-time time))
                                       "not pressed")
                       "TRACE")))
-             (when (bolt:button "GO TO THE CODE" :id :wire-go-to-code :enabled (and clause code))
+             (when (chrome:outlined-button "GO TO THE CODE" :wire-go-to-code
+                                           :enabled (and clause code))
                (setf action :go))
-             (when (bolt:button "WRITE THE STUB FOR EVERY ID" :id :wire-stubs :enabled code)
+             (when (chrome:outlined-button "WRITE THE STUB FOR EVERY ID" :wire-stubs :enabled code)
                (setf action :stubs))
              ;; Renamed in the view and in the code that wires it.
              (let ((to (gethash :rename-to memory "")))
@@ -448,8 +500,8 @@ value), VALUE as written; or NIL."
                      (bolt:text-field to :id :wire-rename-to :flex 1 :width 80 :font :code
                                          :invalid (and (plusp (length to)) (not (id-text-p to))))
                    (when edited (setf (gethash :rename-to memory) text))
-                   (when (or (bolt:button (format nil "RENAME ~:@(~s~) EVERYWHERE" id)
-                                          :id :wire-rename :enabled (and code (id-text-p to)))
+                   (when (or (chrome:outlined-button (format nil "RENAME ~:@(~s~) EVERYWHERE" id)
+                                                     :wire-rename :enabled (and code (id-text-p to)))
                              (and entered code (id-text-p text)))
                      (setf action (list :rename (intern (string-upcase (string-left-trim ":" text))
                                                         :keyword))
@@ -469,7 +521,7 @@ value), VALUE as written; or NIL."
                (multiple-value-bind (text edited entered)
                    ;; Marked when Return found it does not read, not while it is typed (a clause half
                    ;; typed never reads), until it is typed again.
-                   (bolt:text-field draft :id :wire-inline :width 200 :font :code :enabled code
+                   (bolt:text-field draft :id :wire-inline :width 200 :enabled code
                                           :invalid (gethash :inline-refused memory))
                  (when edited
                    (setf (gethash :inline memory) text

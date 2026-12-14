@@ -4735,6 +4735,40 @@ process.)"
     (m:click session :id :on-right)
     (assert-equal "near on-right" (text-in screen :pressed))))
 
+;;; --- a plain code view ---
+
+(defun make-code-views ()
+  (lambda ()
+    (column (:id :code-views :gap 8)
+      (code-view "(+ 1 2)" :id :boxed-code :width 200 :rows 2)
+      (code-view "(+ 1 2)" :id :plain-code :width 200 :rows 2 :plain t))))
+
+(define-test a-plain-code-view-is-its-numbers-and-lines-alone ()
+  (let ((screen (show 'make-code-views)))
+    (flet ((inside (id)
+             ;; Near its right edge, past its one short line.
+             (destructuring-bind (x y w h) (s:node-bounds (node-of screen id))
+               (color-at screen (+ x w -10) (+ y (/ h 2))))))
+      (assert-eql (theme-setting (find-theme :dark) :field-fill) (inside :boxed-code))
+      (assert-eql (theme-setting (find-theme :dark) :background) (inside :plain-code))
+      ;; Its numbers are there, as the boxed one's.
+      (assert-equal (text-in screen :boxed-code) (text-in screen :plain-code)))))
+
+;;; --- a field flexed wider than it asks ---
+
+(defun make-flexed-field ()
+  (lambda ()
+    (row (:id :flexed-row :gap 8 :fill t)
+      (label "Name" :id :flexed-name)
+      ;; Asking for 40 points, and given the rest of the row.
+      (text-field "Supercalifragilistic" :id :flexed :width 40 :flex 1))))
+
+(define-test a-field-that-flexes-shows-its-text-from-the-start-where-it-has-room ()
+  (let ((screen (show 'make-flexed-field)))
+    (draw screen)
+    (assert-true (> (third (s:node-bounds (node-of screen :flexed))) 200))
+    (assert-equal "Supercalifragilistic" (text-in screen :flexed))))
+
 ;;; --- a toggle on its own colour ---
 
 (defun make-coloured-toggles ()

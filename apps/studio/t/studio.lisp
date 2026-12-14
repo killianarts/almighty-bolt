@@ -788,14 +788,14 @@ ACROSS of the way along it."
              (assert-eql 0 (s:node-property (m:find-node session :id :modes) :selected))
              (assert-true (shown-p session :canvas-part))
              (assert-equal "BUTTON :PLUS" (selected-what session))
-             (assert-equal "VIEW ■ TINY-VIEW ■ STUDIO ■ STUDIO.LISP"
+             (assert-equal "VIEW ■ TINY-VIEW ■ STUDIO ■ T/STUDIO.LISP"
                            (words-of session :where))
              (assert-equal "The view tiny-view is live in this image: an edit changes the running app as it is made."
                            (lisp-help session))
              (assert-eql (bolt:parse-color "#3dd68c") (dot))
              ;; The app run says whose it is, and that it runs in the image, live.
              (run-in-studio session 'make-viewed)
-             (assert-equal "VIEW ■ TINY-VIEW ■ STUDIO ■ STUDIO.LISP"
+             (assert-equal "VIEW ■ TINY-VIEW ■ STUDIO ■ T/STUDIO.LISP"
                            (words-of session :where))
              (assert-equal (format nil "IMAGE LIVE ■ ~:@(~a ~a~) ■ STUDIO"
                                    (lisp-implementation-type) (lisp-implementation-version))
@@ -875,10 +875,9 @@ ACROSS of the way along it."
       (m:click session :id :add-tool)
       (dotimes (i 2) (draw screen))
       (assert-true (s:node-property (m:find-node session :id :palette-search) :focused))
-      ;; In a pane too narrow for them all (Wire's), the settings and then the tools are cut off;
-      ;; Design and Run show whole.
-      (to-mode session "WIRE")
-      (m:click session :id :canvas-pane)
+      ;; In a pane too narrow for them all (a small window's), the settings and then the tools are
+      ;; cut off; Design and Run show whole.
+      (resize screen 1100)
       (let ((run (ignore-errors (m:find-node session :id :run-tool))))
         (assert-true (or (null run) (s:node-property run :hidden))))
       (let ((tabs (m:find-node session :id :canvas-mode)))
@@ -933,8 +932,8 @@ ACROSS of the way along it."
     (assert-true (shown-p session :theme-part))
     (to-mode session "WIRE")
     (assert-true (shown-p session :views-part))
-    (assert-true (shown-p session :view-code-part))
-    (assert-true (shown-p session :code-part))
+    (assert-true (shown-p session :view-code))
+    (assert-true (shown-p session :wiring-code))
     (assert-true (shown-p session :wires-part))
     (assert-true (shown-p session :wire-part))
     (assert-false (shown-p session :widgets-part))
@@ -961,6 +960,10 @@ ACROSS of the way along it."
     (assert-true (shown-p session :canvas-part))
     (assert-false (shown-p session :preview-part))))
 
+(defun place-of (file)
+  "Where FILE is, as a header says it: its folder and its name, in capitals."
+  (string-upcase (format nil "~a/~a" (car (last (pathname-directory file))) (file-namestring file))))
+
 (define-test save-in-the-title-bar-saves-the-view-from-any-mode ()
   (multiple-value-bind (screen session) (open-studio)
     (let* ((name (format nil "studio-title-save-~d" (get-universal-time)))
@@ -977,7 +980,9 @@ ACROSS of the way along it."
              (m:click session :id :title-save)
              (assert-equal '(:save) asked)
              (assert-true (probe-file path))
-             (assert-equal (format nil "VIEW ■ ~:@(~a~) ■ CL-USER ■ ~:@(~a~).LISP" name name)
+             ;; The file by its folder and its name.
+             (assert-equal (format nil "VIEW ■ ~:@(~a~) ■ CL-USER ■ ~:@(~a/~a~).LISP" name
+                                   (car (last (pathname-directory path))) name)
                            (words-of session :where))
              ;; Saved again, to its own file, without asking; and by the File menu, in Theme too,
              ;; where the designer's bar is not.
@@ -1078,6 +1083,9 @@ window): its app, after a few frames."
     (m:click session :id :add-button :within :left)
     (to-mode session "THEME")
     (assert-equal "THEME ■ VIEW SIGN-IN ■ 10 WIDGETS" (name-of session :rail-words))
+    ;; In Wire, how many of them the code wires.
+    (to-mode session "WIRE")
+    (assert-equal "WIRE ■ VIEW SIGN-IN ■ 0 WIRES" (name-of session :rail-words))
     ;; Beside the mode's panes, and above the bottom panel, which is as wide as the window.
     (destructuring-bind (x y w h) (s:node-bounds (m:find-node session :id :rail))
       (declare (ignore x w))
@@ -1376,7 +1384,8 @@ its spaces, with START."
       ;; The form of this file that wires it, numbered from its first line, which the header says.
       (assert-true (eql 0 (search "(defun make-viewed ()" code-text)))
       (assert-true (search code-text (uiop:read-file-string (views:wiring-file 'tiny-view))))
-      (assert-equal (format nil "studio.lisp:~d"
+      ;; Its folder, its name and the line the form starts on.
+      (assert-equal (format nil "T/STUDIO.LISP:~d"
                             (line-of (uiop:read-file-string (views:wiring-file 'tiny-view))
                                      "(defun make-viewed ()"))
                     (s:node-name (m:find-node session :id :count :within '(:code-heading :bar))))
@@ -1384,7 +1393,7 @@ its spaces, with START."
       ;; The caret put on a widget's line in the view selects it, and its line is marked there and
       ;; in the code.
       (caret-to-line session :view-code-text (line-of view-text "(:button :plus"))
-      (assert-equal ":plus" (s:node-name (m:find-node session :id :wire-head-id)))
+      (assert-equal ":PLUS" (s:node-name (m:find-node session :id :wire-head-id)))
       (assert-equal (list (list (line-of view-text "(:button :plus") ":plus, selected"))
                     (marks-of session :view-code-text))
       (assert-equal (list (list (line-of code-text "(button :plus" :from view-start)
@@ -1392,7 +1401,7 @@ its spaces, with START."
                     (marks-of session :code-text))
       ;; And on a clause in the code, the same.
       (caret-to-line session :code-text (line-of code-text "(label :count" :from view-start))
-      (assert-equal ":count" (s:node-name (m:find-node session :id :wire-head-id)))
+      (assert-equal ":COUNT" (s:node-name (m:find-node session :id :wire-head-id)))
       (assert-equal (list (list (line-of view-text "(:label :count") ":count, selected"))
                     (marks-of session :view-code-text)))))
 
@@ -1424,7 +1433,7 @@ its spaces, with START."
           (assert-equal (format nil "(defun make-from-file ()~%  (lambda ()~%    (bolt:view file-view~%      ~
                                      (label :words~%       :text \"From a file\"))))~%")
                         (code))
-          (assert-equal (format nil "~a:6" (file-namestring file))
+          (assert-equal (format nil "~a:6" (place-of file))
                         (s:node-name (m:find-node session :id :count :within '(:code-heading :bar))))
           (caret-to-line session :view-code-text
                          (line-of (s:node-value (m:find-node session :id :view-code-text))
@@ -1437,7 +1446,7 @@ its spaces, with START."
           (write-code 3 "Written again")
           (m:press-key session :escape)
           (assert-true (search "Written again" (code)))
-          (assert-equal (format nil "~a:9" (file-namestring file))
+          (assert-equal (format nil "~a:9" (place-of file))
                         (s:node-name (m:find-node session :id :count :within '(:code-heading :bar))))
           (assert-equal (list (list (line-of (code) "(label :words") ":words, selected"))
                         (marks-of session :code-text)))))))
@@ -1459,9 +1468,9 @@ its spaces, with START."
     (to-mode session "WIRE")
     (m:click session :id (list :view-row 'tiny-view))
     (run-in-studio session 'make-viewed)
-    ;; Each id, and the keys the code's VIEW form gives it, or that nothing does.
-    (assert-equal ":tiny-page, not wired"
-                  (s:node-name (m:find-node session :id (list :wire-row :tiny-page))))
+    ;; Each id the code's VIEW form wires, and the keys it gives it; a container nothing wires is
+    ;; not one (as a control nothing wires is: see the next test).
+    (assert-false (shown-p session (list :wire-row :tiny-page)))
     (assert-equal ":plus, wired to :on-press"
                   (s:node-name (m:find-node session :id (list :wire-row :plus))))
     (assert-equal ":count, wired to :text"
@@ -1472,7 +1481,7 @@ its spaces, with START."
     (m:click session :id (list :wire-row :plus))
     (assert-true (s:node-property (m:find-node session :id (list :wire-row :plus)) :selected))
     (assert-equal "BUTTON" (s:node-name (m:find-node session :id :wire-kind)))
-    (assert-equal ":plus" (s:node-name (m:find-node session :id :wire-head-id)))
+    (assert-equal ":PLUS" (s:node-name (m:find-node session :id :wire-head-id)))
     (assert-equal '("(incf count)" "WIRED") (wire-option session :on-press))
     (assert-equal '("\"Add one\"" "VIEW") (wire-option session :text))
     ;; When it was last pressed in the app: not yet; then in a frame, and later in a later one.
@@ -1516,14 +1525,14 @@ its spaces, with START."
 ;; A view whose code, in a file of the test's own, has a #. in a clause.
 (bolt:define-view sharp-view
   (:column :sharp-page (:gap 8)
-   (:label :sharp-words (:text "Words"))))
+   (:button :sharp-words (:text "Words"))))
 
 (define-test the-code-is-read-for-its-wires-without-evaluating-anything ()
   (uiop:with-temporary-file (:pathname file :type "lisp" :keep nil)
     (with-open-file (out file :direction :output :if-exists :supersede)
       (format out "(in-package #:almighty-bolt-studio/t/studio)~%~%(defun make-sharp ()~%  ~
                    (lambda ()~%    (bolt:view sharp-view~%      ~
-                   (label :sharp-words :text #.(progn (setf *evaluated* t) \"Sharp\")))))~%"))
+                   (button :sharp-words :text #.(progn (setf *evaluated* t) \"Sharp\")))))~%"))
     (load file)
     (setf *evaluated* nil)
     (multiple-value-bind (screen session) (open-studio)
@@ -1531,11 +1540,35 @@ its spaces, with START."
       (to-mode session "WIRE")
       (m:click session :id (list :view-row 'sharp-view))
       (m:click session :id (list :wire-row :sharp-words))
-      ;; The form does not read, and nothing in it ran: no clause is shown for it.
+      ;; The form does not read, and nothing in it ran: no clause is shown for it (a button, which
+      ;; the wires list whether the code wires it or not).
       (assert-false *evaluated*)
       (assert-equal ":sharp-words, not wired"
                     (s:node-name (m:find-node session :id (list :wire-row :sharp-words))))
       (assert-equal '("\"Words\"" "VIEW") (wire-option session :text)))))
+
+(define-test wire-lists-what-the-code-wires-then-the-controls-it-does-not ()
+  ;; The sign-in example: its view login, and the code that wires it.
+  (multiple-value-bind (screen session) (open-studio)
+    (to-mode session "WIRE")
+    (m:click session :id (list :view-row 'almighty-bolt-examples/sign-in::login))
+    (let ((rows '()))
+      (s:walk-nodes (lambda (node)
+                      (let ((id (s:node-id node)))
+                        (when (and (consp id) (eq (first id) :wire-row))
+                          (push (second id) rows))))
+                    (core:accessibility-tree (screen-app screen)))
+      ;; What the code wires, in the view's order; then the button and the check box it does not;
+      ;; no label, row or column that nothing wires.
+      (assert-equal '(:name :password :sign-in :recent :remember :forgot) (reverse rows)))
+    ;; A place a widget shows and sets is said with the wire.
+    (assert-equal ":name, wired to :value name"
+                  (s:node-name (m:find-node session :id '(:wire-row :name))))
+    (assert-equal ":sign-in, wired to :enabled :on-press"
+                  (s:node-name (m:find-node session :id '(:wire-row :sign-in))))
+    (assert-equal ":forgot, not wired" (s:node-name (m:find-node session :id '(:wire-row :forgot))))
+    ;; And the rail says how many it wires.
+    (assert-equal "WIRE ■ VIEW LOGIN ■ 4 WIRES" (name-of session :rail-words))))
 
 ;;; --- Wire: light editing of the code ---
 
@@ -1644,7 +1677,7 @@ its spaces, with START."
              (assert-false (search "(button :go)" (code)))
              (assert-true (shown-p session (list :wire-row :launch)))
              (assert-false (shown-p session (list :wire-row :go)))
-             (assert-equal ":launch" (s:node-name (m:find-node session :id :wire-head-id)))
+             (assert-equal ":LAUNCH" (s:node-name (m:find-node session :id :wire-head-id)))
              ;; The view and the code fit.
              (assert-true (search "0 PROBLEMS" (words-of session :status-words)))
              (make-studio-again screen)

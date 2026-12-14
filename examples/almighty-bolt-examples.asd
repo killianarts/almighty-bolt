@@ -9,3 +9,14 @@
   :components ((:file "counter")
                (:file "todo")
                (:file "gallery")))
+
+(defsystem "almighty-bolt-examples/sign-in"
+  :description "A sign-in form made as the studio makes an app: views drawn in the GUI designer, and the code that wires them"
+  :depends-on ("almighty-bolt")
+  :pathname "sign-in"
+  :serial t
+  :components ((:file "package")
+               (:file "views/login")
+               (:file "views/message-row")
+               (:file "views/settings")
+               (:file "sign-in")))

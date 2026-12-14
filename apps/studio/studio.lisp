@@ -64,8 +64,8 @@ at it, and a test.")
   `(:design ,+layout+
     :wire (:split :horizontal 300 (:tabs :views-pane :views-pane)
            (:split :horizontal 340
-            (:split :horizontal 300 (:tabs :view-code-pane :view-code-pane :canvas-pane)
-             (:split :vertical 220 (:tabs :wires-pane :wires-pane) (:tabs :code-pane :code-pane)))
+            (:split :horizontal 430 (:tabs :view-code-pane :view-code-pane :canvas-pane)
+             (:split :horizontal 190 (:tabs :wires-pane :wires-pane) (:tabs :code-pane :code-pane)))
             (:tabs :wire-pane :wire-pane :options-pane) :second))
     :debug (:split :horizontal 340 (:tabs :canvas-pane :canvas-pane)
                    (:tabs :inspect-pane :inspect-pane) :second)
@@ -73,8 +73,8 @@ at it, and a test.")
                    (:tabs :theme-pane :theme-pane) :second)
     :agent (:tabs :agent-pane :agent-pane))
   "How each mode's panes are first arranged. Design has every pane; Wire has the views and the
-state of the app on the canvas; the view's code (the canvas behind it), and its wires over the
-code that wires it; and the selected wire (the options behind it); Debug the canvas and the inspector
+state of the app on the canvas; the view's code (the canvas behind it), its wires, and the code that
+wires it, side by side; and the selected wire (the options behind it); Debug the canvas and the inspector
 of the app on it, and Theme the theme's preview and settings and the canvas.")
 
 (defvar *open-window* 'bolt:open-window
@@ -288,31 +288,35 @@ a bar of three parts, the latest on the right, and the last in words."
                        ;; Wire's left: the views, each with how many of its widgets are wired, to
                        ;; open one; and the state of the app on the canvas, live, to edit and pin.
                        (views-pane ()
+                         ;; The views' rows from edge to edge, as the prototype's; the state inset.
                          (bolt:scroll (:id :views-scroll :flex 1)
-                           (bolt:padding (:id :views-part :all 12)
+                           (bolt:padding (:id :views-part :top 4 :bottom 12)
                              (bolt:column (:id :views-column :gap 16 :fill t :cross-align :stretch)
                                (let ((name (wire:views-list (getf facts :views) (getf facts :live))))
                                  (when name
                                    (funcall open-view name)))
-                               (wire:state-list *running* state-drafts)))))
+                               (bolt:padding (:id :state-part :left 12 :right 12)
+                                 (wire:state-list *running* state-drafts))))))
                        ;; The view as its file is written, and the code that wires it from its
                        ;; file; a press on a widget's line selects it.
                        (view-code-pane ()
-                         (bolt:padding (:id :view-code-part :all 12 :flex 1)
-                           (let ((id (wire:view-code facts code-memory)))
-                             (when id (funcall select id))))
+                         (let ((id (wire:view-code facts code-memory)))
+                           (when id (funcall select id)))
                          (funcall view-keys))
                        (code-pane ()
-                         (bolt:padding (:id :code-part :all 12 :flex 1)
-                           (let ((id (wire:wiring-code facts code-memory)))
-                             (when id (funcall select id))))
+                         (let ((id (wire:wiring-code facts code-memory)))
+                           (when id (funcall select id)))
                          (funcall view-keys))
                        ;; Each id of the view and what wires it, and the selected one's wiring.
+                       ;; On the panel's grey, between the two codes.
                        (wires-pane ()
-                         (bolt:scroll (:id :wires-scroll :flex 1)
-                           (bolt:padding (:id :wires-part :all 12)
-                             (let ((id (wire:wires-list facts (wire:view-clauses facts code-memory))))
-                               (when id (funcall select id)))))
+                         (bolt:panel (:id :wires-back :color (studio-theme:tool-color :raised)
+                                      :radius 0 :flex 1)
+                           (bolt:scroll (:id :wires-scroll :flex 1)
+                             (bolt:padding (:id :wires-part :top 12 :bottom 12)
+                               (let ((id (multiple-value-call #'wire:wires-list facts
+                                           (wire:view-clauses facts code-memory))))
+                                 (when id (funcall select id))))))
                          (funcall view-keys))
                        (wire-pane ()
                          (bolt:scroll (:id :wire-scroll :flex 1)

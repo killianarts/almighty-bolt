@@ -306,7 +306,9 @@ row, which has no number of its own. `:marks` marks lines, each `(line colour)`
 or `(line colour note)`: the line's number from 1; a colour, or a theme's name
 for one (`:field-invalid` for an error, `:accent` for the line a press called);
 and the words of the mark. A marked line has a band across the area a quarter of
-the colour, with a bar of it at the left. It is edited as a text area is, and
+the colour, with a bar of it at the left. With `:plain t` it is the numbers and
+the lines alone, with no box and no rule between them, until it has the keyboard,
+as a plain text area is. It is edited as a text area is, and
 returns the text, whether it changed, and the number of the line the caret is
 on. In the semantic tree it is a `:text-area` with `:line-numbers t` and its
 `:marks`, each `(line note)`, in its state; VoiceOver reads it as a text area

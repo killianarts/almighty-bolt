@@ -208,8 +208,9 @@ is when its selection shows."
                            (if enabled (theme:theme-field-fill theme:*theme*) (theme:theme-field-disabled theme:*theme*))
                            focused))
       (core:push-clip list (+ x 1) (+ y 1) (- w 2) (- h 2))
-      (when numbered
-        ;; A rule between the numbers and the lines, halfway along the gap.
+      (when (and numbered (not (and (>= (box:box-n2 box) 2f0) (not focused))))
+        ;; A rule between the numbers and the lines, halfway along the gap (a plain one has none
+        ;; until it has the keyboard).
         (core:push-rect list (+ numbers-right (floor (theme:theme-field-padding-x theme:*theme*) 2)) (+ y 1)
                         1f0 (- h 2) (theme:theme-field-border theme:*theme*)))
       (loop :for line :across lines

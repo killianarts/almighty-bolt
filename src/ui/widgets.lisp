@@ -1200,19 +1200,32 @@ index of the character it is over."
         (let ((caret (core:text-state-caret (field-state-state state))))
           (values caret caret)))))
 
-(defun keep-caret-visible (ui state width)
-  (let ((context (ui:ui-context ui)))
+(defun keep-caret-visible (ui key state width)
+  "Show the caret of the field KEY in the width it was laid out at last (WIDTH, the width it asks for,
+before it has been), which a field that flexes makes more than it asked for; and its text from as
+far back as there is room for the rest of it."
+  (let ((context (ui:ui-context ui))
+        (rect (ui:rect-of ui key)))
     (when context
       (let* ((font (ui-font context))
              (shown (shown-text-state state (field-state-state state)))
              (string (core:text-state-string shown))
              (caret (core:text-state-caret shown))
              (start (min (field-state-view-start state) caret))
-             (inner (- width (* 2 (theme:theme-field-padding-x theme:*theme*)))))
-        (loop :while (and (< start caret)
-                          (> (core:context-caret-x context font (subseq string start) (- caret start))
-                             inner))
-              :do (incf start))
+             (inner (- (if rect (ui:rect-w rect) width)
+                       (* 2 (theme:theme-field-padding-x theme:*theme*)))))
+        (flet ((fits-p (from)
+                 (<= (core:context-caret-x context font (subseq string from) (- caret from)) inner)))
+          (loop :while (and (< start caret) (not (fits-p start)))
+                :do (incf start))
+          ;; Back as far as there is room for the rest of the text, as when the field has been
+          ;; made wider (and not to show more before the caret, which would move the text under
+          ;; a press that moved the caret).
+          (loop :while (and (plusp start)
+                            (<= (core:context-caret-x context font (subseq string (1- start))
+                                                      (- (length string) (1- start)))
+                                inner))
+                :do (decf start)))
         (setf (field-state-view-start state) start)))))
 
 (defun say-field-caret (ui key field)
@@ -1322,7 +1335,7 @@ application passes something else, that is what is shown."
     ;; What is composed is the field's only while it has the keyboard.
     (unless (and enabled (= (ui:ui-focus ui) key))
       (setf (editable-marked state) nil))
-    (keep-caret-visible ui state (float width 1f0))
+    (keep-caret-visible ui key state (float width 1f0))
     (when (and enabled (= (ui:ui-focus ui) key))
       (say-field-caret ui key state))
     (setf (box:box-look box) (look-of ui key enabled)
@@ -1590,9 +1603,10 @@ code to read and copy, say, where a box would be one more line on the page."
 
 (defun code-view (string
                   &key (id (required-id 'code-view)) tooltip labelled-by
-                    (width 480) (rows 12) (enabled t) (flex 0) font marks)
+                    (width 480) (rows 12) (enabled t) (flex 0) font marks plain)
   "Code to read and edit: a text area (see TEXT-AREA) in FONT, the theme's code font if not given
-(Menlo in the themes the library has), with the number of each line beside it. MARKS marks lines,
+(Menlo in the themes the library has), with the number of each line beside it. PLAIN, it is the
+numbers and the lines alone, with no box and no rule between them, until it has the keyboard. MARKS marks lines,
 each (LINE COLOUR) or (LINE COLOUR NOTE): LINE is its number, from 1; COLOUR a colour or a colour of
 the theme (as THEME-COLOR takes it, :field-invalid for an error, :accent for the line a press
 called), which the line's number is drawn on and the line's band is a quarter of; NOTE what the mark
@@ -1600,7 +1614,7 @@ says, which a screen reader reads with the area. A long line goes on in the next
 Returns the text now, whether the person changed it this frame, and the number of the line the caret
 is on."
   (lines-of-text string id tooltip labelled-by width rows enabled flex (widget-face font :code)
-                 t (mapcar #'resolve-mark marks)))
+                 t (mapcar #'resolve-mark marks) plain))
 
 (defun resolve-mark (mark)
   "A mark of a code view, (LINE COLOUR [NOTE]), as the area keeps it: (LINE COLOUR BAND NOTE)."

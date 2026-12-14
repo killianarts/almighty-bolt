@@ -14,6 +14,9 @@ are not listed.
 
 ### Added
 
+- The studio's Wire is laid out as the prototype's: the views and the app's state, the view's code, its wires on a darker strip, the code that wires it, and the selected wire, side by side. The codes are plain, each with a footer under a rule; the wires list what the code wires (a text field's with its place, `:value name`) and then the controls it does not; the state is rows with what keeps each (STATE-LET, which pins it); the selected wire's buttons are outlined. Files are said by their folder and name (`views/login.lisp`), and the rail in Wire counts wires ([0.3](docs/releases/dev.md#wire-as-the-prototype-lays-it-out)).
+- `examples/sign-in/` (the system `almighty-bolt-examples/sign-in`): a sign-in form made as the studio makes an app, three views drawn in the GUI designer and the code that wires them, which the studio's snapshots open ([0.3](docs/releases/dev.md#wire-as-the-prototype-lays-it-out)).
+- `bolt:code-view` takes `:plain`, as `text-area` does: the numbers and the lines alone until it has the keyboard ([0.3](docs/releases/dev.md#wire-as-the-prototype-lays-it-out)).
 - The studio's canvas has the prototype's tools at the start of its bar: pick a widget (Design), find one to add (the catalogue's search takes the keyboard), the backdrop's grid, the app's own data or the view's sample, and run (Run). The bar's settings and then the tools are cut off in a narrow pane; Design and Run always show ([0.3](docs/releases/dev.md#the-canvass-tools)).
 - `bolt:pressable` takes `:selected-color`, what a toggle is drawn on while it is on, where before it was always the theme's selected row ([0.3](docs/releases/dev.md#the-canvass-tools)).
 - The studio's title bar says whether a view is live in the image, the Lisp, and the app running there: IMAGE LIVE ■ SBCL 2.6.10 ■ MY-APP, as the prototype's ([0.3](docs/releases/dev.md#the-studios-repl-a-transcript)).
@@ -132,6 +135,7 @@ are not listed.
 
 ### Fixed
 
+- A text field that flexes wider than the width it asks for showed its text from as far along as that narrower width needed (the end of a long value), not from the start; it keeps the caret in view at the width it is laid out at ([0.3](docs/releases/dev.md#wire-as-the-prototype-lays-it-out)).
 - After a press in one window that changed what another shows, a click of the machine interface or an MCP tool could find the other window idle with what it showed before; it is asked for its frame before the first's ends now ([0.3](docs/releases/dev.md#bug-fixes)).
 - A dock's chosen tab has its title in the theme's `:button-text`, the colour of words on what is chosen; in the text's colour, it could not be read in a theme whose chosen fill is its text colour ([0.3](docs/releases/dev.md#the-studios-title-bar-and-modes)).
 - An app in an `app-pane` was not drawn again when the system went dark or light ([0.3](docs/releases/dev.md#the-studios-title-bar-and-modes)).

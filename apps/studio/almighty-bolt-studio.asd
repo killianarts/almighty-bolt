@@ -18,7 +18,8 @@
 
 (defsystem "almighty-bolt-studio/tests"
   :description "The studio worked as a person would, in a context with no window"
-  :depends-on ("almighty-bolt-studio" "almighty-bolt/test-support" "lisp-unit2")
+  :depends-on ("almighty-bolt-studio" "almighty-bolt/test-support" "lisp-unit2"
+               "almighty-bolt-examples/sign-in")
   :pathname "t"
   :components ((:file "studio"))
   :perform (test-op (o s)

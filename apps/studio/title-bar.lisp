@@ -37,7 +37,7 @@ says. A view not saved has no file. With no app run, the view's package is drawn
           (if (and package-part (zerop (length app-name)))
               (lambda () (funcall package-part package))
               package)
-          (if file (file-namestring file) "not saved"))))
+          (if file (chrome:file-place file) "not saved"))))
 
 (defun title-bar (mode about app-name runnable &optional package-part)
   "Draw the title bar in MODE (one of +MODES+), for what ABOUT (the GUI designer's) says is being

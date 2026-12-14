@@ -425,7 +425,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                     (when changed (setf code text))
                     (unless (eql line code-line) (setf code-line line)))
                   (note (format nil "The caret is on line ~d." code-line) :code-line)
-                  (call "(bolt:code-view string &key id tooltip labelled-by (width 480) (rows 12) (enabled t) (flex 0) font marks)"
+                  (call "(bolt:code-view string &key id tooltip labelled-by (width 480) (rows 12) (enabled t) (flex 0) font marks plain)"
                         :code-view-call))))))
         (when (bolt:dialog (:id :question :open asking :title "Keep the changes?")
                 (bolt:label "A dialog keeps the keyboard; Tab goes round its buttons." :id :question-text)

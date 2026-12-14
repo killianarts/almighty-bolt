@@ -17,6 +17,8 @@
            #:status-bar
            #:icon
            #:tool
+           #:outlined-button
+           #:file-place
            #:tile-icon))
 
 (in-package #:almighty-bolt-studio/chrome)
@@ -170,6 +172,15 @@ every +GRID-STEP+ points (unless GRID is NIL). As large as the room it is given 
                                        (bolt:push-rect list x (- y 2) 1 5 mark)))))
                  :id id)))
 
+(defun outlined-button (words id &key (enabled t) tooltip)
+  "A button of the studio's that is not the one to press first: WORDS, in the button's font, in the
+middle of an edge in the field's border colour, as wide as it is given. Returns true on the frame it
+is pressed."
+  (bolt:pressable (:id id :enabled enabled :tooltip tooltip :radius 4 :top 12 :bottom 12 :left 12
+                   :right 12 :color :background :border-color :field-border)
+    (bolt:row (:id (list id :middle) :main-align :center :fill t)
+      (bolt:label words :id (list id :words) :font :button :color (if enabled :text :dim-text)))))
+
 (defun tool (id icon tooltip on &key (lit t))
   "One of the canvas's tools: ICON's image (its name), and TOOLTIP its name. A toggle, on while ON is
 true, unless ON is :NONE (a button). On, it is white on black (in the dark) if LIT, as the tool in
@@ -188,19 +199,27 @@ use is; otherwise it is only brighter than it is off, when it is dim. Returns tr
   "The line across the top of a pane, under its header."
   (bolt:panel (:id :pane-rule :color (studio-theme:tool-color :line) :radius 0 :height 1)))
 
+(defun file-place (file)
+  "Where FILE is, as the prototype says it: its folder and its name (views/login.lisp)."
+  (let ((folder (car (last (pathname-directory file)))))
+    (format nil "~@[~a/~]~a" (and (stringp folder) folder) (file-namestring file))))
+
 (defun rail (mode about)
   "The rail down the left of the studio: whether a view is live, as the title bar's dot, and the
-MODE, the view and how many widgets it has (as ABOUT, the GUI designer's, says), turned to read
-upwards."
+MODE, the view and how many widgets it has, or in Wire how many of them its code wires (as ABOUT,
+the GUI designer's, says), turned to read upwards."
   (bolt:panel (:id :rail :color :background :radius 0 :width 36 :min-height 0)
     (bolt:column (:id :rail-column :fill t :cross-align :center :gap 12)
       (bolt:spacer)
       (bolt:panel (:id :rail-dot :radius 4 :width 8 :height 8
                    :color (if (getf about :live) (studio-theme:tool-color :ok) (studio-theme:tool-color :line-strong))))
-      (bolt:label (caps (format nil "~a ~a view ~a ~a ~d widget~:p"
+      (bolt:label (caps (format nil "~a ~a view ~a ~a ~:[~d widget~:p~;~d wire~:p~]"
                                 (symbol-name mode) +separator+
                                 (getf about :name) +separator+
-                                (length (getf about :ids))))
+                                (eq mode :wire)
+                                (if (eq mode :wire)
+                                    (or (getf about :wires) 0)
+                                    (length (getf about :ids)))))
                   :id :rail-words :font +small+ :color :dim-text :turn :up)
       (bolt:spacer))))
 
