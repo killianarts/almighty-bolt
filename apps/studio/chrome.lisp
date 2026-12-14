@@ -12,7 +12,9 @@
            #:underline-tab
            #:header-bar
            #:pane-rule
+           #:setting-row
            #:*header-counts*
+           #:*every-heading*
            #:rail
            #:status-bar
            #:icon
@@ -62,7 +64,10 @@ function draws itself there (a word that can be pressed)."
     (:wires-heading "Wires" "ワイヤー") (:wire-heading "Selected wire" "配線")
     (:inline-heading "Write code here" "インライン") (:frames-heading "Frames" "フレーム")
     (:preview-heading "Preview" "プレビュー") (:theme-heading "Theme" "テーマ")
-    (:inspect-heading "App" "アプリ") (:agent-pane-heading "Agent" "エージェント"))
+    (:inspect-heading "App" "アプリ") (:agent-pane-heading "Agent" "エージェント")
+    (:seeds-heading "Seeds" "種") (:type-heading "Type and size" "書体")
+    (:worked-out-heading "Worked out" "派生") (:readability-heading "Readability" "可読性")
+    (:definition-heading "Definition" "定義"))
   "The studio's sections: each heading's id, its title and its kana. A heading not here is called
 what it is given.")
 
@@ -74,7 +79,8 @@ what it is given.")
     (:code-pane . :code-heading) (:wires-pane . :wires-heading) (:wire-pane . :wire-heading)
     (:agent-pane . :agent-pane-heading) (:repl-pane . :repl-heading)
     (:problems-pane . :problems-heading) (:frames-pane . :frames-heading)
-    (:events-pane . :events-heading) (:agent-log-pane . :agent-heading))
+    (:events-pane . :events-heading) (:agent-log-pane . :agent-heading)
+    (:seeds-pane . :seeds-heading) (:derived-pane . :worked-out-heading))
   "The heading of each of the studio's panes, which its tab draws (see PANE-TAB): what is in the pane
 does not draw it again.")
 
@@ -85,6 +91,10 @@ pane's tab, and what is selected says its kind under it.")
 (defvar *header-counts* nil
   "What each heading drawn by a pane's tab heads, by the heading's id, as the pane last said (a hash
 table): the tab, drawn before the pane, says it.")
+
+(defvar *every-heading* nil
+  "True where a pane shows sections whose headings are other panes' (Design's Theme pane shows the
+seeds and what is worked out, each Theme's pane of its own): they are drawn there.")
 
 (defun header-row (id title kana count &key (rule t))
   "The words of a section's header: TITLE in capitals, with the label ID; KANA; a line; and COUNT."
@@ -106,7 +116,7 @@ for the tab. One of +SILENT-HEADINGS+ is not drawn at all."
   (let ((known (assoc id +kana+)))
     (cond
       ((member id +silent-headings+) nil)
-      ((rassoc id +pane-headings+)
+      ((and (rassoc id +pane-headings+) (not *every-heading*))
         (when *header-counts*
           (unless (equal count (gethash id *header-counts*))
             (setf (gethash id *header-counts*) count)
@@ -199,27 +209,42 @@ use is; otherwise it is only brighter than it is off, when it is dim. Returns tr
   "The line across the top of a pane, under its header."
   (bolt:panel (:id :pane-rule :color (studio-theme:tool-color :line) :radius 0 :height 1)))
 
+(defun setting-row (id key draw &key (key-width 104))
+  "A row of a list of settings, as the prototype draws them: KEY in small capitals (the label :KEY,
+which a field in the row is labelled by) in a column KEY-WIDTH wide, then what DRAW (a function)
+draws, the value and where it comes from, with a line under it. Returns what DRAW returns."
+  (let ((result nil))
+    (bolt:column (:id id :gap 0 :fill t :cross-align :stretch)
+      (bolt:row (:id :setting-parts :gap 8 :cross-align :center :fill t)
+        (bolt:padding (:id :setting-key-room :width key-width :top 8 :bottom 8)
+          (bolt:label (caps key) :id :key :font +small+ :color :dim-text))
+        (setf result (funcall draw)))
+      (pane-rule))
+    result))
+
 (defun file-place (file)
   "Where FILE is, as the prototype says it: its folder and its name (views/login.lisp)."
   (let ((folder (car (last (pathname-directory file)))))
     (format nil "~@[~a/~]~a" (and (stringp folder) folder) (file-namestring file))))
 
-(defun rail (mode about)
+(defun rail (mode about &key theme)
   "The rail down the left of the studio: whether a view is live, as the title bar's dot, and the
 MODE, the view and how many widgets it has, or in Wire how many of them its code wires (as ABOUT,
-the GUI designer's, says), turned to read upwards."
+the GUI designer's, says), or in Theme the name of the THEME being made, turned to read upwards."
   (bolt:panel (:id :rail :color :background :radius 0 :width 36 :min-height 0)
     (bolt:column (:id :rail-column :fill t :cross-align :center :gap 12)
       (bolt:spacer)
       (bolt:panel (:id :rail-dot :radius 4 :width 8 :height 8
                    :color (if (getf about :live) (studio-theme:tool-color :ok) (studio-theme:tool-color :line-strong))))
-      (bolt:label (caps (format nil "~a ~a view ~a ~a ~:[~d widget~:p~;~d wire~:p~]"
-                                (symbol-name mode) +separator+
-                                (getf about :name) +separator+
-                                (eq mode :wire)
-                                (if (eq mode :wire)
-                                    (or (getf about :wires) 0)
-                                    (length (getf about :ids)))))
+      (bolt:label (caps (if (eq mode :theme)
+                            (format nil "theme ~a ~s" +separator+ theme)
+                            (format nil "~a ~a view ~a ~a ~:[~d widget~:p~;~d wire~:p~]"
+                                    (symbol-name mode) +separator+
+                                    (getf about :name) +separator+
+                                    (eq mode :wire)
+                                    (if (eq mode :wire)
+                                        (or (getf about :wires) 0)
+                                        (length (getf about :ids))))))
                   :id :rail-words :font +small+ :color :dim-text :turn :up)
       (bolt:spacer))))
 

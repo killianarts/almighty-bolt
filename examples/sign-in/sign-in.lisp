@@ -3,6 +3,16 @@
 ;;; The code that wires the views: what each widget shows and what a press does. What a view has
 ;;; that is not wired here (the heading, Remember me, Forgot?) is drawn as the view has it.
 
+;;; The app's theme, as the theme designer writes one: the dark theme on black, white text and a white
+;;; accent, a grey panel, and smaller corners.
+(bolt:define-theme :flight-manual (:base :dark)
+  :background "#000000"
+  :text "#ffffff"
+  :accent "#ffffff"
+  :panel "#1e1e1e"
+  :dim-text "#8f8f8f"
+  :radius 4)
+
 (defvar *recent-users* (list "ann" "bo" "cy")
   "Who signed in last, the latest first.")
 

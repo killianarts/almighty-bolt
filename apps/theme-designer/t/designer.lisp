@@ -93,33 +93,34 @@
 
 (define-test a-background-typed-in-shows-behind-the-preview-and-its-text-is-said-to-be-hard-to-read ()
   (multiple-value-bind (screen session) (open-designer)
-    (assert-true (search "easy to read" (shown-name session :contrast-0)))
+    (assert-false (search "wanted" (shown-name session :contrast-0)))
     ;; A grey near the dark text's: the text on it is hard to read.
     (m:set-value session "#c8cad0" :id :background-hex)
     (assert-eql (bolt:parse-color "#c8cad0") (corner-color screen :preview-back))
-    (assert-true (search "too low" (shown-name session :contrast-0)))
+    ;; How readable it is, and how readable it has to be.
+    (assert-true (search "■  4.5 wanted" (shown-name session :contrast-0)))
     (assert-eql (bolt:parse-color "#c8cad0")
                 (bolt:theme-setting (bolt:find-theme (defined session)) :background))))
 
 (define-test starting-from-light-is-the-light-theme-and-says-no-more ()
   (multiple-value-bind (screen session) (open-designer)
-    (m:set-value session 1 :id :base)
+    (m:set-value session ":LIGHT" :id :themes)
     (let ((light (bolt:find-theme :light)))
       (assert-eql (bolt:theme-setting light :button) (middle-color screen :sample-button))
       (assert-eql (bolt:theme-setting light :background) (corner-color screen :preview-back))
       (assert-equal (bolt:color-hex (bolt:theme-setting light :accent))
                     (shown-text session :accent-hex))
-      (assert-equal "(almighty-bolt:define-theme :my-theme (:base :light))"
+      (assert-equal (format nil "(almighty-bolt:define-theme :my-theme~%    (:base :light))")
                     (shown-text session :source)))))
 
 (define-test a-worked-out-colour-can-be-given-and-taken-back ()
   (multiple-value-bind (screen session) (open-designer)
-    (m:set-value session "button" :id :override-which)
-    (assert-equal "button" (shown-text session :override-which))
-    (m:set-value session "#d04080" :id :override-hex)
+    (assert-equal "WORKED OUT" (shown-name session :button-hex-source))
+    (m:set-value session "#d04080" :id :button-hex)
     (assert-eql (bolt:parse-color "#d04080") (middle-color screen :sample-button))
     (assert-true (search ":button \"#d04080\"" (shown-text session :source)))
-    (m:click session :id :override-clear)
+    ;; Given, which pressed is taken back.
+    (m:click session :id :button-hex-given)
     (assert-eql (bolt:theme-setting (bolt:find-theme :dark) :button)
                 (middle-color screen :sample-button))
     (assert-false (search "#d04080" (shown-text session :source)))))
@@ -163,8 +164,7 @@
   (multiple-value-bind (screen session) (open-designer)
     (flet ((width (id) (nth-value 2 (core:lookup-target (screen-app screen) id))))
       (let ((before (width :sample-button)))
-        (m:set-value session 150 :id :spacing)
-        (assert-true (search "Spacing 150%" (shown-name session :spacing-label)))
+        (m:set-value session "150%" :id :spacing)
         (assert-eql 1.5 (getf (cdddr (read-from-string (shown-text session :source))) :spacing))
         (assert-eql 1.5f0 (bolt:theme-setting (bolt:find-theme (defined session)) :spacing))
         ;; The sample button's padding at the sides is 21 for 14.
@@ -189,14 +189,14 @@
       (m:set-value session 140 :id :accent-hue)
       (m:set-value session 200 :id :accent-hue)
       (let ((blue (middle-color screen :sample-button)))
-        (m:set-value session 1 :id :base)
+        (m:set-value session ":LIGHT" :id :themes)
         (assert-eql light (middle-color screen :sample-button))
         (m:click session :id :undo)
         (assert-eql blue (middle-color screen :sample-button))
         (assert-true (search "#" (shown-text session :source)))
         (m:click session :id :undo)
         (assert-eql dark (middle-color screen :sample-button))
-        (assert-equal "(almighty-bolt:define-theme :my-theme (:base :dark))"
+        (assert-equal (format nil "(almighty-bolt:define-theme :my-theme~%    (:base :dark))")
                       (shown-text session :source))
         (assert-false (s:node-property (m:find-node session :id :undo) :enabled))
         ;; Redo, by its key, puts them back in order.
@@ -207,7 +207,7 @@
         ;; And Undo by its key; a change after it leaves nothing to redo.
         (press-keys screen #\z :shortcut)
         (assert-eql blue (middle-color screen :sample-button))
-        (m:set-value session 12 :id :radius)
+        (m:set-value session "12" :id :radius)
         (assert-false (s:node-property (m:find-node session :id :redo) :enabled))
         ;; The hue changed again after another step: undone, it is as it was then, and not as the
         ;; slider moved it since.
@@ -216,3 +216,32 @@
           (assert-false (equal then (shown-text session :accent-hex)))
           (m:click session :id :undo)
           (assert-equal then (shown-text session :accent-hex)))))))
+
+(define-test a-theme-picked-from-the-bar-is-the-design-and-what-it-gives-can-be-taken-back ()
+  (multiple-value-bind (screen session) (open-designer)
+    (let ((name (intern (format nil "FLIGHT-~d" (random 1000000000)) :keyword)))
+      (eval `(bolt:define-theme ,name (:base :light) :accent "#2a6fdb" :font-name "Menlo" :radius 2
+               :panel "#e0e4ea"))
+      ;; The bar has it once it is drawn again.
+      (draw screen)
+      (m:set-value session (format nil "~s" name) :id :themes)
+      ;; Its name, its seed, its type and the colour it gives, each said to be given.
+      (assert-equal (string-downcase (symbol-name name)) (shown-text session :name))
+      (assert-equal "#2a6fdb" (shown-text session :accent-hex))
+      (assert-equal "Menlo" (shown-text session :font-name))
+      (assert-equal "#e0e4ea" (shown-text session :panel-hex))
+      (assert-true (m:find-node session :id :panel-hex-given))
+      (assert-true (m:find-node session :id :radius-given))
+      (assert-equal "DEFAULT" (shown-name session :font-size-source))
+      ;; Written down, it defines the theme again.
+      (let ((theme (bolt:find-theme (defined session))))
+        (dolist (key '(:accent :panel :font-name :radius :background))
+          (assert-equal (bolt:theme-setting (bolt:find-theme name) key)
+                        (bolt:theme-setting theme key) key)))
+      ;; The corners taken back are the light theme's, and the preview is on its background.
+      (m:click session :id :radius-given)
+      (assert-equal (princ-to-string (bolt:theme-setting (bolt:find-theme :light) :radius))
+                    (shown-text session :radius))
+      (assert-equal "DEFAULT" (shown-name session :radius-source))
+      (assert-eql (bolt:theme-setting (bolt:find-theme :light) :background)
+                  (corner-color screen :preview-back)))))

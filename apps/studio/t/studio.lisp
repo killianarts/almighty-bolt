@@ -196,19 +196,19 @@ inside every clip it is in."
       ;; A change in each; the theme's last, by a slider (a text field would undo its own typing).
       (m:click session :id :add-button :within :left)
       (m:click session :id :theme-pane)
-      (m:set-value session 12 :id :radius :within :settings)
-      (assert-true (search ":radius 12" (source)))
+      (m:set-value session 140 :id :accent-hue :within :settings)
+      (assert-true (search ":accent" (source)))
       (assert-true (shown-p session :button-1 :canvas))
       ;; Command-Z goes to the theme designer, used last: the view keeps its button.
       (press-keys screen #\z :shortcut)
-      (assert-false (search ":radius" (source)))
+      (assert-false (search ":accent" (source)))
       (assert-true (shown-p session :button-1 :canvas))
       ;; Pressed in the GUI designer, Command-Z is its own.
-      (m:set-value session 12 :id :radius :within :settings)
+      (m:set-value session 140 :id :accent-hue :within :settings)
       (m:click session :id :canvas)
       (press-keys screen #\z :shortcut)
       (assert-false (shown-p session :button-1 :canvas))
-      (assert-true (search ":radius 12" (source))))))
+      (assert-true (search ":accent" (source))))))
 
 ;; An app for the studio to run.
 (defun make-tiny ()
@@ -927,9 +927,11 @@ ACROSS of the way along it."
 (define-test each-mode-has-its-panes-and-keeps-how-they-are-arranged ()
   (multiple-value-bind (screen session) (open-studio)
     (declare (ignore screen))
-    ;; Design has every pane: the theme's settings behind the options' tab.
+    ;; Design has every pane: the theme's settings behind the options' tab, with the headings that
+    ;; are Theme's panes' there.
     (m:click session :id :theme-pane)
     (assert-true (shown-p session :theme-part))
+    (assert-true (shown-p session :worked-out-heading :theme-part))
     (to-mode session "WIRE")
     (assert-true (shown-p session :views-part))
     (assert-true (shown-p session :view-code))
@@ -943,11 +945,19 @@ ACROSS of the way along it."
     (assert-false (shown-p session :options-part))
     (to-mode session "THEME")
     (assert-true (shown-p session :preview-part))
-    (assert-true (shown-p session :theme-part))
+    (assert-true (shown-p session :seeds-part))
+    (assert-true (shown-p session :type-part))
+    (assert-true (shown-p session :worked-out-part))
+    (assert-true (shown-p session :readability-part))
+    (assert-true (shown-p session :definition-part))
     (assert-false (shown-p session :options-part))
+    ;; The themes along the bottom, in place of the REPL and the rest.
+    (assert-true (shown-p session :themes))
+    (assert-false (shown-p session :repl-part))
     (to-mode session "AGENT")
     (assert-true (shown-p session :agent-note))
     (assert-false (shown-p session :theme-part))
+    (assert-false (shown-p session :themes))
     ;; Back in Design, as it was left: the theme's settings in front, not the options.
     (to-mode session "DESIGN")
     (assert-true (shown-p session :theme-part))
@@ -1082,7 +1092,8 @@ window): its app, after a few frames."
     (assert-equal "DESIGN ■ VIEW SIGN-IN ■ 9 WIDGETS" (name-of session :rail-words))
     (m:click session :id :add-button :within :left)
     (to-mode session "THEME")
-    (assert-equal "THEME ■ VIEW SIGN-IN ■ 10 WIDGETS" (name-of session :rail-words))
+    ;; In Theme, the theme being made.
+    (assert-equal "THEME ■ :MY-THEME" (name-of session :rail-words))
     ;; In Wire, how many of them the code wires.
     (to-mode session "WIRE")
     (assert-equal "WIRE ■ VIEW SIGN-IN ■ 0 WIRES" (name-of session :rail-words))
@@ -1764,3 +1775,25 @@ its spaces, with START."
           (when (probe-file path) (delete-file path))
           (handler-bind ((warning #'muffle-warning))
             (views:set-view 'check-view *check-view*)))))))
+
+(define-test theme-has-the-seeds-the-preview-and-what-is-worked-out-and-the-themes-along-the-bottom ()
+  (multiple-value-bind (screen session) (open-studio)
+    (declare (ignore screen))
+    (to-mode session "THEME")
+    ;; The themes there are to start from, the dark and the light first, and not the studio's own.
+    (let ((options (s:node-property (m:find-node session :id :themes) :options)))
+      (assert-equal '(":DARK" ":LIGHT") (subseq options 0 2))
+      (assert-false (member ":STUDIO-DARK" options :test #'string=)))
+    ;; The settings in the studio's rows: the key in capitals, where the value comes from, a line.
+    (assert-equal "FONT-SIZE" (name-of session :key (list :row :font-size)))
+    (assert-equal "DEFAULT" (name-of session :font-size-source))
+    (assert-true (shown-p session :pane-rule (list :row :font-size)))
+    ;; Named, the theme is called so on the rail.
+    (m:set-value session "sea" :id :name)
+    (assert-equal "THEME ■ :SEA" (name-of session :rail-words))
+    ;; Started from the light theme, its corners typed, and given.
+    (m:set-value session ":LIGHT" :id :themes)
+    (m:set-value session "2" :id :radius)
+    (assert-true (shown-p session :radius-given))
+    (assert-true (search "(:base :light)" (s:node-value (m:find-node session :id :source))))
+    (assert-true (search ":radius 2" (s:node-value (m:find-node session :id :source))))))

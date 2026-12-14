@@ -1747,9 +1747,12 @@ is on."
   (slid-x nil :type (or null single-float)))
 
 (defun slider (value minimum maximum
-               &key (id (required-id 'slider)) tooltip labelled-by (width 200) (enabled t) (flex 0))
+               &key (id (required-id 'slider)) tooltip labelled-by (width 200) (enabled t) (flex 0)
+                 (style :default))
   "A slider showing VALUE between MINIMUM and MAXIMUM. Returns the value now and whether the
-person changed it this frame."
+person changed it this frame. Its STYLE is :DEFAULT, a rounded track filled to a round thumb, or
+:LINE, a hairline drawn over in the text's colour to a thin upright bar."
+  (check-type style (member :default :line))
   (let* ((ui ui:*ui*)
          (box (ui:open-box ui :slider :id id :tooltip tooltip :labelled-by labelled-by))
          (key (box:box-key box))
@@ -1768,7 +1771,8 @@ person changed it this frame."
             (box:box-interactive box) enabled
             (box:box-focusable box) enabled
             (box:box-pref-w box) (float width 1f0)
-            (box:box-flex box) (float flex 1f0))
+            (box:box-flex box) (float flex 1f0)
+            (box:box-n2 box) (if (eq style :line) 1f0 0f0))
       (when enabled
         (when (and (= (ui:ui-hot ui) key) (ui:ui-pressed ui))
           (ui:consume-press ui)

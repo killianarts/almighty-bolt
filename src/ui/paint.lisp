@@ -274,6 +274,8 @@ is when its selection shows."
   (let* ((w (box:box-w box)) (h (box:box-h box))
          (thumb-x (+ x (/ widgets:+thumb-size+ 2) (* (max 1f0 (- w widgets:+thumb-size+)) (box:box-n1 box))))
          (middle (+ y (/ h 2))))
+    (when (= (box:box-n2 box) 1f0)
+      (return-from draw-slider (draw-line-slider box list x thumb-x middle)))
     (core:push-rounded-rect list x (- middle 3) w 6 3 (theme:theme-track theme:*theme*))
     (core:push-rounded-rect list x (- middle 3) (- thumb-x x) 6 3 (theme:theme-row-selected theme:*theme*))
     (when (nth-value 1 (look-state box))
@@ -282,6 +284,19 @@ is when its selection shows."
                               (theme:theme-ring theme:*theme*)))
     (core:push-rounded-rect list (- thumb-x (/ widgets:+thumb-size+ 2)) (- middle (/ widgets:+thumb-size+ 2))
                             widgets:+thumb-size+ widgets:+thumb-size+ (/ widgets:+thumb-size+ 2) (theme:theme-thumb theme:*theme*))))
+
+(defun draw-line-slider (box list x thumb-x middle)
+  "A slider of the :LINE style: a hairline in the field's border colour, drawn over in the text's
+colour, thicker, from its start to the thumb, an upright bar in the text's colour, ringed when it has
+the keyboard."
+  (let ((text (if (box:box-enabled box) (theme:theme-text theme:*theme*) (theme:theme-dim-text theme:*theme*)))
+        (bar 3f0) (tall 16f0))
+    (core:push-rounded-rect list x (- middle 0.5f0) (box:box-w box) 1 0 (theme:theme-field-border theme:*theme*))
+    (core:push-rounded-rect list x (- middle 1) (- thumb-x x) 2 0 text)
+    (when (nth-value 1 (look-state box))
+      (core:push-rounded-rect list (- thumb-x (/ bar 2) 3) (- middle (/ tall 2) 3) (+ bar 6) (+ tall 6) 2
+                              (theme:theme-ring theme:*theme*)))
+    (core:push-rounded-rect list (- thumb-x (/ bar 2)) (- middle (/ tall 2)) bar tall 0 text)))
 
 (defun draw-progress (box list x y)
   (let* ((w (box:box-w box)) (h (box:box-h box))

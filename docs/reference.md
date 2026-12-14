@@ -171,6 +171,11 @@ value among others in a form, where a button would stand out. `:style :plain`
 draws only its option's words, underlined while the pointer is on it: a setting
 among words that say how things are, as a status line's `100%`.
 
+A `slider` is a rounded track filled to a round thumb; `:style :line` draws it as
+a hairline in the field's border colour, drawn over in the text's colour to the
+thumb, which is an upright bar of it: one of several sliders close together, as
+a colour's hue, saturation and lightness.
+
 A menu with more rows than fit in the window shows as many as fit, with a bar at
 its right edge that says where they are among them all; a `dropdown` or
 `menu-button` given `:max-rows` shows no more than that. The wheel over the menu
@@ -721,8 +726,8 @@ designator in the theme being described in. `(find-theme name)` is the theme,
 `(theme-names)` the names there are, `(theme-setting theme setting)` one of its
 values, and `(theme-form theme)` the `define-theme` form that defines it again.
 The theme designer (`apps/theme-designer`,
-`(almighty-bolt-theme-designer:open-designer)`) makes a theme by eye and writes
-its `define-theme` form. `(contrast-ratio a b)` is the WCAG contrast of two
+`(almighty-bolt-theme-designer:open-designer)`) makes a theme by eye, starting
+from any theme there is, and writes its `define-theme` form. `(contrast-ratio a b)` is the WCAG contrast of two
 colours (text is easy to read at 4.5 or more), `(mix-colors a b fraction)` a
 colour between two, `(parse-color designator)` a packed colour, and `(color-hex
 color)` its `"#rrggbb"`.

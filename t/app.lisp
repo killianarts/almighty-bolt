@@ -7460,3 +7460,28 @@ the frames that follow: what the host's press does."
     (assert-equal +uia-not-available+ (nth-value 1 (uia-says button :name)))
     (assert-equal +uia-not-available+ (com:com-call invoke 3 :int32))
     (assert-equal "0" (text-in screen :count))))
+
+;;; --- a slider drawn as a line ---
+
+(defun make-sliders ()
+  (lambda ()
+    (column (:id :sliders :gap 12)
+      (slider 50 0 100 :id :round-slider :width 200)
+      (slider 50 0 100 :id :line-slider :width 200 :style :line))))
+
+(define-test a-line-slider-is-a-hairline-drawn-over-to-an-upright-bar ()
+  (let ((screen (show 'make-sliders))
+        (dark (find-theme :dark)))
+    (flet ((at (id dx dy)
+             ;; DX along from its middle, DY down from its middle.
+             (destructuring-bind (x y w h) (s:node-bounds (node-of screen id))
+               (color-at screen (+ x (/ w 2) dx) (+ y (/ h 2) dy)))))
+      ;; The round one's track is 6 points tall; the line's, past its thumb, a hairline: two points
+      ;; above its middle is the window.
+      (assert-eql (theme-setting dark :track) (at :round-slider 50 2))
+      (assert-eql (theme-setting dark :background) (at :line-slider 50 -2))
+      (assert-eql (theme-setting dark :field-border) (at :line-slider 50 0))
+      ;; Drawn over in the text's colour before the thumb, and the thumb a bar of it, 16 tall.
+      (assert-eql (theme-setting dark :text) (at :line-slider -50 0))
+      (assert-eql (theme-setting dark :text) (at :line-slider 0 -7))
+      (assert-eql (theme-setting dark :background) (at :line-slider 4 -7)))))

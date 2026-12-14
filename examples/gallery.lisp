@@ -251,7 +251,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                       (bolt:slider volume 0 100 :id :volume :labelled-by :volume-label :width 260
                                              :tooltip "Drag, or use the arrow keys")
                     (when changed (setf volume value)))
-                  (call "(bolt:slider value minimum maximum &key id tooltip labelled-by (width 200) (enabled t) (flex 0))"
+                  (call "(bolt:slider value minimum maximum &key id tooltip labelled-by (width 200) (enabled t) (flex 0) (style :default))"
                         :slider-call)
                   (bolt:label "Loudness" :id :loudness-label)
                   (bolt:progress (/ volume 100) :id :loudness :labelled-by :loudness-label

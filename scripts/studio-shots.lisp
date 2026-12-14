@@ -45,8 +45,8 @@
 
 (defun open-example (host)
   "Open the sign-in example in the studio, as a person would: the view login (in Wire's views), and
-the app made by MAKE-LOGIN on the canvas, run, with a name typed and Sign In pressed twice; then
-back to Design, which picks."
+the app made by MAKE-LOGIN on the canvas, run, with a name typed and Sign In pressed twice; its
+theme, :flight-manual, picked in Theme; then back to Design, which picks."
   (let ((session (m:make-session :app (lambda () (host:host-app host))
                                  :deliver (lambda (event)
                                             (snapshot:deliver host event)
@@ -63,6 +63,10 @@ back to Design, which picks."
     (m:set-value session "password" :id :password :role :text-field)
     (dotimes (i 2) (m:click session :id :sign-in :role :button))
     (m:set-value session "DESIGN" :id :canvas-mode)
+    ;; The app's theme, from Theme's bar of themes, to work on.
+    (m:set-value session "THEME" :id :modes)
+    (m:set-value session ":FLIGHT-MANUAL" :id :themes)
+    (m:set-value session "DESIGN" :id :modes)
     (snapshot:draw-frame host 2)))
 
 (defun shoot ()

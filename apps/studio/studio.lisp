@@ -69,13 +69,15 @@ at it, and a test.")
             (:tabs :wire-pane :wire-pane :options-pane) :second))
     :debug (:split :horizontal 340 (:tabs :canvas-pane :canvas-pane)
                    (:tabs :inspect-pane :inspect-pane) :second)
-    :theme (:split :horizontal 340 (:tabs :preview-pane :preview-pane :canvas-pane)
-                   (:tabs :theme-pane :theme-pane) :second)
+    :theme (:split :horizontal 320 (:tabs :seeds-pane :seeds-pane)
+            (:split :horizontal 360 (:tabs :preview-pane :preview-pane :canvas-pane)
+             (:tabs :derived-pane :derived-pane) :second))
     :agent (:tabs :agent-pane :agent-pane))
   "How each mode's panes are first arranged. Design has every pane; Wire has the views and the
 state of the app on the canvas; the view's code (the canvas behind it), its wires, and the code that
 wires it, side by side; and the selected wire (the options behind it); Debug the canvas and the inspector
-of the app on it, and Theme the theme's preview and settings and the canvas.")
+of the app on it; and Theme the seeds and the type of the theme being made, its preview (the canvas
+behind it), and what is worked out from it, how readable it is and its definition.")
 
 (defvar *open-window* 'bolt:open-window
   "What Run Window calls, as OPEN-WINDOW is called: a test gives one that notes the call.")
@@ -119,7 +121,7 @@ a bar of three parts, the latest on the right, and the last in words."
   (multiple-value-bind (toolbar widgets canvas options view-keys open-view about save select rename
                         package-field stage-size)
       (gui-designer:designer-parts)
-    (multiple-value-bind (settings preview theme-keys) (theme-designer:designer-parts)
+    (let ((theme-parts (theme-designer:designer-parts)))
       (let ((repl (repl:make-repl)))
         (bolt:session-let ((mode :design)
                          ;; Each mode's arrangement of its panes, kept while another mode is shown.
@@ -165,7 +167,13 @@ a bar of three parts, the latest on the right, and the last in words."
                   ;; The designer's headings as the studio's sections.
                   (gui-designer:*heading* 'chrome:section-header)
                   ;; And the catalogue's tiles with the studio's icons.
-                  (gui-designer:*tile-icon* 'chrome:tile-icon))
+                  (gui-designer:*tile-icon* 'chrome:tile-icon)
+                  ;; The theme designer's headings, rows, small words and dots as the studio's.
+                  (theme-designer:*heading* 'chrome:section-header)
+                  (theme-designer:*row* 'chrome:setting-row)
+                  (theme-designer:*small-font* chrome:+small+)
+                  (theme-designer:*code-font* '(:code :size 11.5))
+                  (theme-designer:*verdict-color* 'studio-theme:tool-color))
               (labels ((widgets-pane ()
                          ;; The catalogue, which scrolls, over the outline.
                          (bolt:column (:id :widgets-part :flex 1 :cross-align :stretch)
@@ -335,12 +343,44 @@ a bar of three parts, the latest on the right, and the last in words."
                        (options-pane ()
                          (bolt:stack (:id :options-part :flex 1) (funcall options))
                          (funcall view-keys))
+                       (theme-part (key &rest arguments)
+                         (apply (getf theme-parts key) arguments))
                        (theme-pane ()
-                         (bolt:stack (:id :theme-part :flex 1) (funcall settings))
-                         (funcall theme-keys))
+                         (bolt:stack (:id :theme-part :flex 1)
+                           (let ((chrome:*every-heading* t))
+                             (theme-part :settings)))
+                         (theme-part :keys))
                        (preview-pane ()
-                         (bolt:stack (:id :preview-part :flex 1) (funcall preview))
-                         (funcall theme-keys))
+                         (bolt:column (:id :preview-part :flex 1 :fill t :cross-align :stretch)
+                           (theme-part :preview))
+                         (theme-part :keys))
+                       ;; Theme's left: the seeds, and the type and size.
+                       (seeds-pane ()
+                         (bolt:scroll (:id :seeds-scroll :flex 1)
+                           (bolt:padding (:id :seeds-room :left 24 :right 24 :top 20 :bottom 24)
+                             (bolt:column (:id :seeds-column :gap 36 :fill t :cross-align :stretch)
+                               (theme-part :seeds)
+                               (theme-part :type))))
+                         (theme-part :keys))
+                       ;; Theme's right: what is worked out (which scrolls), how readable it is,
+                       ;; and the theme written down.
+                       (derived-pane ()
+                         (bolt:column (:id :derived-part :flex 1 :fill t :cross-align :stretch)
+                           (bolt:scroll (:id :worked-out-scroll :flex 1)
+                             (bolt:padding (:id :worked-out-room :left 20 :right 20 :top 4 :bottom 12)
+                               (theme-part :worked-out)))
+                           (bolt:padding (:id :derived-room :left 20 :right 20 :top 12 :bottom 20)
+                             (bolt:column (:id :derived-column :gap 24 :fill t :cross-align :stretch)
+                               (theme-part :readability)
+                               (theme-part :definition))))
+                         (theme-part :keys))
+                       ;; Under Theme's panes, in place of the bottom panel: the themes there are,
+                       ;; to start from one, and Undo and Redo.
+                       (themes-bar ()
+                         (bolt:panel (:id :themes-bar :color :background :radius 0 :left 16 :right 16
+                                      :height 56)
+                           (theme-part :themes :hide (lambda (name)
+                                                       (member name '(:studio-light :studio-dark))))))
                        ;; The inspector of the app running.
                        (inspect-pane ()
                          (bolt:inspector-pane *running* :id :inspecting
@@ -398,8 +438,9 @@ a bar of three parts, the latest on the right, and the last in words."
                                  (:theme
                                   (bolt:dock (:id :theme-panes :layout (getf layouts :theme) :flex 1
                                               :min 220 :tab #'chrome:header-tab :bar #'pane-bar)
+                                    (:seeds-pane "Seeds" (chrome:pane-rule) (seeds-pane))
                                     (:preview-pane "Preview" (chrome:pane-rule) (preview-pane))
-                                    (:theme-pane "Theme" (chrome:pane-rule) (theme-pane))
+                                    (:derived-pane "Worked out" (chrome:pane-rule) (derived-pane))
                                     (:canvas-pane "Canvas" (chrome:pane-rule) (canvas-pane))))
                                  (:agent
                                   (bolt:dock (:id :agent-panes :layout (getf layouts :agent) :flex 1
@@ -499,15 +540,25 @@ a bar of three parts, the latest on the right, and the last in words."
                     ;; text field with the keyboard undoes its own typing first.
                     ;; The rail beside the mode's panes, over the bottom panel, which is as wide
                     ;; as the window, as the prototype draws them; and the status bar.
-                    (setf bottom-size
-                          (bolt:split (:id :bottom-split :direction :vertical :size bottom-size
-                                       :keep :second :min 120 :flex 1)
-                                      (bolt:row (:id :studio-body :flex 1 :fill t :cross-align :stretch)
-                                        (chrome:rail mode facts)
-                                        (bolt:panel (:id :rail-line :color (studio-theme:tool-color :line)
-                                                     :radius 0 :width 1))
-                                        (mode-panes))
-                                      (bottom-panel facts)))
+                    ;; In Theme, the bar of themes in place of the bottom panel.
+                    (flet ((body ()
+                             (bolt:row (:id :studio-body :flex 1 :fill t :cross-align :stretch)
+                               (chrome:rail mode facts
+                                            :theme (bolt:theme-name (theme-part :theme)))
+                               (bolt:panel (:id :rail-line :color (studio-theme:tool-color :line)
+                                            :radius 0 :width 1))
+                               (mode-panes))))
+                      (if (eq mode :theme)
+                          (bolt:column (:id :theme-body :flex 1 :fill t :cross-align :stretch)
+                            (body)
+                            (bolt:panel (:id :themes-line :color (studio-theme:tool-color :line)
+                                         :radius 0 :height 1))
+                            (themes-bar))
+                          (setf bottom-size
+                                (bolt:split (:id :bottom-split :direction :vertical :size bottom-size
+                                             :keep :second :min 120 :flex 1)
+                                            (body)
+                                            (bottom-panel facts)))))
                     (bolt:panel (:id :status-line :color (studio-theme:tool-color :line) :radius 0 :height 1))
                     (chrome:status-bar (status-parts facts))
                     ;; The view to edit in front, in Design, on the canvas with the app it is in.

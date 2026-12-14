@@ -14,6 +14,9 @@ are not listed.
 
 ### Added
 
+- The studio's Theme is laid out as the prototype's: the seeds and the type and size on the left, the preview in the middle, and what is worked out, how readable it is and the definition on the right, with the themes there are along the bottom in place of the bottom panel, to start from one ([0.3](docs/releases/dev.md#theme-as-the-prototype-lays-it-out)).
+- `slider` takes `:style :line`: a hairline drawn over to an upright bar ([0.3](docs/releases/dev.md#theme-as-the-prototype-lays-it-out)).
+- The sign-in example has the prototype's theme, `:flight-manual` ([0.3](docs/releases/dev.md#theme-as-the-prototype-lays-it-out)).
 - The studio's Wire is laid out as the prototype's: the views and the app's state, the view's code, its wires on a darker strip, the code that wires it, and the selected wire, side by side. The codes are plain, each with a footer under a rule; the wires list what the code wires (a text field's with its place, `:value name`) and then the controls it does not; the state is rows with what keeps each (STATE-LET, which pins it); the selected wire's buttons are outlined. Files are said by their folder and name (`views/login.lisp`), and the rail in Wire counts wires ([0.3](docs/releases/dev.md#wire-as-the-prototype-lays-it-out)).
 - `examples/sign-in/` (the system `almighty-bolt-examples/sign-in`): a sign-in form made as the studio makes an app, three views drawn in the GUI designer and the code that wires them, which the studio's snapshots open ([0.3](docs/releases/dev.md#wire-as-the-prototype-lays-it-out)).
 - `bolt:code-view` takes `:plain`, as `text-area` does: the numbers and the lines alone until it has the keyboard ([0.3](docs/releases/dev.md#wire-as-the-prototype-lays-it-out)).
@@ -109,6 +112,7 @@ are not listed.
 
 ### Changed
 
+- The theme designer starts from any theme there is, picked from a bar of themes, in place of Start from Dark or Light; its font, size, corners, spacing and the height of a row are typed in rows that say whether each is given or the base's (pressed, given is taken back); every colour worked out from the seeds is a row of its own, to give one, in place of a menu of them; and `designer-parts` returns a property list of its parts (`:seeds`, `:type`, `:worked-out`, `:readability`, `:definition`, `:settings`, `:preview`, `:themes`, `:keys`, `:theme`), whose headings, rows and small words a tool showing them gives (`*heading*`, `*row*`, `*small-font*`, `*code-font*`, `*verdict-color*`). Its definition puts the base on a line of its own ([0.3](docs/releases/dev.md#theme-as-the-prototype-lays-it-out)).
 - The studio opens at the prototype's 1728 by 1117 points (was 1240 by 820), where the canvas's bar shows its tools and every setting; a smaller screen has the window made to fit ([0.3](docs/releases/dev.md#the-canvass-tools)).
 - A column (or row) with `:cross-align :stretch` that nothing bounds across makes each child as wide (or tall) as its widest, where before it stretched nothing ([0.3](docs/releases/dev.md#the-studios-repl-a-transcript)).
 - A `canvas` is painted at the size it was laid out at, not the size it asks for: a canvas given `:flex`, or held smaller by its container, gets its real width and height from the frame after it is laid out, which it asks for ([0.3](docs/releases/dev.md#the-studios-canvas-a-stage)).

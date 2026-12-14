@@ -129,6 +129,23 @@ From the library:
 - `bolt:code-view` takes `:plain`, as `text-area` does: the numbers and the lines alone, with no box and no rule between them, until it has the keyboard.
 - A text field that flexes wider than the `:width` it asks for showed its text from as far along as that width would have needed, so a long value showed its end; it now keeps the caret in view at the width it is laid out at, and shows the text from the start where it has room.
 
+### Theme as the prototype lays it out
+
+Theme's panes are the prototype's: on the left the seeds, each with its colour, its name, the colour typed in, and a thin slider for each of its hue, saturation and lightness, and under them the type and size; in the middle the preview, the widgets drawn in the theme on its background, framed, on the panel's grey, a form to sign in with first; on the right each colour worked out from the seeds, how readable the text is (a green dot where it is easy to read, an amber one and what it has to be where it is not), and the theme written down, with its name, to save. The REPL and the rest give way in Theme to a bar of the themes there are (not the studio's own), which starts the design from the one pressed, with Undo and Redo at its right. The rail says the theme's name.
+
+In the theme designer, alone or in the studio:
+
+- A design starts from any theme there is: the dark one, the light one, or one defined (its seeds, type and the colours it gives), keeping its name. Start from Dark or Light is gone.
+- The font, its size, the corners, the spacing and the height of a row are typed into rows, each saying where it comes from: GIVEN, DEFAULT (the base's) or WORKED OUT. Pressed, GIVEN is taken back.
+- Each colour worked out from the seeds is a row of its own (the menu of them is gone), saying `= text` where it is a seed's colour; a colour typed into one gives it.
+- How readable each pair of colours is says how readable it has to be when it is not (`1.2 ■ 4.5 wanted`).
+- The definition puts the base on a line under the name.
+- `designer-parts` returns a property list of the parts, and a tool showing them gives their headings, rows, small words and dots (`*heading*`, `*row*`, `*small-font*`, `*code-font*`, `*verdict-color*`), as the GUI designer's `*heading*`.
+
+`examples/sign-in` defines the prototype's theme, `:flight-manual`, which `make studio-shots` picks in Theme.
+
+From the library: `slider` takes `:style :line`, a hairline in the field's border colour drawn over in the text's colour to the thumb, an upright bar.
+
 ### The canvas's tools
 
 The canvas's bar starts with five tools, as in the prototype. The arrow picks a widget (Design), and the triangle runs the app (Run); the one in use is white on black. The plus gives the catalogue's search the keyboard, to find a widget to add. The grid shows or hides the backdrop's crosses, and the eye switches between the app running with its own data and the view drawn with its sample's; each is bright while it is on and dim while it is off. Where the pane is too narrow for the whole bar, its settings are cut off first, then the tools; Design and Run always show. The studio now opens at the prototype's size, 1728 by 1117 points (it was 1240 by 820), where the whole bar shows; on a smaller screen the window is made to fit it. The catalogue's tiles have the studio's icons for the dropdown and scroll as well.
