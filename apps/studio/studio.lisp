@@ -11,6 +11,7 @@
                     (#:chrome #:almighty-bolt-studio/chrome))
   (:export #:make-studio
            #:open-studio
+           #:+window-size+
            #:*running*
            #:*open-window*))
 
@@ -513,6 +514,11 @@ a bar of three parts, the latest on the right, and the last in words."
                                                                                    :canvas-pane)
                                                                    :options-pane))))))))))))))
 
+(defparameter +window-size+ '(1728 1117)
+  "The width and height, in points, of the window the studio opens in: the prototype's, which has room
+for the whole of the canvas's bar. (A screen smaller than it has the window made to fit.)")
+
 (defun open-studio ()
   "Open the studio in a window, from the REPL."
-  (bolt:open-app 'make-studio :title "almighty-bolt studio" :width 1240 :height 820))
+  (destructuring-bind (width height) +window-size+
+    (bolt:open-app 'make-studio :title "almighty-bolt studio" :width width :height height)))

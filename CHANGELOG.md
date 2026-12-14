@@ -106,6 +106,7 @@ are not listed.
 
 ### Changed
 
+- The studio opens at the prototype's 1728 by 1117 points (was 1240 by 820), where the canvas's bar shows its tools and every setting; a smaller screen has the window made to fit ([0.3](docs/releases/dev.md#the-canvass-tools)).
 - A column (or row) with `:cross-align :stretch` that nothing bounds across makes each child as wide (or tall) as its widest, where before it stretched nothing ([0.3](docs/releases/dev.md#the-studios-repl-a-transcript)).
 - A `canvas` is painted at the size it was laid out at, not the size it asks for: a canvas given `:flex`, or held smaller by its container, gets its real width and height from the frame after it is laid out, which it asks for ([0.3](docs/releases/dev.md#the-studios-canvas-a-stage)).
 - What a container given a greatest size cuts off is out of sight to a screen reader and the machine interface too, as it is on the screen; the machine refuses to press it ([0.3](docs/releases/dev.md#the-studios-canvas-bar)).

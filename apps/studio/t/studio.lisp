@@ -1042,20 +1042,27 @@ window): its app, after a few frames."
 
 #+darwin
 (define-test the-title-bar-fits-the-window-the-studio-opens-in ()
-  ;; In the system's fonts, as the window draws them: its last button inside the window's 1240
-  ;; points, in every mode, with nothing laid over anything else.
+  ;; In the system's fonts, as the window draws them: its last button inside the window, in the
+  ;; one it opens in and a smaller one (a laptop's), with nothing laid over anything else.
   (objc:with-masked-float-traps
     (objc:with-autorelease-pool
-      (let ((app (real-layout 1240 820)))
-        (multiple-value-bind (x y w) (core:lookup-target app :run-window)
-          (declare (ignore y))
-          (assert-true (<= (+ x w) 1240) (+ x w)))
-        (let ((right 0))
-          (dolist (id '(:brand :modes :where :image-state :title-save :run-window))
-            (multiple-value-bind (x y w) (core:lookup-target app id)
+      (dolist (size (list studio:+window-size+ '(1240 820)))
+        (destructuring-bind (width height) size
+          (let ((app (real-layout width height)))
+            (multiple-value-bind (x y w) (core:lookup-target app :run-window)
               (declare (ignore y))
-              (assert-true (<= right x) id right x)
-              (setf right (+ x w)))))))))
+              (assert-true (<= (+ x w) width) (+ x w) width))
+            (let ((right 0))
+              (dolist (id '(:brand :modes :where :image-state :title-save :run-window))
+                (multiple-value-bind (x y w) (core:lookup-target app id)
+                  (declare (ignore y))
+                  (assert-true (<= right x) id right x)
+                  (setf right (+ x w)))))
+            ;; Opened, the canvas's bar shows every setting, up to the last.
+            (when (eq size studio:+window-size+)
+              (assert-false (s:node-property (first (s:find-nodes (core:accessibility-tree app)
+                                                                  :id :canvas-data))
+                                             :hidden)))))))))
 
 ;;; --- the rail, the sections, the bottom panel and the status bar ---
 

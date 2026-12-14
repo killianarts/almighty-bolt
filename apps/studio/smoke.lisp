@@ -228,5 +228,7 @@
     (finish-output)
     (host:close-host-window host)))
 
-(bolt:run-app 'almighty-bolt-studio:make-studio :title "almighty-bolt studio" :width 1240 :height 820
+(bolt:run-app 'almighty-bolt-studio:make-studio :title "almighty-bolt studio"
+                                            :width (first almighty-bolt-studio:+window-size+)
+                                            :height (second almighty-bolt-studio:+window-size+)
                                             :hot t :driver #'drive)

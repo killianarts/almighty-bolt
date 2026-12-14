@@ -120,7 +120,7 @@ Down the left of the studio is its rail: a dot that is green while a view is liv
 
 ### The canvas's tools
 
-The canvas's bar starts with five tools, as in the prototype. The arrow picks a widget (Design), and the triangle runs the app (Run); the one in use is white on black. The plus gives the catalogue's search the keyboard, to find a widget to add. The grid shows or hides the backdrop's crosses, and the eye switches between the app running with its own data and the view drawn with its sample's; each is bright while it is on and dim while it is off. Where the pane is too narrow for the whole bar, its settings are cut off first, then the tools; Design and Run always show. The catalogue's tiles have the studio's icons for the dropdown and scroll as well.
+The canvas's bar starts with five tools, as in the prototype. The arrow picks a widget (Design), and the triangle runs the app (Run); the one in use is white on black. The plus gives the catalogue's search the keyboard, to find a widget to add. The grid shows or hides the backdrop's crosses, and the eye switches between the app running with its own data and the view drawn with its sample's; each is bright while it is on and dim while it is off. Where the pane is too narrow for the whole bar, its settings are cut off first, then the tools; Design and Run always show. The studio now opens at the prototype's size, 1728 by 1117 points (it was 1240 by 820), where the whole bar shows; on a smaller screen the window is made to fit it. The catalogue's tiles have the studio's icons for the dropdown and scroll as well.
 
 From the library:
 
