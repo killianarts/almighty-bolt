@@ -13,6 +13,7 @@
                (:file "title-bar")
                (:file "code-edit")
                (:file "wire")
+               (:file "debug")
                (:file "studio"))
   :in-order-to ((test-op (test-op "almighty-bolt-studio/tests"))))
 

@@ -941,8 +941,15 @@ ACROSS of the way along it."
     (assert-false (shown-p session :widgets-part))
     (to-mode session "DEBUG")
     (assert-true (shown-p session :canvas-part))
-    (assert-true (shown-p session :inspecting))
+    (assert-true (shown-p session :events-part))
+    (assert-true (shown-p session :timeline-part))
+    (assert-true (shown-p session :state-changes))
+    (assert-true (shown-p session :semantics))
+    (assert-true (shown-p session :accessibility))
     (assert-false (shown-p session :options-part))
+    ;; Its own bottom panel: the frame looked at, and the REPL behind it.
+    (assert-true (shown-p session :frame-times))
+    (assert-false (shown-p session :problems-scroll))
     (to-mode session "THEME")
     (assert-true (shown-p session :preview-part))
     (assert-true (shown-p session :seeds-part))
@@ -1163,9 +1170,11 @@ window): its app, after a few frames."
            (assert-true (search "Saving would drop :count" (second (first (problem-rows session)))))
            (assert-true (search ":COUNT is wired" (second (second (problem-rows session)))))
            (assert-equal "PROBLEMS · 2" (name-of session :problems-pane))
-           ;; The bottom panel in every mode.
+           ;; The bottom panel in every mode but Debug and Theme, which have their own.
+           (to-mode session "WIRE")
+           (assert-true (shown-p session (list :problem 0)))
            (to-mode session "DEBUG")
-           (assert-true (shown-p session (list :problem 0))))
+           (assert-false (shown-p session (list :problem 0))))
       (emacs-gone)
       (views:set-view 'tiny-view *tiny-view*))))
 
@@ -1797,3 +1806,37 @@ its spaces, with START."
     (assert-true (shown-p session :radius-given))
     (assert-true (search "(:base :light)" (s:node-value (m:find-node session :id :source))))
     (assert-true (search ":radius 2" (s:node-value (m:find-node session :id :source))))))
+
+(define-test debug-lists-what-the-app-was-given-its-frames-its-state-and-what-it-means ()
+  (multiple-value-bind (screen session) (open-studio)
+    (to-mode session "DEBUG")
+    (m:set-value session "almighty-bolt-studio/t/studio:make-tiny" :id :app-name)
+    (m:set-value session "RUN" :id :canvas-mode)
+    (multiple-value-bind (px py) (core:lookup-target (screen-app screen) :running)
+      (multiple-value-bind (x y w h) (core:lookup-target studio:*running* :plus)
+        (let ((x (+ px x (/ w 2))) (y (+ py y (/ h 2))))
+          (pointer screen :move x y)
+          (pointer screen :down x y)
+          (pointer screen :up x y)
+          (dotimes (i 3) (draw screen)))))
+    (let* ((rows (mapcar #'s:node-name
+                         (s:node-children (m:find-node session :id :events-rows))))
+           (change (find-if (lambda (row) (search "state " row)) rows)))
+      ;; The press, as the app was given it, and the change to the count it keeps, each with its
+      ;; frame.
+      (assert-true (find-if (lambda (row) (search "down " row)) rows) rows)
+      (assert-true (find-if (lambda (row) (search "up " row)) rows) rows)
+      (assert-true (search "state count 0 → 1, frame " change) change)
+      ;; The state as it last changed; what the screen means; and that it can be read.
+      (assert-equal "0 → 1" (name-of session :watch-value (list :watch 'count 1)))
+      (assert-true (find "BTN" (mapcar #'s:node-name (s:find-nodes (m:find-node session :id :semantic-tree)
+                                                                  :id :node-role))
+                         :test #'string=))
+      (assert-equal "Every control has a name VoiceOver reads."
+                    (name-of session :check-words (list :check 0)))
+      ;; The change picked: its frame is the one looked at, in the timeline, the rail and below.
+      (let ((frame (subseq change (+ (search "frame " change) 6))))
+        (m:click session :name change)
+        (assert-true (search (format nil "FRAME ~a " frame) (name-of session :frames-summary)))
+        (assert-true (search (format nil "FRAME ~a" frame) (name-of session :rail-words)))
+        (assert-equal (format nil "FRAME ~a" frame) (name-of session :frame-pane))))))

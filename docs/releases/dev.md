@@ -129,6 +129,19 @@ From the library:
 - `bolt:code-view` takes `:plain`, as `text-area` does: the numbers and the lines alone, with no box and no rule between them, until it has the keyboard.
 - A text field that flexes wider than the `:width` it asks for showed its text from as far along as that width would have needed, so a long value showed its end; it now keeps the caret in view at the width it is laid out at, and shows the text from the start where it has room.
 
+### Debug as the prototype lays it out
+
+Debug shows the app on the canvas as it runs, as the prototype does. On the left, every event the app was given (each a word, MOVE, DOWN, KEY, TEXT, and what it says, a place or a key), as a replay script has it, and every change to what it keeps (STATE name "An" → "Ann"), each with the number of the frame it came in. Over the canvas, its last 120 frames, each a bar of its build, layout and paint, the frame picked in red, and a line along them to pick one; a press on an event picks its frame too. On the right, the state it keeps as each last changed and in which frame; its semantic tree, each node its role in three letters (WIN, GRP, TXT, FLD, BTN) and what it is called; and whether every control has a name a screen reader says, and whether its text is easy to read in the theme it is drawn in. The bottom panel is the frame picked (its tab says which): its build, layout and paint, each a line as long as the longest, and what was given to the app and what changed in it; and the REPL and the agent behind it. The rail says the frame. The Events tab of the bottom panel in the other modes shows the same list.
+
+Not built, as the prototype has them: replay (playing a script, stepping, a virtual clock, going back to a frame), what a press called and a stepper into it, allocation, GPU times, and the outlines over the canvas of what takes the pointer.
+
+From the library:
+
+- `app-pane-events` (`app`): the last 500 events given to an app in an app pane, each with the frame it came in and the form a replay script writes it as, and how many there have been.
+- `app-pane-changes` (`app`): the last 500 changes to what it keeps with `session-let`, each with the frame after which it was seen, and its old and new values (compared by `equal`, so a value changed in place is not seen).
+- `app-pane-frame-number` (`app`): how many frames it has drawn, as these count them.
+- `semantic-tree` (`app`): what its screen means, as a screen reader is told it.
+
 ### Theme as the prototype lays it out
 
 Theme's panes are the prototype's: on the left the seeds, each with its colour, its name, the colour typed in, and a thin slider for each of its hue, saturation and lightness, and under them the type and size; in the middle the preview, the widgets drawn in the theme on its background, framed, on the panel's grey, a form to sign in with first; on the right each colour worked out from the seeds, how readable the text is (a green dot where it is easy to read, an amber one and what it has to be where it is not), and the theme written down, with its name, to save. The REPL and the rest give way in Theme to a bar of the themes there are (not the studio's own), which starts the design from the one pressed, with Undo and Redo at its right. The rail says the theme's name.

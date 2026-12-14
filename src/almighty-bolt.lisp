@@ -133,10 +133,15 @@
                 #:app-pane-frames
                 #:app-pane-variables
                 #:app-pane-last-press
+                #:app-pane-events
+                #:app-pane-changes
+                #:app-pane-frame-number
                 #:set-app-pane-variable
                 #:pin-app-pane-variable)
   (:import-from #:almighty-bolt/machine/inspector-pane
                 #:inspector-pane)
+  (:import-from #:almighty-bolt/ui/semantics
+                #:semantic-tree)
   (:import-from #:almighty-bolt/ui/catalogue
                 #:define-widget-entry)
   (:import-from #:almighty-bolt/ui/views
@@ -184,7 +189,7 @@
            #:dialog #:toast #:shortcut #:spacer #:build-again #:grid #:pressable #:open-file-dialog #:save-file-dialog #:list-box
            #:progress #:canvas #:scrim #:design-surface #:*mark-color* #:*tag-font* #:app-menu #:drag-source #:drop-target #:dragging
            #:split #:tree #:dock #:show-pane #:place-pane #:pane-group #:app-pane #:app-pane-frames
-           #:app-pane-variables #:app-pane-last-press #:set-app-pane-variable #:pin-app-pane-variable #:inspector-pane
+           #:app-pane-variables #:app-pane-last-press #:app-pane-events #:app-pane-changes #:app-pane-frame-number #:set-app-pane-variable #:pin-app-pane-variable #:inspector-pane #:semantic-tree
            #:define-view #:view #:define-widget-entry
            #:column #:row #:stack #:padding #:panel #:center #:stage #:scroll #:lazy-list
            #:typeface #:+font-roles+ #:load-font-file

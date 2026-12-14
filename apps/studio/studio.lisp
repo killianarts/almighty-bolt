@@ -8,6 +8,7 @@
                     (#:title-bar #:almighty-bolt-studio/title-bar)
                     (#:repl #:almighty-bolt-studio/repl)
                     (#:wire #:almighty-bolt-studio/wire)
+                    (#:debug #:almighty-bolt-studio/debug)
                     (#:chrome #:almighty-bolt-studio/chrome))
   (:export #:make-studio
            #:open-studio
@@ -44,6 +45,10 @@ their widths when the window is made larger or smaller, the middle taking what c
   "How the bottom panel's panes are first arranged: the REPL, the problems, the events and the agent
 as tabs, and the frames of the app on the canvas beside them, on the right.")
 
+(defparameter +debug-bottom-layout+
+  '(:tabs :frame-pane :frame-pane :repl-pane :agent-log-pane)
+  "How Debug's bottom panel's panes are first arranged: the frame looked at, the REPL and the agent.")
+
 (defparameter +zooms+ '(("50%" 1/2) ("100%" 1) ("200%" 2))
   "The zooms the app is shown at.")
 
@@ -67,16 +72,19 @@ at it, and a test.")
             (:split :horizontal 430 (:tabs :view-code-pane :view-code-pane :canvas-pane)
              (:split :horizontal 190 (:tabs :wires-pane :wires-pane) (:tabs :code-pane :code-pane)))
             (:tabs :wire-pane :wire-pane :options-pane) :second))
-    :debug (:split :horizontal 340 (:tabs :canvas-pane :canvas-pane)
-                   (:tabs :inspect-pane :inspect-pane) :second)
+    :debug (:split :horizontal 300 (:tabs :events-pane :events-pane)
+            (:split :horizontal 360
+             (:split :vertical 190 (:tabs :timeline-pane :timeline-pane) (:tabs :canvas-pane :canvas-pane))
+             (:tabs :watch-pane :watch-pane :inspect-pane) :second))
     :theme (:split :horizontal 320 (:tabs :seeds-pane :seeds-pane)
             (:split :horizontal 360 (:tabs :preview-pane :preview-pane :canvas-pane)
              (:tabs :derived-pane :derived-pane) :second))
     :agent (:tabs :agent-pane :agent-pane))
   "How each mode's panes are first arranged. Design has every pane; Wire has the views and the
 state of the app on the canvas; the view's code (the canvas behind it), its wires, and the code that
-wires it, side by side; and the selected wire (the options behind it); Debug the canvas and the inspector
-of the app on it; and Theme the seeds and the type of the theme being made, its preview (the canvas
+wires it, side by side; and the selected wire (the options behind it); Debug the events given to the
+app on the canvas, its frames over it, and its state, what its screen means and whether it can be
+read (the inspector behind them); and Theme the seeds and the type of the theme being made, its preview (the canvas
 behind it), and what is worked out from it, how readable it is and its definition.")
 
 (defvar *open-window* 'bolt:open-window
@@ -151,6 +159,9 @@ a bar of three parts, the latest on the right, and the last in words."
                          ;; The bottom panel: how tall it is, and how its panes are arranged.
                          (bottom-size 200)
                          (bottom-layout +bottom-layout+)
+                         (debug-bottom-layout +debug-bottom-layout+)
+                         ;; The frame of the app on the canvas that Debug looks at, or NIL: its last.
+                         (debug-frame nil)
                          ;; What each pane's header says, which its tab draws before the pane.
                          (header-counts (make-hash-table))
                          ;; Whether the package in the title bar is a field being typed in (:focus
@@ -381,6 +392,55 @@ a bar of three parts, the latest on the right, and the last in words."
                                       :height 56)
                            (theme-part :themes :hide (lambda (name)
                                                        (member name '(:studio-light :studio-dark))))))
+                       ;; Debug's: the events given to the app on the canvas, its frames, the frame
+                       ;; picked in either, and its state, what it means and whether it can be read.
+                       (pick-frame (frame)
+                         ;; FRAME looked at; picked again, the last again.
+                         (when frame
+                           (setf debug-frame (if (eql frame debug-frame) nil frame))))
+                       (events-pane ()
+                         (bolt:scroll (:id :events-scroll :flex 1)
+                           (bolt:padding (:id :events-part :top 4 :bottom 12)
+                             (pick-frame (debug:events-list *running* debug-frame)))))
+                       (timeline-pane ()
+                         (bolt:padding (:id :timeline-room :left 16 :right 16 :top 12 :bottom 12 :flex 1)
+                           (pick-frame (debug:timeline *running* debug-frame))))
+                       (watch-pane ()
+                         (bolt:scroll (:id :watch-scroll :flex 1)
+                           (bolt:padding (:id :watch-part :left 20 :right 20 :top 4 :bottom 20)
+                             (bolt:column (:id :watch-column :gap 28 :fill t :cross-align :stretch)
+                               (debug:state-changes *running*)
+                               (debug:semantics *running*)
+                               (debug:accessibility *running*
+                                                    (bolt:find-theme (or look (bolt:appearance))))))))
+                       (frame-pane ()
+                         (bolt:padding (:id :frame-part :all 16 :flex 1)
+                           (bolt:row (:id :frame-row :gap 32 :fill t)
+                             (bolt:column (:id :frame-times-side :flex 1 :fill t :cross-align :stretch)
+                               (debug:frame-times *running* debug-frame))
+                             (bolt:panel (:id :frame-side-line :color (studio-theme:tool-color :line)
+                                          :radius 0 :width 1))
+                             (bolt:column (:id :in-frame-side :width 420 :fill t :cross-align :stretch)
+                               (bolt:scroll (:id :in-frame-scroll :flex 1)
+                                 (debug:in-frame *running* debug-frame))))))
+                       (agent-log-pane ()
+                         (bolt:padding (:id :agent-log-part :all 12)
+                           (bolt:column (:gap 8 :fill t :cross-align :stretch)
+                             (chrome:section-header :agent-heading "Agent")
+                             (bolt:paragraph "The agent is not built yet."
+                                             :id :agent-log-note :color :dim-text))))
+                       ;; Under Debug's panes: the frame looked at, the REPL and the agent.
+                       (debug-bottom ()
+                         (setf debug-bottom-layout
+                               (bolt:dock (:id :debug-bottom-panes :layout debug-bottom-layout :flex 1
+                                           :tab #'chrome:underline-tab)
+                                 (:frame-pane (format nil "Frame ~d"
+                                                      (or debug-frame
+                                                          (bolt:app-pane-frame-number *running*)
+                                                          0))
+                                              (frame-pane))
+                                 (:repl-pane "REPL" (repl-pane))
+                                 (:agent-log-pane "Agent" (agent-log-pane)))))
                        ;; The inspector of the app running.
                        (inspect-pane ()
                          (bolt:inspector-pane *running* :id :inspecting
@@ -432,8 +492,11 @@ a bar of three parts, the latest on the right, and the last in words."
                                     (:options-pane "Inspector" (chrome:pane-rule) (options-pane))))
                                  (:debug
                                   (bolt:dock (:id :debug-panes :layout (getf layouts :debug) :flex 1
-                                              :min 220 :tab #'chrome:header-tab :bar #'pane-bar)
+                                              :min 160 :tab #'chrome:header-tab :bar #'pane-bar)
+                                    (:events-pane "Events" (chrome:pane-rule) (events-pane))
+                                    (:timeline-pane "Timeline" (chrome:pane-rule) (timeline-pane))
                                     (:canvas-pane "Canvas" (chrome:pane-rule) (canvas-pane))
+                                    (:watch-pane "State" (chrome:pane-rule) (watch-pane))
                                     (:inspect-pane "App" (chrome:pane-rule) (inspect-pane))))
                                  (:theme
                                   (bolt:dock (:id :theme-panes :layout (getf layouts :theme) :flex 1
@@ -468,18 +531,8 @@ a bar of three parts, the latest on the right, and the last in words."
                                                      (chrome:section-header :frames-heading "Frames"
                                                                             "BUILD ■ LAYOUT ■ PAINT")
                                                      (frames-chart (bolt:app-pane-frames *running*)))))
-                                   (:events-pane "Events"
-                                                 (bolt:padding (:id :events-part :all 12)
-                                                   (bolt:column (:gap 8 :fill t :cross-align :stretch)
-                                                     (chrome:section-header :events-heading "Events")
-                                                     (bolt:paragraph "The events are not recorded here yet: they come with the timeline, in Debug."
-                                                                     :id :events-note :color :dim-text))))
-                                   (:agent-log-pane "Agent"
-                                                    (bolt:padding (:id :agent-log-part :all 12)
-                                                      (bolt:column (:gap 8 :fill t :cross-align :stretch)
-                                                        (chrome:section-header :agent-heading "Agent")
-                                                        (bolt:paragraph "The agent is not built yet."
-                                                                        :id :agent-log-note :color :dim-text))))))))
+                                   (:events-pane "Events" (events-pane))
+                                   (:agent-log-pane "Agent" (agent-log-pane))))))
                        ;; In the package of the app being run, or else the view's.
                        (repl-pane ()
                          (bolt:panel (:id :repl-part :all 12 :radius 0 :color :background :flex 1)
@@ -544,7 +597,9 @@ a bar of three parts, the latest on the right, and the last in words."
                     (flet ((body ()
                              (bolt:row (:id :studio-body :flex 1 :fill t :cross-align :stretch)
                                (chrome:rail mode facts
-                                            :theme (bolt:theme-name (theme-part :theme)))
+                                            :theme (bolt:theme-name (theme-part :theme))
+                                            :frame (or debug-frame
+                                                       (bolt:app-pane-frame-number *running*)))
                                (bolt:panel (:id :rail-line :color (studio-theme:tool-color :line)
                                             :radius 0 :width 1))
                                (mode-panes))))
@@ -558,7 +613,9 @@ a bar of three parts, the latest on the right, and the last in words."
                                 (bolt:split (:id :bottom-split :direction :vertical :size bottom-size
                                              :keep :second :min 120 :flex 1)
                                             (body)
-                                            (bottom-panel facts)))))
+                                            (if (eq mode :debug)
+                                                (debug-bottom)
+                                                (bottom-panel facts))))))
                     (bolt:panel (:id :status-line :color (studio-theme:tool-color :line) :radius 0 :height 1))
                     (chrome:status-bar (status-parts facts))
                     ;; The view to edit in front, in Design, on the canvas with the app it is in.

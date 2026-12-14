@@ -631,6 +631,24 @@ was last pressed in an app in an app pane: the number of the frame the press
 came in (the app's frames counted from its first) and the universal time it
 came at, as two values, or `nil` if it has not been pressed.
 
+`app-pane-events` (`app`) is the last events, as many as 500, given to an app in
+an app pane, oldest first: each a list of the number of the frame it came in
+and the form a replay script writes it as, without its time (`(:pointer :kind
+:down :x 40d0 :y 12d0 :button 0 :buttons 1)`, `(:key :kind :down :logical-key
+#\a)`); and, as a second value, how many there have been. Only what the pane
+gave the app is noted: a press that picks a widget in design mode is not.
+`app-pane-changes` (`app`) is the last changes, as many as 500, to what the app
+keeps with `session-let`, oldest first: each a property list of `:frame` (the
+frame after which it was seen), `:name`, `:occurrence`, `:old` and `:new`. A
+value is compared with the last frame's by `equal`, so one changed in place (a
+list pushed onto destructively) is not seen to change. `app-pane-frame-number`
+(`app`) is how many frames the app has drawn, the number of its last, as these
+count them. `semantic-tree` (`app`) is what the app's screen means, as a screen
+reader and the machine interface are told it: a node, a property list of `:id`,
+`:role`, `:name`, `:value`, `:state`, `:bounds` (in the app's points) and
+`:children`, each child a node; `nil` before it has drawn. The studio's Debug
+shows them.
+
 `inspector-pane` (`target &key id flex`) is the inspector, in this window, of
 TARGET, an app in an `app-pane` as it returns it (or `nil`): Pick, then a press
 on the app in the pane, says what the widget there is, and the inspector

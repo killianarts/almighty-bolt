@@ -14,6 +14,9 @@ are not listed.
 
 ### Added
 
+- The studio's Debug is laid out as the prototype's, from what the app on the canvas was given and keeps: its events and the changes to its state, each with its frame, the last first at the foot; its frames' times over the canvas, one picked by a press on an event or along the line under them; its state as it last changed, what its screen means, and whether every control has a name and its text is easy to read; and below, the frame picked, its build, layout and paint, and what came in it, with the REPL behind it ([0.3](docs/releases/dev.md#debug-as-the-prototype-lays-it-out)).
+- `semantic-tree`: what an app in an app pane's screen means, as a screen reader is told it ([0.3](docs/releases/dev.md#debug-as-the-prototype-lays-it-out)).
+- `app-pane-events`, `app-pane-changes` and `app-pane-frame-number`: the events given to an app in an app pane, as a replay script writes them, each with the frame it came in, and the changes to what it keeps with `session-let`, each with the frame it was seen after ([0.3](docs/releases/dev.md#debug-as-the-prototype-lays-it-out)).
 - The studio's Theme is laid out as the prototype's: the seeds and the type and size on the left, the preview in the middle, and what is worked out, how readable it is and the definition on the right, with the themes there are along the bottom in place of the bottom panel, to start from one ([0.3](docs/releases/dev.md#theme-as-the-prototype-lays-it-out)).
 - `slider` takes `:style :line`: a hairline drawn over to an upright bar ([0.3](docs/releases/dev.md#theme-as-the-prototype-lays-it-out)).
 - The sign-in example has the prototype's theme, `:flight-manual` ([0.3](docs/releases/dev.md#theme-as-the-prototype-lays-it-out)).

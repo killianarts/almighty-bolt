@@ -67,7 +67,9 @@ function draws itself there (a word that can be pressed)."
     (:inspect-heading "App" "アプリ") (:agent-pane-heading "Agent" "エージェント")
     (:seeds-heading "Seeds" "種") (:type-heading "Type and size" "書体")
     (:worked-out-heading "Worked out" "派生") (:readability-heading "Readability" "可読性")
-    (:definition-heading "Definition" "定義"))
+    (:definition-heading "Definition" "定義") (:changes-heading "State" "差分")
+    (:semantics-heading "Semantic tree" "意味") (:access-heading "Accessibility" "アクセス")
+    (:timeline-heading "Timeline" "タイムライン"))
   "The studio's sections: each heading's id, its title and its kana. A heading not here is called
 what it is given.")
 
@@ -80,7 +82,8 @@ what it is given.")
     (:agent-pane . :agent-pane-heading) (:repl-pane . :repl-heading)
     (:problems-pane . :problems-heading) (:frames-pane . :frames-heading)
     (:events-pane . :events-heading) (:agent-log-pane . :agent-heading)
-    (:seeds-pane . :seeds-heading) (:derived-pane . :worked-out-heading))
+    (:seeds-pane . :seeds-heading) (:derived-pane . :worked-out-heading)
+    (:timeline-pane . :timeline-heading) (:watch-pane . :changes-heading))
   "The heading of each of the studio's panes, which its tab draws (see PANE-TAB): what is in the pane
 does not draw it again.")
 
@@ -227,24 +230,27 @@ draws, the value and where it comes from, with a line under it. Returns what DRA
   (let ((folder (car (last (pathname-directory file)))))
     (format nil "~@[~a/~]~a" (and (stringp folder) folder) (file-namestring file))))
 
-(defun rail (mode about &key theme)
+(defun rail (mode about &key theme frame)
   "The rail down the left of the studio: whether a view is live, as the title bar's dot, and the
 MODE, the view and how many widgets it has, or in Wire how many of them its code wires (as ABOUT,
-the GUI designer's, says), or in Theme the name of the THEME being made, turned to read upwards."
+the GUI designer's, says), or in Debug the FRAME looked at, or in Theme the name of the THEME being
+made, turned to read upwards."
   (bolt:panel (:id :rail :color :background :radius 0 :width 36 :min-height 0)
     (bolt:column (:id :rail-column :fill t :cross-align :center :gap 12)
       (bolt:spacer)
       (bolt:panel (:id :rail-dot :radius 4 :width 8 :height 8
                    :color (if (getf about :live) (studio-theme:tool-color :ok) (studio-theme:tool-color :line-strong))))
-      (bolt:label (caps (if (eq mode :theme)
-                            (format nil "theme ~a ~s" +separator+ theme)
-                            (format nil "~a ~a view ~a ~a ~:[~d widget~:p~;~d wire~:p~]"
+      (bolt:label (caps (case mode
+                          (:theme (format nil "theme ~a ~s" +separator+ theme))
+                          (:debug (format nil "debug ~a view ~a~@[ ~a frame ~d~]" +separator+
+                                          (getf about :name) (and frame +separator+) frame))
+                          (t (format nil "~a ~a view ~a ~a ~:[~d widget~:p~;~d wire~:p~]"
                                     (symbol-name mode) +separator+
                                     (getf about :name) +separator+
                                     (eq mode :wire)
                                     (if (eq mode :wire)
                                         (or (getf about :wires) 0)
-                                        (length (getf about :ids))))))
+                                        (length (getf about :ids)))))))
                   :id :rail-words :font +small+ :color :dim-text :turn :up)
       (bolt:spacer))))
 

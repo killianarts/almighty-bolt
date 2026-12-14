@@ -1,6 +1,7 @@
 (defpackage #:almighty-bolt/ui/app-pane
   (:use #:cl)
   (:local-nicknames (#:event #:almighty-bolt/event)
+                    (#:script #:almighty-bolt/replay/script)
                     (#:dl #:almighty-bolt/display-list)
                     (#:app-instance #:almighty-bolt/app-instance)
                     (#:kept #:almighty-bolt/kept)
@@ -20,6 +21,9 @@
            #:app-pane-frames
            #:app-pane-variables
            #:app-pane-last-press
+           #:app-pane-events
+           #:app-pane-changes
+           #:app-pane-frame-number
            #:set-app-pane-variable
            #:pin-app-pane-variable
            #:settle-app-pane
@@ -115,6 +119,10 @@ ZOOMED, the same at the pane's zoom, which draws."
 
 (defconstant +frames-kept+ 120 "How many of the inner app's frames an app pane keeps the times of.")
 
+(defconstant +events-kept+ 500
+  "How many of the events given to the inner app, and of the changes to what it keeps, an app pane
+keeps.")
+
 (defstruct (app-pane-state (:constructor make-app-pane-state ()))
   (constructor nil)
   (instance nil)
@@ -143,6 +151,13 @@ ZOOMED, the same at the pane's zoom, which draws."
   (frames-count 0 :type fixnum)
   ;; How many frames the inner app has drawn.
   (frame-number 0 :type fixnum)
+  ;; The last events given to the inner app, each (frame . form), and how many there have been;
+  ;; the last changes to what its STATE-LETs keep, each (frame name occurrence old new); and what
+  ;; each kept at the last frame, by (name . occurrence). The newest of each first.
+  (events '())
+  (event-count 0 :type fixnum)
+  (changes '())
+  (last-values (make-hash-table :test 'equal))
   ;; The last press on each widget of a view the inner app draws, by (view . id): the number of
   ;; the frame it came in and the universal time it came at.
   (presses (make-hash-table :test 'equal)))
@@ -163,7 +178,31 @@ ZOOMED, the same at the pane's zoom, which draws."
                                                   +frames-kept+)
           (app-pane-state-frames-count state) (min +frames-kept+
                                                    (1+ (app-pane-state-frames-count state))))
-    (incf (app-pane-state-frame-number state))))
+    (incf (app-pane-state-frame-number state))
+    (note-changes state)))
+
+(defun keep-last (list)
+  "LIST, newest first, with no more than +EVENTS-KEPT+ of it."
+  (if (> (length list) +events-kept+)
+      (subseq list 0 +events-kept+)
+      list))
+
+(defun note-changes (state)
+  "Note each variable the inner app keeps whose value is not what it was at the last frame (by
+EQUAL: a value changed in place, a list pushed onto destructively, is not seen to change)."
+  (let ((last (app-pane-state-last-values state))
+        (frame (app-pane-state-frame-number state))
+        (changed nil))
+    (dolist (variable (kept:kept-variables (app-pane-state-kept state)))
+      (let* ((key (cons (getf variable :name) (getf variable :occurrence)))
+             (new (getf variable :value)))
+        (multiple-value-bind (old known) (gethash key last)
+          (when (and known (not (equal old new)))
+            (push (list frame (car key) (cdr key) old new) (app-pane-state-changes state))
+            (setf changed t))
+          (setf (gethash key last) new))))
+    (when changed
+      (setf (app-pane-state-changes state) (keep-last (app-pane-state-changes state))))))
 
 (defvar *pane-states* (views:make-weak-table)
   "The state of the pane each app in a pane is in, by the app.")
@@ -246,6 +285,37 @@ time it came at, as two values; NIL if it has not been pressed (or the app is in
          (press (and state (gethash (cons view id) (app-pane-state-presses state)))))
     (and press (values (car press) (cdr press)))))
 
+(defun app-pane-events (instance)
+  "The last events (as many as 500) given to INSTANCE, an app in an app pane, oldest first: each a
+list of the number of the frame it came in and the form a replay script writes it as, without its
+time ((:key :kind :down :logical-key #\\a), see SAVE-SCRIPT); and, as a second value, how many there
+have been. Only what the pane gave the app: a press that picks a widget in design mode is not one.
+NIL and 0 for an app in no pane."
+  (let ((state (and instance (gethash instance *pane-states*))))
+    (if state
+        (values (reverse (mapcar (lambda (event) (list (car event) (cdr event)))
+                                 (app-pane-state-events state)))
+                (app-pane-state-event-count state))
+        (values nil 0))))
+
+(defun app-pane-changes (instance)
+  "The last changes (as many as 500) to what INSTANCE, an app in an app pane, keeps with STATE-LET,
+oldest first: each a property list of :frame (the number of the frame the change was seen after),
+:name, :occurrence, :old and :new. A value is compared with the one before it by EQUAL, at each
+frame, so a value changed in place is not seen to change. NIL for an app in no pane."
+  (let ((state (and instance (gethash instance *pane-states*))))
+    (and state
+         (reverse (mapcar (lambda (change)
+                            (destructuring-bind (frame name occurrence old new) change
+                              (list :frame frame :name name :occurrence occurrence :old old :new new)))
+                          (app-pane-state-changes state))))))
+
+(defun app-pane-frame-number (instance)
+  "How many frames INSTANCE, an app in an app pane, has drawn: the number of its last frame, as
+APP-PANE-EVENTS, APP-PANE-CHANGES and APP-PANE-LAST-PRESS count them. NIL for an app in no pane."
+  (let ((state (and instance (gethash instance *pane-states*))))
+    (and state (app-pane-state-frame-number state))))
+
 (defun note-press (state x y)
   "Note a press at X, Y (in the inner app's points) on the widget of a view there, if there is one."
   (let ((inner-ui (inner-ui state)))
@@ -291,7 +361,13 @@ kept (INHERIT-STATE). If that fails, the one it has stays, and what went wrong i
         nil))))
 
 (defun deliver (state event)
-  "Give EVENT to the inner app."
+  "Give EVENT to the inner app, and note it, as a replay script has it, with the frame it comes in."
+  (let ((form (ignore-errors (script:event-form event))))
+    (when form
+      (incf (app-pane-state-event-count state))
+      (setf (app-pane-state-events state)
+            (keep-last (cons (cons (1+ (app-pane-state-frame-number state)) form)
+                             (app-pane-state-events state))))))
   (app-instance:handle-event (app-pane-state-instance state) event)
   t)
 

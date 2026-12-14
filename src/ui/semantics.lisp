@@ -18,7 +18,8 @@
            #:node-property
            #:find-nodes
            #:walk-nodes
-           #:box-facts))
+           #:box-facts
+           #:semantic-tree))
 
 (in-package #:almighty-bolt/ui/semantics)
 
@@ -431,6 +432,14 @@ that says what failed. Kept only as it is asked for, so that a frame allocates n
                              :unless (eq key :children) :append (list key value))
                        (list :children (append (getf node :children) floats)))
                node)))))
+
+(defun semantic-tree (app)
+  "What APP's screen means, as a screen reader and the machine interface are told it: a node (a
+property list of :id, :role, :name, :value, :state, :bounds and :children, each child a node), or
+NIL if it has drawn nothing yet. APP is an app in an app pane, as APP-PANE returns it (or NIL, for
+NIL): a tool that shows the app it runs (the studio's Debug) shows what it means. Its bounds are in
+the app's points."
+  (and app (core:accessibility-tree app)))
 
 (defun walk-nodes (function node)
   "Call FUNCTION on NODE and, depth first, on every node inside it."

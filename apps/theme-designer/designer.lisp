@@ -5,6 +5,7 @@
            #:designer-parts
            #:open-designer
            #:theme-source
+           #:+readability+
            #:*heading*
            #:*row*
            #:*small-font*
