@@ -399,12 +399,17 @@ a bar of three parts, the latest on the right, and the last in words."
                          (when frame
                            (setf debug-frame (if (eql frame debug-frame) nil frame))))
                        (events-pane ()
-                         (bolt:scroll (:id :events-scroll :flex 1)
+                         ;; At its foot, the last, as it comes, unless scrolled back.
+                         (bolt:scroll (:id :events-scroll :flex 1 :follow t)
                            (bolt:padding (:id :events-part :top 4 :bottom 12)
                              (pick-frame (debug:events-list *running* debug-frame)))))
                        (timeline-pane ()
+                         ;; Along the frames, the one at the line (not a pick taken back, as a
+                         ;; press on an event picked again is: a drag gives one frame many times).
                          (bolt:padding (:id :timeline-room :left 16 :right 16 :top 12 :bottom 12 :flex 1)
-                           (pick-frame (debug:timeline *running* debug-frame))))
+                           (let ((frame (debug:timeline *running* debug-frame)))
+                             (when frame
+                               (setf debug-frame frame)))))
                        (watch-pane ()
                          (bolt:scroll (:id :watch-scroll :flex 1)
                            (bolt:padding (:id :watch-part :left 20 :right 20 :top 4 :bottom 20)

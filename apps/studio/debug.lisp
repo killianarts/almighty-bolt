@@ -109,8 +109,8 @@ the frame it came in; those of the frame PICKED marked. Returns the frame of the
 
 (defun timeline (app picked)
   "APP's last frames, each a bar of its build, layout and paint, as tall as the longest is to the
-longest of them all, the PICKED (or the last) in red; a line along them to pick one; and its times.
-Returns the frame picked, or NIL."
+longest of them all, the PICKED (or the last) in red; a line along them to pick one; and its times,
+or that they are no longer kept. Returns the frame picked along the line, or NIL."
   (let* ((frames (frame-numbers app))
          (shown (frame-of app picked))
          (result nil))
@@ -141,7 +141,9 @@ Returns the frame picked, or NIL."
                            :id :frames-chart :flex 1))
             ;; Along them, the frame picked.
             (multiple-value-bind (value moved)
-                (bolt:slider (first shown) (first (first frames)) (first (car (last frames)))
+                ;; At the last kept, when the frame picked is no longer.
+                (bolt:slider (if shown (first shown) (first (car (last frames))))
+                             (first (first frames)) (first (car (last frames)))
                              :id :frame-picker :width 200 :flex 1 :style :line
                              :tooltip "The frame to look at")
               (when moved

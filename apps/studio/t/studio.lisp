@@ -1839,4 +1839,12 @@ its spaces, with START."
         (m:click session :name change)
         (assert-true (search (format nil "FRAME ~a " frame) (name-of session :frames-summary)))
         (assert-true (search (format nil "FRAME ~a" frame) (name-of session :rail-words)))
+        (assert-equal (format nil "FRAME ~a" frame) (name-of session :frame-pane))
+        ;; Worked on until that frame's times are no longer kept: the studio goes on, and says so.
+        (multiple-value-bind (px py) (core:lookup-target (screen-app screen) :running)
+          (dotimes (i 125)
+            (pointer screen :move (+ px 10 (mod i 40)) (+ py 10))
+            (draw screen)))
+        (assert-true (search (format nil "FRAME ~a ■ ITS TIMES ARE NO LONGER KEPT" frame)
+                             (name-of session :frames-summary)))
         (assert-equal (format nil "FRAME ~a" frame) (name-of session :frame-pane))))))
