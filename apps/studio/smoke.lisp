@@ -139,8 +139,9 @@
         ;; the bar's edge, where a press lands on the pane beside it), half as large at 50%.
         (let* ((before (frame-of button))
                (zoom (m:find-node session :id :zoom))
-               (fits (<= (let ((last (third (s:node-property zoom :option-bounds))))
-                           (+ (first last) (third last)))
+               ;; The zoom, a dropdown in the bar, whole inside it.
+               (fits (<= (let ((bounds (s:node-bounds zoom)))
+                           (+ (first bounds) (third bounds)))
                          (let ((bar (s:node-bounds (m:find-node session :id :canvas-bar))))
                            (+ (first bar) (third bar)))))
                (factor (if fits 2 1/2)))
