@@ -1,29 +1,16 @@
 (defpackage #:almighty-bolt
   (:use)
-  (:local-nicknames (#:app #:almighty-bolt/app)
-                    (#:core #:almighty-bolt/internals)
-                    (#:ui #:almighty-bolt/ui/ui)
-                    (#:widgets #:almighty-bolt/ui/widgets)
-                    (#:drag #:almighty-bolt/ui/drag)
-                    (#:split #:almighty-bolt/ui/split)
-                    (#:tree #:almighty-bolt/ui/tree)
-                    (#:dock #:almighty-bolt/ui/dock)
-                    (#:app-pane #:almighty-bolt/ui/app-pane)
-                    (#:inspector-pane #:almighty-bolt/machine/inspector-pane)
-                    (#:catalogue #:almighty-bolt/ui/catalogue)
-                    (#:views #:almighty-bolt/ui/views)
-                    (#:design-surface #:almighty-bolt/ui/design-surface)
-                    (#:theme #:almighty-bolt/ui/theme)
-                    (#:immediate #:almighty-bolt/ui/immediate))
   (:import-from #:almighty-bolt/app
                 #:run-app
                 #:open-app
                 #:close-app
                 #:open-window
                 #:close-window
-                #:state)
+                #:state
+                #:reset-state)
   (:import-from #:almighty-bolt/internals
                 #:session-let
+                #:session-let*
                 #:pack-color
                 #:push-rect
                 #:push-rounded-rect
@@ -33,22 +20,39 @@
                 #:push-unclip
                 #:context-font
                 #:context-measure
+                #:context-break-lines
                 #:context-push-text
                 #:context-push-image
+                #:context-width
+                #:context-height
+                #:context-scale
+                #:context-clipboard-text
+                #:context-set-clipboard-text
+                #:+cursors+
+                #:image-p
                 #:make-image
                 #:image-width
                 #:image-height
+                #:image-pixel-width
+                #:image-pixel-height
+                #:image-scale
                 #:context-caret-x
                 #:context-index-at-x
+                #:context-caret-rect
                 #:key-event-kind
+                #:key-event-physical-key
                 #:key-event-logical-key
                 #:key-event-modifiers
+                #:key-event-repeat-p
                 #:modifier-down-p
+                #:shortcut-modifiers-p
+                #:command-modifiers-p
                 #:+modifier-alt+
                 #:+modifier-control+
                 #:+modifier-shift+
                 #:+modifier-super+
                 #:+modifier-shortcut+
+                #:+modifier-word+
                 #:+key-delete-forward+
                 #:+key-down+
                 #:+key-end+
@@ -60,46 +64,52 @@
                 #:+key-up+
                 #:+points-per-line+
                 #:set-text-input-caret
+                #:text-state
                 #:make-text-state
                 #:edit-text
                 #:text-state-string
                 #:text-state-caret
+                #:text-state-anchor
                 #:text-state-selection-p
                 #:text-state-selection-start
-                #:text-state-selection-end)
+                #:text-state-selection-end
+                #:text-state-selected-string
+                #:text-state=
+                #:text-insert
+                #:text-delete-backward
+                #:text-delete-forward
+                #:text-move
+                #:text-select-all
+                #:text-place-caret
+                #:text-replace)
   (:import-from #:almighty-bolt/ui/ui
                 #:duplicate-id
-                #:duplicate-id-id)
+                #:duplicate-id-id
+                #:duplicate-id-kinds
+                #:duplicate-id-container)
   (:import-from #:almighty-bolt/ui/widgets
                 #:missing-id
+                #:missing-id-widget
                 #:label
                 #:paragraph
                 #:button
-                #:text-field
-                #:text-area
-                #:code-view
                 #:appearance
-                #:combo-box
                 #:slider
                 #:choice
                 #:checkbox
                 #:switch
                 #:tabs
                 #:spinner
-                #:dropdown
-                #:menu-button
-                #:context-menu
-                #:popover
-                #:dialog
-                #:toast
                 #:shortcut
                 #:spacer
+                #:divider
+                #:on-change
+                #:sync
+                #:press-modifiers
                 #:build-again
                 #:grid
                 #:pressable
                 #:app-menu
-                #:open-file-dialog
-                #:save-file-dialog
                 #:list-box
                 #:progress
                 #:image
@@ -109,12 +119,29 @@
                 #:row
                 #:stack
                 #:padding
+                #:sized
                 #:panel
                 #:center
                 #:stage
                 #:scroll
                 #:lazy-list
                 #:with-theme)
+  (:import-from #:almighty-bolt/ui/text-widgets
+                #:text-field
+                #:text-area
+                #:code-view)
+  (:import-from #:almighty-bolt/ui/overlays
+                #:missing-anchor
+                #:missing-anchor-anchor
+                #:combo-box
+                #:dropdown
+                #:menu-button
+                #:context-menu
+                #:popover
+                #:dialog
+                #:toast
+                #:open-file-dialog
+                #:save-file-dialog)
   (:import-from #:almighty-bolt/ui/drag
                 #:drag-source
                 #:drop-target
@@ -125,6 +152,8 @@
                 #:tree)
   (:import-from #:almighty-bolt/ui/dock
                 #:dock
+                #:dock-panes
+                #:remove-pane
                 #:show-pane
                 #:place-pane
                 #:pane-group)
@@ -141,7 +170,18 @@
   (:import-from #:almighty-bolt/machine/inspector-pane
                 #:inspector-pane)
   (:import-from #:almighty-bolt/ui/semantics
-                #:semantic-tree)
+                #:semantic-tree
+                #:node-id
+                #:node-role
+                #:node-name
+                #:node-value
+                #:node-state
+                #:node-bounds
+                #:node-children
+                #:node-help
+                #:node-property
+                #:find-nodes
+                #:walk-nodes)
   (:import-from #:almighty-bolt/ui/catalogue
                 #:define-widget-entry)
   (:import-from #:almighty-bolt/ui/views
@@ -155,17 +195,24 @@
                 #:load-font-file
                 #:load-image)
   (:import-from #:almighty-bolt/image
-                #:image-too-large)
+                #:image-too-large
+                #:image-too-large-width
+                #:image-too-large-height
+                #:image-too-large-size)
   (:import-from #:almighty-bolt/ui/theme
                 #:theme
                 #:make-theme
                 #:define-theme
                 #:find-theme
+                #:current-theme
+                #:change-theme-setting
                 #:theme-names
                 #:theme-name
                 #:theme-setting
                 #:theme-color
+                #:theme-extra
                 #:theme-form
+                #:spaced
                 #:typeface
                 #:+font-roles+
                 #:+theme-settings+
@@ -173,6 +220,7 @@
                 #:+theme-colors+
                 #:+theme-sizes+
                 #:parse-color
+                #:unpack-color
                 #:color-hex
                 #:mix-colors
                 #:contrast-ratio)
@@ -181,35 +229,50 @@
                 #:ask-for-frame
                 #:current-context
                 #:this-window)
-  (:export #:run-app #:open-app #:close-app #:open-window #:close-window #:state
-           #:session-let
-           #:missing-id #:duplicate-id #:duplicate-id-id
+  (:export #:run-app #:open-app #:close-app #:open-window #:close-window #:state #:reset-state
+           #:session-let #:session-let*
+           #:missing-id #:missing-id-widget #:missing-anchor #:missing-anchor-anchor
+           #:duplicate-id #:duplicate-id-id #:duplicate-id-kinds #:duplicate-id-container
            #:label #:paragraph #:button #:text-field #:text-area #:code-view #:appearance #:combo-box #:slider #:choice #:checkbox
            #:switch #:tabs #:spinner #:dropdown #:menu-button #:context-menu #:popover
-           #:dialog #:toast #:shortcut #:spacer #:build-again #:grid #:pressable #:open-file-dialog #:save-file-dialog #:list-box
+           #:dialog #:toast #:shortcut #:spacer #:divider #:on-change #:sync #:press-modifiers
+           #:build-again #:grid #:pressable #:open-file-dialog #:save-file-dialog #:list-box
            #:progress #:canvas #:scrim #:design-surface #:*mark-color* #:*tag-font* #:app-menu #:drag-source #:drop-target #:dragging
-           #:split #:tree #:dock #:show-pane #:place-pane #:pane-group #:app-pane #:app-pane-frames
-           #:app-pane-variables #:app-pane-last-press #:app-pane-events #:app-pane-changes #:app-pane-frame-number #:set-app-pane-variable #:pin-app-pane-variable #:inspector-pane #:semantic-tree
+           #:split #:tree #:dock #:dock-panes #:remove-pane #:show-pane #:place-pane #:pane-group
+           #:app-pane #:app-pane-frames #:app-pane-variables #:app-pane-last-press #:app-pane-events
+           #:app-pane-changes #:app-pane-frame-number #:set-app-pane-variable #:pin-app-pane-variable
+           #:inspector-pane
+           #:semantic-tree #:node-id #:node-role #:node-name #:node-value #:node-state #:node-bounds
+           #:node-children #:node-help #:node-property #:find-nodes #:walk-nodes
            #:define-view #:view #:define-widget-entry
-           #:column #:row #:stack #:padding #:panel #:center #:stage #:scroll #:lazy-list
+           #:column #:row #:stack #:padding #:sized #:panel #:center #:stage #:scroll #:lazy-list
            #:typeface #:+font-roles+ #:load-font-file
-           #:image #:make-image #:load-image #:image-width #:image-height #:image-too-large
-           #:theme #:make-theme #:define-theme #:find-theme #:with-theme #:theme-names #:theme-name
-           #:theme-setting #:theme-color #:theme-form #:+theme-settings+ #:+theme-seeds+ #:+theme-colors+ #:+theme-sizes+
-           #:parse-color #:color-hex #:mix-colors #:contrast-ratio
-           #:now #:ask-for-frame #:current-context #:this-window
+           #:image #:image-p #:make-image #:load-image #:image-width #:image-height
+           #:image-pixel-width #:image-pixel-height #:image-scale
+           #:image-too-large #:image-too-large-width #:image-too-large-height #:image-too-large-size
+           #:theme #:make-theme #:define-theme #:find-theme #:current-theme #:change-theme-setting
+           #:with-theme #:theme-names #:theme-name #:theme-setting #:theme-color #:theme-extra
+           #:theme-form #:spaced #:+theme-settings+ #:+theme-seeds+ #:+theme-colors+ #:+theme-sizes+
+           #:parse-color #:unpack-color #:color-hex #:mix-colors #:contrast-ratio
+           #:now #:ask-for-frame #:current-context #:this-window #:+cursors+
            #:pack-color #:push-rect #:push-rounded-rect #:push-rounded-stroke #:push-shadow
            #:push-clip #:push-unclip
-           #:context-font #:context-measure #:context-push-text #:context-push-image #:context-caret-x
-           #:context-index-at-x
-           #:key-event-kind #:key-event-logical-key #:key-event-modifiers #:modifier-down-p
+           #:context-font #:context-measure #:context-break-lines #:context-push-text
+           #:context-push-image #:context-caret-x #:context-index-at-x #:context-caret-rect
+           #:context-width #:context-height #:context-scale
+           #:context-clipboard-text #:context-set-clipboard-text
+           #:key-event-kind #:key-event-physical-key #:key-event-logical-key #:key-event-modifiers
+           #:key-event-repeat-p #:modifier-down-p #:shortcut-modifiers-p #:command-modifiers-p
            #:+modifier-alt+ #:+modifier-control+ #:+modifier-shift+ #:+modifier-super+
-           #:+modifier-shortcut+
+           #:+modifier-shortcut+ #:+modifier-word+
            #:+key-delete-forward+ #:+key-down+ #:+key-end+ #:+key-home+ #:+key-left+
            #:+key-page-down+ #:+key-page-up+ #:+key-right+ #:+key-up+
            #:+points-per-line+ #:set-text-input-caret
-           #:make-text-state #:edit-text #:text-state-string #:text-state-caret
-           #:text-state-selection-p #:text-state-selection-start #:text-state-selection-end))
+           #:text-state #:make-text-state #:edit-text #:text-state-string #:text-state-caret
+           #:text-state-anchor #:text-state-selection-p #:text-state-selection-start
+           #:text-state-selection-end #:text-state-selected-string #:text-state=
+           #:text-insert #:text-delete-backward #:text-delete-forward #:text-move
+           #:text-select-all #:text-place-caret #:text-replace))
 
 ;;; The public face of the library: what a program that uses almighty-bolt writes, and nothing
 ;;; else. It defines nothing; every symbol is one that a file under src/ defines, imported and

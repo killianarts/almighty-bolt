@@ -8,6 +8,7 @@
            #:hit-target
            #:lookup-target
            #:accessibility-tree
+           #:accessibility-stamp
            #:app-menus
            #:inherit-state
            #:retire-app
@@ -49,6 +50,12 @@
            #:context-forget-glyphs
            #:no-text-support-operation
            #:context-font
+           #:context-font-metrics
+           #:context-face-cache
+           #:context-last-face
+           #:context-last-font
+           #:context-last-step
+           #:context-last-baseline
            #:context-measure
            #:context-break-lines
            #:context-caret-x
@@ -130,6 +137,14 @@ window has the keyboard: a vector of each menu's title then its items (see APP-M
 (defgeneric accessibility-tree (instance)
   (:documentation "The accessibility tree of the last settled frame, or NIL if there is none. The
 immediate app's is its semantic tree (see the ui's semantics); the default is NIL.")
+  (:method ((instance app-instance))
+    (declare (ignore instance))
+    nil))
+
+(defgeneric accessibility-stamp (instance)
+  (:documentation "A monotonic integer stamp that changes whenever INSTANCE's accessibility tree may
+have changed, or NIL if unknown. Allows screen-reader bridges to skip rebuilding items after
+unchanged frames.")
   (:method ((instance app-instance))
     (declare (ignore instance))
     nil))
@@ -232,6 +247,13 @@ within the frame. REQUESTER is what REQUEST-FRAME calls; the host replaces it."
   ;; The window the context draws in, as OPEN-WINDOW returns it (the host sets it to itself), so
   ;; that an app can name its own window (THIS-WINDOW); NIL for a context that no host made.
   (window nil)
+  ;; Cached UI face -> (font step baseline) table + 1-slot MRU, so text layout/paint skips
+  ;; generic dispatch and "Hg" measurements on every label.
+  (face-cache (make-hash-table :test 'eq) :read-only t)
+  (last-face nil)
+  (last-font nil)
+  (last-step 0f0 :type single-float)
+  (last-baseline 0f0 :type single-float)
   (phase-ns (make-array +phase-slots+ :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (*)) :read-only t))
 
@@ -241,11 +263,13 @@ the top left of the canvas that is being painted. After each build SETTLE-FRAME 
 where it now is, so the input method is given a place in the window even when the canvas has
 moved and was not painted again. Called outside a canvas's painter, the place is taken to be in
 the window. Does not allocate."
-  (declare (type single-float x y width height))
+  (declare (type real x y width height))
   (let ((local (context-text-input-local context))
-        (rect (context-text-input-rect context)))
-    (setf (aref local 0) x (aref local 1) y (aref local 2) width (aref local 3) height
-          (aref rect 0) x (aref rect 1) y (aref rect 2) width (aref rect 3) height
+        (rect (context-text-input-rect context))
+        (fx (float x 1f0)) (fy (float y 1f0))
+        (fw (float width 1f0)) (fh (float height 1f0)))
+    (setf (aref local 0) fx (aref local 1) fy (aref local 2) fw (aref local 3) fh
+          (aref rect 0) fx (aref rect 1) fy (aref rect 2) fw (aref rect 3) fh
           (context-text-input-canvas context) (context-painting context)
           (context-text-input-p context) t))
   nil)
@@ -379,6 +403,13 @@ system has no such font, a system font.")
   (:method ((context context) name size &optional weight tracking)
     (declare (ignore name size weight tracking))
     (no-text 'context-font)))
+
+(defgeneric context-font-metrics (context font)
+  (:documentation "The ascent and descent of FONT, in points, as two single-float values.")
+  (:method ((context context) font)
+    (multiple-value-bind (width ascent descent) (context-measure context font "Hg")
+      (declare (ignore width))
+      (values (float ascent 1f0) (float descent 1f0)))))
 
 (defgeneric context-measure (context font string)
   (:documentation "The width, ascent and descent of STRING in FONT, in points, as

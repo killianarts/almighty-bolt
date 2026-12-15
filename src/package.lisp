@@ -7,25 +7,6 @@
 
 (defpackage #:almighty-bolt/internals
   (:use #:cl)
-  (:local-nicknames (#:clock #:almighty-bolt/clock)
-                    (#:ring #:almighty-bolt/ring)
-                    (#:trace #:almighty-bolt/trace)
-                    (#:ring-summary #:almighty-bolt/ring-summary)
-                    (#:event #:almighty-bolt/event)
-                    (#:stats #:almighty-bolt/stats)
-                    (#:wheel-lock #:almighty-bolt/wheel-lock)
-                    (#:text-edit #:almighty-bolt/text-edit)
-                    (#:dl #:almighty-bolt/display-list)
-                    (#:image #:almighty-bolt/image)
-                    (#:app-instance #:almighty-bolt/app-instance)
-                    (#:kept #:almighty-bolt/kept)
-                    (#:settle #:almighty-bolt/settle)
-                    (#:script #:almighty-bolt/replay/script)
-                    (#:player #:almighty-bolt/replay/player)
-                    (#:recorder #:almighty-bolt/replay/recorder)
-                    (#:constraints #:almighty-bolt/layout/constraints)
-                    (#:layout-box #:almighty-bolt/layout/box)
-                    (#:flex #:almighty-bolt/layout/flex))
   (:import-from #:almighty-bolt/clock
                 #:nanoseconds
                 #:now-ns
@@ -232,6 +213,7 @@
                 #:hit-target
                 #:lookup-target
                 #:accessibility-tree
+                #:accessibility-stamp
                 #:app-menus
                 #:inherit-state
                 #:retire-app
@@ -270,6 +252,12 @@
                 #:no-text-support
                 #:no-text-support-operation
                 #:context-font
+                #:context-font-metrics
+                #:context-face-cache
+                #:context-last-face
+                #:context-last-font
+                #:context-last-step
+                #:context-last-baseline
                 #:context-measure
                 #:context-break-lines
                 #:context-caret-x
@@ -287,6 +275,7 @@
                 #:+cursors+)
   (:import-from #:almighty-bolt/kept
                 #:session-let
+                #:session-let*
                 #:kept-state
                 #:make-kept-state
                 #:call-with-kept-state
@@ -549,6 +538,7 @@
            #:hit-target
            #:lookup-target
            #:accessibility-tree
+           #:accessibility-stamp
            #:app-menus
            #:inherit-state
            #:retire-app
@@ -587,6 +577,12 @@
            #:no-text-support
            #:no-text-support-operation
            #:context-font
+           #:context-font-metrics
+           #:context-face-cache
+           #:context-last-face
+           #:context-last-font
+           #:context-last-step
+           #:context-last-baseline
            #:context-measure
            #:context-break-lines
            #:context-caret-x
@@ -612,6 +608,7 @@
            #:context-window
            #:+cursors+
            #:session-let
+           #:session-let*
            #:kept-state
            #:make-kept-state
            #:call-with-kept-state

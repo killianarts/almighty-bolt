@@ -42,7 +42,7 @@ all of it), in the order they were described: the screen, then the app's floats.
   (labels ((walk (box x y left top right bottom)
              (let ((x (+ x (box:box-x box))) (y (+ y (box:box-y box))))
                (funcall function box x y left top right bottom)
-               (if (member (box:box-kind box) '(:scroll :lazy-list))
+               (if (box:box-clips-p box)
                    (let ((left (max x left)) (top (max y top))
                          (right (min (+ x (box:box-w box)) right))
                          (bottom (min (+ y (box:box-h box)) bottom)))
@@ -53,7 +53,7 @@ all of it), in the order they were described: the screen, then the app's floats.
     (when (ui:ui-root ui)
       (walk (ui:ui-root ui) 0f0 0f0 -1f30 -1f30 1f30 1f30))
     (loop :for float :across (ui:ui-floats ui)
-          :unless (eq (box:box-kind float) :outline)
+          :unless (ui:float-spec-tool (box:box-data float))
             :do (walk float 0f0 0f0 -1f30 -1f30 1f30 1f30))))
 
 (defun box-at (ui px py)

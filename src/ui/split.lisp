@@ -35,12 +35,13 @@ middle is thin, and the rest is there to be pressed.")
     (setf (box:box-cross-align pane) :stretch)
     pane))
 
-(defun begin-split (id direction size flex width height &optional least)
+(defun begin-split (id direction size flex width height
+                    &optional least min-width min-height max-width max-height)
   "Open the split and its first pane. Returns the split, its state and the first pane."
   (let* ((ui ui:*ui*)
          (box (ui:open-box ui :split :id (or id (widgets:required-id 'split))))
          (state (ui:state-of ui (box:box-key box) #'make-split-state)))
-    (widgets:set-size-limits box width height nil nil nil nil)
+    (widgets:set-size-limits box width height min-width min-height max-width max-height)
     (setf (box:box-cross-align box) :stretch
           (box:box-fill box) t
           (box:box-n3 box) (if (eq direction :vertical) 1 0)
@@ -142,7 +143,7 @@ when there is again."
     size))
 
 (defmacro split ((&key id (direction :horizontal) (size 240) (min 80) max (keep :first) (flex 0)
-                   width height)
+                   width height min-width min-height max-width max-height)
                  first second)
   "Two panes, FIRST and SECOND, side by side (or with DIRECTION :VERTICAL one over the other), with a
 divider between them that the pointer drags and the arrow keys move. The first pane starts SIZE
@@ -155,10 +156,21 @@ smaller, leaving the other MIN, and it is its size again when there is room; the
 the one chosen. Each pane is a column, :FIRST and :SECOND by id, whose children are
 as wide as it is; what does not fit is cut at its edge. Returns how wide (or tall) the first pane is.
 FLEX, WIDTH and HEIGHT are the container's own. The :id is required: the size is kept by it."
-  (let ((box (gensym "BOX")) (state (gensym "STATE")) (pane (gensym "PANE")) (now (gensym "SIZE")))
-    `(multiple-value-bind (,box ,state ,pane)
-         (begin-split ,id ,direction ,size ,flex ,width ,height ,min)
-       ,first
-       (let ((,now (divide ,box ,state ,pane ,direction ,min ,max ,keep)))
-         ,second
-         (end-split ,now)))))
+  (let ((box (gensym "BOX")) (state (gensym "STATE")) (pane (gensym "PANE")) (now (gensym "SIZE"))
+        (dir (gensym "DIRECTION")) (least (gensym "MIN")) (done (gensym "DONE")))
+    `(let ((,dir ,direction)
+           (,least ,min)
+           (,done nil))
+       (multiple-value-bind (,box ,state ,pane)
+           (begin-split ,id ,dir ,size ,flex ,width ,height ,least
+                        ,min-width ,min-height ,max-width ,max-height)
+         (unwind-protect
+              (progn
+                ,first
+                (let ((,now (divide ,box ,state ,pane ,dir ,least ,max ,keep)))
+                  ,second
+                  (setf ,done t)
+                  (end-split ,now)))
+           (unless ,done
+             (ui:close-box ui:*ui*)
+             (ui:close-box ui:*ui*)))))))

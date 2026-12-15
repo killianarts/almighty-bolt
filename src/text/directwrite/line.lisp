@@ -19,6 +19,9 @@
            #:text-line-glyph-fonts
            #:text-line-xs
            #:text-line-ys
+           #:text-line-atlas
+           #:text-line-atlas-generation
+           #:text-line-atlas-indices
            #:measure-text
            #:caret-x
            #:index-at-x
@@ -55,7 +58,10 @@
   (xs (make-array 0 :element-type 'single-float)
    :type (simple-array single-float (*)) :read-only t)
   (ys (make-array 0 :element-type 'single-float)
-   :type (simple-array single-float (*)) :read-only t))
+   :type (simple-array single-float (*)) :read-only t)
+  (atlas nil)
+  (atlas-generation -1 :type fixnum)
+  (atlas-indices nil :type (or null (simple-array fixnum (*)))))
 
 (declaim (inline line-utf16 line-lisp))
 (defun line-utf16 (line index)

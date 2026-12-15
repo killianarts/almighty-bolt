@@ -313,14 +313,7 @@ in that file as it is now: two values, the line NIL if the form is not found the
 from a file wires it."
   (let ((file (wiring-file name)))
     (when file
-      (values file
-              (ignore-errors
-               (with-open-file (in file)
-                 (loop :for line = (read-line in nil)
-                       :for number :from 1
-                       :while line
-                       :when (view-form-on-line-p line name)
-                         :return number)))))))
+      (values file (form-line file name)))))
 
 (defun draw-view (name id spec wires)
   (let ((form (or (find-view name)
@@ -378,6 +371,8 @@ defined then is a style warning, and the wiring is checked when the view is draw
                (wired '()))
           (when (find wire-id spec :key #'first)
             (error "~s is wired twice in one VIEW." wire-id))
+          (unless (evenp (length (cddr clause)))
+            (error "~s has an odd number of wiring arguments: expected (kind id key value ...)." clause))
           (loop :for (key value) :on (cddr clause) :by #'cddr
                 ;; :value is the place a widget that holds a value shows and sets, even where it
                 ;; also names one of its options (a slider's).

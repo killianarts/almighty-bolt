@@ -46,11 +46,10 @@
                 (when (bolt:button "Redo" :id :redo :enabled (model:drawing-can-redo-p drawing))
                   (setf drawing (model:drawing-redo drawing))))
               (dolist (event (bolt:canvas 388 260 #'draw :id :canvas))
-                (ecase (first event)
+                (case (first event)
                   (:press (press (second event) (third event) (fourth event)))
                   ((:move :drag) (hover (second event) (third event)))
-                  (:exit (setf hot nil))
-                  ((:release :key :wheel) nil)))))
+                  (:exit (setf hot nil))))))
           (when adjusting
             (bolt:stack ()
               (when (bolt:scrim :id :scrim)

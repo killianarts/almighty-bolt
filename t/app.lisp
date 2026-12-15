@@ -863,7 +863,7 @@ at the start, and a button under where the popovers' catchers are that counts it
 (defparameter +every-call+
   ;; Each widget, container and function of the library whose call the gallery shows, under it.
   '(label paragraph button menu-button text-field combo-box text-area slider choice dropdown checkbox
-    switch spinner list-box progress canvas scrim spacer row column stack padding panel center grid
+    switch spinner list-box progress canvas scrim spacer divider row column stack padding sized panel center grid
     pressable scroll lazy-list context-menu popover dialog toast open-file-dialog save-file-dialog
     image code-view))
 
@@ -1681,7 +1681,9 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
               (screen-reader:bridge-announcer bridge) (lambda (view text)
                                                (declare (ignore view))
                                                (push text (reader-spoken reader)))
-              (screen-after-draw screen) (lambda () (screen-reader:frame-presented bridge)))
+              (screen-after-draw screen)
+              (lambda ()
+                (screen-reader:frame-presented bridge (core:accessibility-stamp (screen-app screen)))))
         (window:set-content-view window (reader-view reader))
         (unwind-protect (funcall function reader)
           (setf (screen-after-draw screen) nil)
@@ -2094,6 +2096,27 @@ screen reader was given are taken away and their places are used again."
             (lambda () (core:accessibility-tree (screen-app screen))))
       (click screen :count-button)
       (assert-equal "2" (says (element-named reader :count) :value)))))
+
+#+darwin
+(define-test an-unchanged-frame-does-not-rebuild-the-accessibility-tree ()
+  (let ((screen (show 'counter:make-counter)))
+    (with-reader (reader screen)
+      (let* ((bridge (reader-bridge reader))
+             (builds 0))
+        ;; Present one frame through the bridge so its current stamp is recorded.
+        (draw screen)
+        (assert-equal "0" (says (element-named reader :count) :value))
+        (setf (screen-reader:bridge-tree bridge)
+              (lambda ()
+                (incf builds)
+                (core:accessibility-tree (screen-app screen))))
+        ;; Drawing an unchanged frame must not rebuild the semantic tree.
+        (draw screen)
+        (assert-eql 0 builds)
+        ;; Interaction that changes state must rebuild the semantic tree.
+        (click screen :count-button)
+        (assert-true (plusp builds))
+        (assert-equal "1" (says (element-named reader :count) :value))))))
 
 ;;; --- the other widgets ---
 
@@ -7211,7 +7234,9 @@ the frames that follow: what the host's press does."
           (screen-reader:bridge-announcer bridge) (lambda (target text)
                                                     (declare (ignore target))
                                                     (push text (reader-spoken reader)))
-          (screen-after-draw screen) (lambda () (screen-reader:frame-presented bridge)))
+          (screen-after-draw screen)
+          (lambda ()
+            (screen-reader:frame-presented bridge (core:accessibility-stamp (screen-app screen)))))
     (unwind-protect (funcall function reader)
       (setf (screen-after-draw screen) nil)
       (uia:release-bridge bridge))))

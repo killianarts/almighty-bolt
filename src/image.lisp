@@ -12,13 +12,16 @@
            #:image-width
            #:image-height
            #:image-pixels
-           #:image-too-large))
+           #:image-too-large
+           #:image-too-large-width
+           #:image-too-large-height
+           #:image-too-large-size))
 
 (in-package #:almighty-bolt/image)
 
 ;;; An image is its pixels, kept in the Lisp image until the renderer first draws it and copies
 ;;; them to the GPU, where they stay. Each image made has an id of its own, by which a renderer
-;;; finds it again, so an image is made once (at top level, or kept with STATE-LET) and drawn as
+;;; finds it again, so an image is made once (at top level, or kept with SESSION-LET) and drawn as
 ;;; often as wanted: one made every frame would be copied to the GPU every frame.
 ;;;
 ;;; The pixels are red, green, blue and alpha, a byte each, row by row from the top, with red,

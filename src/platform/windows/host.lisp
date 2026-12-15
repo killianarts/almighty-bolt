@@ -18,6 +18,7 @@
                     (#:image-atlas #:almighty-bolt/render/d3d11/image-atlas)
                     (#:atlas #:almighty-bolt/render/d3d11/glyph-atlas)
                     (#:draw #:almighty-bolt/render/draw-text)
+                    (#:host-context #:almighty-bolt/render/host-context)
                     (#:font #:almighty-bolt/text/directwrite/font)
                     (#:line #:almighty-bolt/text/directwrite/line))
   (:export #:win-host
@@ -46,12 +47,10 @@
 
 ;;; --- the context, with text from DirectWrite and images from the renderer's atlas ---
 
-(defstruct (win-context (:include app-instance:context)
+(defstruct (win-context (:include host-context:render-context)
                         (:constructor make-win-context (&key width height scale requester renderer)))
   "A context whose text operations are answered by DirectWrite, and whose images go into the
 Direct3D renderer's image atlas. FONTS keeps the fonts made, by name and then by size."
-  (renderer nil :read-only t)
-  (fonts (make-hash-table :test 'equal) :read-only t)
   ;; True for the context of a host with a window, which uses the system's clipboard; any other keeps
   ;; what is copied to itself, as a test's context does.
   (windowed nil))
@@ -66,37 +65,6 @@ Direct3D renderer's image atlas. FONTS keeps the fonts made, by name and then by
       (clipboard:set-clipboard-text string)
       (call-next-method)))
 
-(defmethod app-instance:context-font ((context win-context) name size &optional weight tracking)
-  (let ((fonts (win-context-fonts context))
-        (weight (or weight :regular))
-        (tracking (or tracking 0)))
-    (multiple-value-bind (entries present) (gethash name fonts)
-      ;; By name, then by size, weight (as given: :bold and 700 are kept apart, which costs a font)
-      ;; and tracking, so that asking again allocates nothing (as the Mac's context does).
-      (or (loop :for (key . font) :in entries
-                :when (and (= (first key) size) (eql (second key) weight) (= (third key) tracking))
-                  :return font)
-          (let ((font (font:make-font name size weight tracking)))
-            ;; The caller's string may change later, so keep a copy as the key.
-            (setf (gethash (if present name (copy-seq name)) fonts)
-                  (acons (list size weight tracking) font entries))
-            font)))))
-
-(defmethod app-instance:context-measure ((context win-context) font string)
-  (line:measure-text font string))
-
-(defmethod app-instance:context-break-lines ((context win-context) font string width)
-  (line:break-lines font string width))
-
-(defmethod app-instance:context-caret-x ((context win-context) font string index)
-  (line:caret-x (line:get-line font string) index))
-
-(defmethod app-instance:context-index-at-x ((context win-context) font string x)
-  (line:index-at-x (line:get-line font string) x))
-
-(defmethod app-instance:context-caret-rect ((context win-context) font string index)
-  (line:caret-rect (line:get-line font string) index))
-
 (defmethod app-instance:context-forget-glyphs ((context win-context))
   ;; Nothing waits, as the Mac's must for the frame before: Direct3D runs the commands of the device's
   ;; context in order, so the textures are emptied after the frames already handed to it have read
@@ -104,11 +72,6 @@ Direct3D renderer's image atlas. FONTS keeps the fonts made, by name and then by
   (let ((renderer (win-context-renderer context)))
     (atlas:clear-glyph-atlas (renderer:renderer-atlas renderer))
     (image-atlas:clear-image-atlas (renderer:renderer-images renderer))))
-
-(defmethod app-instance:context-push-text ((context win-context) display-list font string x baseline color
-                                           &optional turn)
-  (draw:push-line display-list (renderer:renderer-atlas (win-context-renderer context))
-                  (line:get-line font string) (float x 1f0) (float baseline 1f0) color turn))
 
 (defmethod app-instance:context-push-image ((context win-context) display-list image x y width height
                                             &key tint (opacity 1))
@@ -257,7 +220,8 @@ scale text must be drawn at)."
         (window:set-window-menus window (app-instance:app-menus (host:host-app host)))
         ;; What a screen reader reads may have changed.
         (when (win-host-bridge host)
-          (screen-reader:frame-presented (win-host-bridge host)))
+          (screen-reader:frame-presented
+           (win-host-bridge host) (app-instance:accessibility-stamp (host:host-app host))))
         (device:report-debug-messages device)))))
 
 ;;; --- a window ---

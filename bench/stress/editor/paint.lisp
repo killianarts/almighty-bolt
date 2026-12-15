@@ -41,6 +41,22 @@ window."
       (let ((baseline (+ (/ (- model:+line-height+ (+ ascent descent)) 2) ascent)))
         (bolt:push-rect list x y model:+editor-width+ model:+editor-height+ +ground+)
         (bolt:push-rect list x y model:+gutter-width+ model:+editor-height+ +gutter+)
+        ;; Draw all gutter numbers first (unclipped), then clip the text area once for all visible
+        ;; lines instead of splitting draw calls per line.
+        (dotimes (slot model:+visible-lines+)
+          (let ((line (+ top slot))
+                (row-y (+ y (* slot model:+line-height+))))
+            (when (< line (model:document-line-count document))
+              (let ((number (model:line-number-text (1+ line))))
+                (when (= line caret-line)
+                  (bolt:push-rect list (+ x model:+gutter-width+) row-y (- model:+editor-width+ model:+gutter-width+)
+                                  model:+line-height+ +current+))
+                (bolt:context-push-text context list number-font number
+                                        (- (+ x model:+gutter-width+) 10
+                                           (bolt:context-measure context number-font number))
+                                        (+ row-y baseline) (if (= line caret-line) +text+ +dim+))))))
+        (bolt:push-clip list (+ x model:+gutter-width+) y (- model:+editor-width+ model:+gutter-width+)
+                        model:+editor-height+)
         (dotimes (slot model:+visible-lines+)
           (let ((line (+ top slot))
                 (row-y (+ y (* slot model:+line-height+))))
@@ -52,18 +68,7 @@ window."
                      (shown (if composing
                                 (concatenate 'string (subseq string 0 column) marked
                                              (subseq string column))
-                                string))
-                     (number (model:line-number-text (1+ line))))
-                (when (= line caret-line)
-                  (bolt:push-rect list (+ x model:+gutter-width+) row-y (- model:+editor-width+ model:+gutter-width+)
-                                  model:+line-height+ +current+))
-                ;; The gutter holds the number of the line, against the text.
-                (bolt:context-push-text context list number-font number
-                                        (- (+ x model:+gutter-width+) 10
-                                           (bolt:context-measure context number-font number))
-                                        (+ row-y baseline) (if (= line caret-line) +text+ +dim+))
-                (bolt:push-clip list (+ x model:+gutter-width+) row-y (- model:+editor-width+ model:+gutter-width+)
-                                model:+line-height+)
+                                string)))
                 (when (and (model:selection-p document) (not composing)
                            (< (model:selection-start document) (1+ (model:line-end document line)))
                            (> (model:selection-end document) start))
@@ -81,7 +86,6 @@ window."
                         (right (bolt:context-caret-x context font shown (+ column (length marked)))))
                     (bolt:push-rect list (+ text-x left) (+ row-y baseline 2) (- right left) 1f0
                                     +marked+)))
-                (bolt:push-unclip list)
                 (when (= line caret-line)
                   (let ((at (bolt:context-caret-x context font shown
                                                   (+ column (if composing
@@ -90,6 +94,7 @@ window."
                     (setf caret-x (+ text-x at)
                           caret-y (+ row-y 2))
                     (bolt:push-rect list caret-x caret-y 1.5f0 (- model:+line-height+ 4) +caret+)))))))
+        (bolt:push-unclip list)
         ;; Where the input method puts its window: at the caret, or at the top if it is not shown.
         (bolt:set-text-input-caret context
                                    (- (or caret-x text-x) x)

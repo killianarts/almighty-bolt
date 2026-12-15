@@ -1,0 +1,863 @@
+(defpackage #:almighty-bolt/ui/text-widgets
+  (:use #:cl)
+  (:local-nicknames (#:box #:almighty-bolt/ui/box)
+                    (#:ui #:almighty-bolt/ui/ui)
+                    (#:core #:almighty-bolt/internals)
+                    (#:theme #:almighty-bolt/ui/theme)
+                    (#:widgets #:almighty-bolt/ui/widgets))
+  (:export #:text-field
+           #:text-area
+           #:code-view
+           #:field-state
+           #:field-state-state
+           #:field-state-view-start
+           #:field-state-placeholder
+           #:area-state
+           #:area-state-state
+           #:area-state-offset
+           #:area-state-lines
+           #:area-lines
+           #:area-line-of
+           #:area-line-height
+           #:area-state-generation
+           #:area-state-inner-width
+           #:area-state-inner-height
+           #:area-state-numbered
+           #:area-state-gutter
+           #:area-state-marks
+           #:area-state-placeholder
+           #:area-state-read-only
+           #:area-left
+           #:area-gutter
+           #:editable-marked-selection
+           #:editable-marked-selection-length
+           #:shown-text-state
+           #:marked-range))
+
+(in-package #:almighty-bolt/ui/text-widgets)
+
+;;; --- copy, cut and paste ---
+
+(defun one-line (text)
+  "TEXT with each line break in it (a return, a line feed, or the two together) made a space."
+  (with-output-to-string (out)
+    (let ((after-return nil))
+      (loop :for character :across text
+            :do (cond ((char= character #\Return) (write-char #\Space out) (setf after-return t))
+                      ((char= character #\Linefeed)
+                       (unless after-return (write-char #\Space out))
+                       (setf after-return nil))
+                      (t (write-char character out) (setf after-return nil)))))))
+
+(defun newlines (text)
+  "TEXT with each line break in it (a return, a line feed, or the two together) made a line feed."
+  (if (not (find #\Return text))
+      text
+      (with-output-to-string (out)
+        (loop :for i :from 0 :below (length text)
+              :for character = (char text i)
+              :do (cond ((char/= character #\Return) (write-char character out))
+                        ((and (< (1+ i) (length text)) (char= (char text (1+ i)) #\Linefeed)))
+                        (t (write-char #\Linefeed out)))))))
+
+(defun clipboard-edit (state event context &key single-line)
+  "What the key EVENT does to the text STATE if it is Command-C, Command-X or Command-V, as two
+values: the new state, and true if it was one of them. Copy and cut take the selection, and do
+nothing without one; paste puts the clipboard's text in place of the selection, with its line breaks
+made spaces if SINGLE-LINE and line feeds if not."
+  (let ((key (core:key-event-logical-key event))
+        (modifiers (core:key-event-modifiers event)))
+    (if (not (and (eq (core:key-event-kind event) :down)
+                  (characterp key)
+                  (core:shortcut-modifiers-p modifiers)
+                  (member key '(#\c #\x #\v) :test #'char-equal)))
+        (values state nil)
+        (values (cond ((char-equal key #\v)
+                       (let ((text (core:context-clipboard-text context)))
+                         (if text
+                             (core:text-insert state (if single-line (one-line text) (newlines text)))
+                             state)))
+                      ((not (core:text-state-selection-p state)) state)
+                      (t (core:context-set-clipboard-text context (core:text-state-selected-string state))
+                         (if (char-equal key #\x) (core:text-insert state "") state)))
+                t))))
+
+;;; --- a line of editable text ---
+
+;;; --- undo ---
+;;;
+;;; Text that is edited keeps what it was before each edit, to be put back by Command-Z (and taken
+;;; again by Command-Shift-Z). A run of typing is one edit, and so is a run of deleting, as in a Mac
+;;; app; any other edit (a paste, a cut, a Return) is one of its own, and a press of the pointer or a
+;;; key that only moves the caret ends a run. Text the app gives instead of what was edited starts
+;;; the history again.
+
+(defconstant +undo-limit+ 100 "The most edits that can be undone.")
+
+(defstruct (editable (:include widgets:text-press) (:constructor nil))
+  ;; The states before each edit, the latest first, and the states undone, the latest first.
+  (undo '() :type list)
+  (redo '() :type list)
+  ;; :typing or :deleting while a run of them goes on, which the next of the same kind joins.
+  (run nil)
+  ;; What the input method is composing (MARKED), or NIL: shown at the caret, underlined, but not
+  ;; in the text until it is committed. The part of it that the input method has selected (the
+  ;; clause it is converting) starts at MARKED-SELECTION and is MARKED-SELECTION-LENGTH long.
+  (marked nil :type (or null string))
+  (marked-selection 0 :type fixnum)
+  (marked-selection-length 0 :type fixnum))
+
+(defun forget-edits (editable)
+  (setf (editable-undo editable) '()
+        (editable-redo editable) '()
+        (editable-run editable) nil
+        (editable-marked editable) nil))
+
+;;; --- text from the input method ---
+;;;
+;;; While an editable text has the keyboard it says so to the context, with where its caret is in
+;;; the window (SAY-TEXT-INPUT-CARET), and a window then sends what is typed through the system's
+;;; input method: text comes as text events (a letter, an accent made with a dead key, a character
+;;; chosen from a palette), and keys that are commands (an arrow, Return, Delete) as keys. What the
+;;; input method composes (the reading of Japanese or Chinese before it is converted) comes as
+;;; composition events: it is shown at the caret, underlined, and goes into the text only when it is
+;;; committed, which is one edit to undo. The app is given only text that is committed.
+
+(defun shown-text-state (editable state)
+  "The text STATE of EDITABLE as it is shown: with what the input method is composing at the caret,
+and the caret where the input method has it in that."
+  (let ((marked (editable-marked editable)))
+    (if (null marked)
+        state
+        (let ((at (core:text-state-caret state))
+              (string (core:text-state-string state)))
+          (core:make-text-state (concatenate 'string (subseq string 0 at) marked (subseq string at))
+                                :caret (+ at (editable-marked-selection editable)))))))
+
+(defun marked-range (editable state)
+  "Where what the input method composes is in the text of EDITABLE as it is shown (SHOWN-TEXT-STATE
+of STATE): its start and end, and the start and end of the part the input method has selected; NIL
+if nothing is being composed."
+  (let ((marked (editable-marked editable)))
+    (when marked
+      (let* ((at (core:text-state-caret state))
+             (from (+ at (editable-marked-selection editable))))
+        (values at (+ at (length marked))
+                from (+ from (editable-marked-selection-length editable)))))))
+
+(defun type-input (editable state event single-line)
+  "What EVENT, text that the input method gives or a step of what it composes, does to the text
+STATE of EDITABLE, as two values: the new state and T. Only text that is committed goes into the
+state; what is composed is kept in EDITABLE until then. Line breaks are made spaces if SINGLE-LINE."
+  (flet ((clean (text) (if single-line (one-line text) (newlines text))))
+    (etypecase event
+      (core:text-input-event
+       (setf (editable-marked editable) nil)
+       (values (core:text-insert state (clean (core:text-input-event-text event))) t))
+      (core:composition-event
+       (let ((text (core:composition-event-text event)))
+         (cond ((or (eq (core:composition-event-kind event) :committed) (zerop (length text)))
+                (setf (editable-marked editable) nil)
+                (values (if (zerop (length text)) state (core:text-insert state (clean text))) t))
+               (t
+                ;; What is composed takes the place of the selection, as what is typed does.
+                (let* ((state (if (core:text-state-selection-p state) (core:text-insert state "") state))
+                       (start (min (length text) (core:composition-event-selection-start event)))
+                       (length (min (- (length text) start)
+                                    (core:composition-event-selection-length event))))
+                  (setf (editable-marked editable) text
+                        (editable-marked-selection editable) start
+                        (editable-marked-selection-length editable) length)
+                  (values state t)))))))))
+
+(defun take-text-input (ui editable state event single-line)
+  "Take EVENT, a text or composition event, for EDITABLE, whose text is STATE: the new state, as
+TYPE-INPUT gives it, with the edit noted to be undone."
+  (ui:consume-input ui event)
+  (values (edit-with-history editable state event
+                             (lambda (state event) (type-input editable state event single-line)))))
+
+(defun say-text-input-caret (ui x y height)
+  "Say that what is being described takes text, with its caret at X, Y in the window and HEIGHT
+tall: the window sends what is typed through the input method, and puts its candidates there."
+  (let ((context (ui:ui-context ui)))
+    (when context
+      (core:set-text-input-caret context (float x 1f0) (float y 1f0) 1.5f0 (float height 1f0)))))
+
+(defun edit-kind (event)
+  "What the key EVENT does to text, if it edits it: :typing, :deleting or :other. Text from the input
+method is typing, and what it composes, once committed, an edit of its own."
+  (typecase event
+    (core:text-input-event :typing)
+    (core:composition-event :other)
+    (t (key-edit-kind event))))
+
+(defun key-edit-kind (event)
+  (let ((key (core:key-event-logical-key event))
+        (modifiers (core:key-event-modifiers event)))
+    (cond ((core:command-modifiers-p modifiers) :other)
+          ((or (eql key #\Backspace) (eql key core:+key-delete-forward+)) :deleting)
+          ((and (characterp key) (graphic-char-p key)) :typing)
+          (t :other))))
+
+(defun undo-key (event)
+  "The key EVENT as :undo (the shortcut key with Z: Command-Z, or Control-Z) or :redo (with Shift as
+well; on Windows and Linux Control-Y too), or NIL (for any other event too)."
+  (let ((key (and (typep event 'core:key-event) (core:key-event-logical-key event)))
+        (modifiers (if (typep event 'core:key-event) (core:key-event-modifiers event) 0)))
+    (and (typep event 'core:key-event)
+         (eq (core:key-event-kind event) :down)
+         (characterp key)
+         (core:shortcut-modifiers-p modifiers)
+         (cond ((char-equal key #\z)
+                (if (core:modifier-down-p modifiers core:+modifier-shift+) :redo :undo))
+               #-darwin
+               ((and (char-equal key #\y) (not (core:modifier-down-p modifiers core:+modifier-shift+)))
+                :redo)))))
+
+(defun edit-with-history (editable state event edit)
+  "What the key EVENT does to the text STATE of EDITABLE, as two values, the new state and true if the
+key was taken: Command-Z and Command-Shift-Z undo and redo, and any other key is EDIT's (a function of
+the state and the event that gives the same two values). An edit that changes the text is noted so
+that it can be undone."
+  (let ((undo (undo-key event)))
+    (cond
+      ((eq undo :undo)
+       (setf (editable-run editable) nil
+             (editable-marked editable) nil)
+       (let ((before (pop (editable-undo editable))))
+         (cond (before (push state (editable-redo editable))
+                       (values before t))
+               (t (values state t)))))
+      ((eq undo :redo)
+       (setf (editable-run editable) nil
+             (editable-marked editable) nil)
+       (let ((after (pop (editable-redo editable))))
+         (cond (after (push state (editable-undo editable))
+                      (values after t))
+               (t (values state t)))))
+      (t
+       (multiple-value-bind (new taken) (funcall edit state event)
+         (when taken
+           (if (string= (core:text-state-string new) (core:text-state-string state))
+               ;; Only the caret or the selection moved: the next edit is one of its own.
+               (setf (editable-run editable) nil)
+               (let ((kind (edit-kind event)))
+                 (unless (and (member kind '(:typing :deleting))
+                              (eq kind (editable-run editable)))
+                   (push state (editable-undo editable))
+                   (when (> (length (editable-undo editable)) +undo-limit+)
+                     (setf (editable-undo editable)
+                           (subseq (editable-undo editable) 0 +undo-limit+))))
+                 (setf (editable-redo editable) '()
+                       (editable-run editable) (and (member kind '(:typing :deleting)) kind)))))
+         (values new taken))))))
+
+(defstruct (field-state (:include editable) (:constructor make-field-state ()))
+  (state (core:make-text-state "") :type core:text-state)
+  (view-start 0 :type fixnum)
+  ;; Memoized inputs of KEEP-CARET-VISIBLE so unchanged fields skip subseq + CFFI caret lookup.
+  (last-shown nil)
+  (last-inner -1f0 :type single-float)
+  (last-font nil)
+  ;; What it shows while it is empty (see TEXT-FIELD), as it was last described.
+  (placeholder "" :type string))
+
+(defun field-index-at (ui key state x)
+  "Two values: the index in the text of the field KEY that the pointer, at X, is nearest, and the
+index of the character it is over."
+  (let ((rect (ui:rect-of ui key))
+        (context (ui:ui-context ui)))
+    (if (and rect context)
+        (let* ((string (core:text-state-string (field-state-state state)))
+               (start (field-state-view-start state)))
+          (multiple-value-bind (index character)
+              (widgets:index-at context (widgets:ui-font context) (subseq string start)
+                                (- x (ui:rect-x rect) (theme:theme-field-padding-x theme:*theme*)))
+            (values (+ start index) (+ start character))))
+        (let ((caret (core:text-state-caret (field-state-state state))))
+          (values caret caret)))))
+
+(defun keep-caret-visible (ui key state width)
+  "Show the caret of the field KEY in the width it was laid out at last (WIDTH, the width it asks for,
+before it has been), which a field that flexes makes more than it asked for; and its text from as
+far back as there is room for the rest of it."
+  (let ((context (ui:ui-context ui))
+        (rect (ui:rect-of ui key)))
+    (when context
+      (let* ((font (widgets:ui-font context))
+             (shown (shown-text-state state (field-state-state state)))
+             (inner (- (if rect (ui:rect-w rect) width)
+                       (* 2 (theme:theme-field-padding-x theme:*theme*)))))
+        (unless (and (eq shown (field-state-last-shown state))
+                     (= inner (field-state-last-inner state))
+                     (eq font (field-state-last-font state)))
+          (let* ((string (core:text-state-string shown))
+                 (caret (core:text-state-caret shown))
+                 (start (min (field-state-view-start state) caret)))
+            (flet ((fits-p (from)
+                     (let ((slice (if (zerop from) string (subseq string from))))
+                       (<= (core:context-caret-x context font slice (- caret from)) inner))))
+              (loop :while (and (< start caret) (not (fits-p start)))
+                    :do (incf start))
+              ;; Back as far as there is room for the rest of the text, as when the field has been
+              ;; made wider (and not to show more before the caret, which would move the text under
+              ;; a press that moved the caret).
+              (loop :while (and (plusp start)
+                                (let* ((from (1- start))
+                                       (slice (if (zerop from) string (subseq string from))))
+                                  (<= (core:context-caret-x context font slice (- (length string) from))
+                                      inner)))
+                    :do (decf start)))
+            (setf (field-state-view-start state) start
+                  (field-state-last-shown state) shown
+                  (field-state-last-inner state) inner
+                  (field-state-last-font state) font)))))))
+
+(defun say-field-caret (ui key field)
+  "Say where the caret of the text field KEY, whose state is FIELD, is in the window, from where the
+field was laid out last."
+  (let ((rect (ui:rect-of ui key))
+        (context (ui:ui-context ui)))
+    (if (not (and rect context))
+        (say-text-input-caret ui 0f0 0f0 0f0)
+        (let* ((shown (shown-text-state field (field-state-state field)))
+               (start (field-state-view-start field))
+               (pad (theme:theme-field-padding-y theme:*theme*))
+               (x (core:context-caret-x context (widgets:ui-font context)
+                                        (subseq (core:text-state-string shown) start)
+                                        (max 0 (- (core:text-state-caret shown) start)))))
+          (say-text-input-caret ui (+ (ui:rect-x rect) (theme:theme-field-padding-x theme:*theme*) x)
+                                (+ (ui:rect-y rect) pad -1)
+                                (max 0f0 (- (ui:rect-h rect) (* 2 (- pad 1)))))))))
+
+(defun text-field (string
+                   &key (id (widgets:required-id 'text-field)) tooltip labelled-by
+                     (width 180) invalid (enabled t) (flex 0) font plain placeholder focus)
+  "An editable line showing STRING, in FONT (see LABEL; the theme's body font if not given). Returns the text now, whether the person changed it this
+frame, and whether Return was pressed. A PLAIN field is drawn as its text alone, with no box, until it
+has the keyboard (or is INVALID): a value in a table that is edited where it is shown. PLACEHOLDER
+is what an empty field shows, dimmed, until something is typed: what to type there. On a frame FOCUS
+is true the field takes the keyboard, as a press on it would: a field that has just appeared for
+typing (a word pressed to edit it). The shortcut key (Command on a Mac, Control elsewhere) with C,
+X and V copies, cuts and pastes (a line break that is pasted becomes a space). Pass what it returned back in the next frame; if the
+application passes something else, that is what is shown."
+  (let* ((ui ui:*ui*)
+         (box (ui:open-box ui :text-field :id id :tooltip tooltip :labelled-by labelled-by))
+         (key (box:box-key box))
+         (widgets:*face* (setf (box:box-font box) (widgets:widget-face font :body)))
+         (state (ui:state-of ui key #'make-field-state))
+         (changed nil)
+         (submitted nil))
+    (unless (string= (core:text-state-string (field-state-state state)) string)
+      (setf (field-state-state state) (core:make-text-state string)
+            (field-state-view-start state) 0)
+      (forget-edits state))
+    (setf (box:box-enabled box) enabled
+          (box:box-interactive box) enabled
+          (box:box-focusable box) enabled
+          (box:box-pref-w box) (float width 1f0)
+          (box:box-n3 box) (if invalid 1 0)
+          (box:box-n2 box) (if plain 1f0 0f0)
+          (field-state-placeholder state) (or placeholder "")
+          (box:box-data box) state
+          (box:box-flex box) (float flex 1f0))
+    (when (and enabled focus (/= (ui:ui-focus ui) key))
+      (setf (ui:ui-focus ui) key))
+    (when enabled
+      (ui:want-cursor ui key :text)
+      (let ((x (ui:ui-pointer-x ui)))
+        ;; A press on the field gives it the keyboard and puts the caret there (two select a word,
+        ;; three all of it).
+        (when (and (= (ui:ui-hot ui) key) (ui:ui-pressed ui))
+          (ui:consume-press ui)
+          (ui:focus-by-click ui key)
+          (setf (ui:ui-active ui) key
+                ;; What is typed after a press is an edit of its own.
+                (editable-run state) nil)
+          (multiple-value-bind (index character) (field-index-at ui key state x)
+            (setf (field-state-state state)
+                  (widgets:press-text state (field-state-state state) index character
+                                      (ui:ui-click-count ui)))))
+        ;; Dragging with the button down extends the selection.
+        (when (and (= (ui:ui-active ui) key) (ui:ui-down ui))
+          (multiple-value-bind (index character) (field-index-at ui key state x)
+            (setf (field-state-state state)
+                  (widgets:drag-text state (field-state-state state) index character))))
+        (when (and (= (ui:ui-active ui) key) (ui:ui-released ui))
+          (ui:consume-release ui)
+          (setf (ui:ui-active ui) 0)))
+      ;; What was typed, in the order it came: keys (those another widget did not take) and text
+      ;; and compositions from the input method.
+      (when (= (ui:ui-focus ui) key)
+        (dolist (event (copy-list (ui:ui-inputs ui)))
+          (cond
+            ((not (typep event 'core:key-event))
+             (let ((new (take-text-input ui state (field-state-state state) event t)))
+               (unless (string= (core:text-state-string new)
+                                (core:text-state-string (field-state-state state)))
+                 (setf changed t))
+               (setf (field-state-state state) new)))
+            ((not (member event (ui:ui-keys ui) :test #'eq)))
+            ((eql (core:key-event-logical-key event) #\Return)
+             (ui:consume-key ui event)
+             (setf submitted t))
+            (t
+             (multiple-value-bind (new edited)
+                 (edit-with-history
+                  state (field-state-state state) event
+                  (lambda (text event)
+                    (multiple-value-bind (pasted command)
+                        (clipboard-edit text event (ui:ui-context ui) :single-line t)
+                      (if command
+                          (values pasted t)
+                          (core:edit-text text event)))))
+               (when edited
+                 (ui:consume-key ui event)
+                 (unless (string= (core:text-state-string new)
+                                  (core:text-state-string (field-state-state state)))
+                   (setf changed t))
+                 (setf (field-state-state state) new))))))))
+    ;; What is composed is the field's only while it has the keyboard.
+    (unless (and enabled (= (ui:ui-focus ui) key))
+      (setf (editable-marked state) nil))
+    (keep-caret-visible ui key state (float width 1f0))
+    (when (and enabled (= (ui:ui-focus ui) key))
+      (say-field-caret ui key state))
+    (setf (box:box-look box) (widgets:look-of ui key enabled)
+          (box:box-text box) (core:text-state-string (shown-text-state state (field-state-state state))))
+    (ui:close-box ui)
+    (values (core:text-state-string (field-state-state state)) changed submitted)))
+
+;;; --- several lines of editable text ---
+;;;
+;;; The text is one string with line feeds in it, edited as a text field's is (EDIT-TEXT), and broken
+;;; into the lines that are shown at the width of the area: a line that is too long goes on in the next.
+;;; Those lines are kept with the text and the width they were made for, and made again when either
+;;; changes; the keys that go up and down and the pointer find their place by them. The area shows
+;;; ROWS lines and scrolls itself to keep the caret in sight.
+
+(defstruct (area-state (:include editable) (:constructor make-area-state ()))
+  (state (core:make-text-state "") :type core:text-state)
+  ;; How far down the lines are scrolled, in points.
+  (offset 0f0 :type single-float)
+  ;; The lines that are shown, each (START . END), END before the line feed that ends it if one does;
+  ;; with the text and the width they were made for. A new generation says they are not the ones
+  ;; drawn before.
+  (lines #() :type simple-vector)
+  (lines-text "" :type string)
+  (wrapped-at -1f0 :type single-float)
+  (theme-id 0 :type fixnum)
+  ;; The face the lines were made in.
+  (face nil)
+  (generation 0 :type fixnum)
+  ;; The room inside the box for lines, from the last layout (0 before there is one).
+  (inner-width 0f0 :type single-float)
+  (inner-height 0f0 :type single-float)
+  ;; The x that Up and Down keep to, from the first of them in a row.
+  (goal-x nil)
+  ;; A code view's: whether its lines are numbered, how wide the column of numbers is with the
+  ;; gap after it (from the last layout; 0 if they are not numbered), and the lines marked, each
+  ;; (LINE COLOUR BAND NOTE) with LINE from 1, the mark's colour, the colour of the band behind
+  ;; the line, and what the mark says or NIL.
+  (numbered nil)
+  (gutter 0f0 :type single-float)
+  (marks '() :type list)
+  (placeholder "" :type string)
+  (read-only nil :type boolean))
+
+(defun area-line-height (context &optional (face (widgets:ui-face)))
+  "How far apart the lines of a text area in FACE are (see TEXT-METRICS)."
+  (values (widgets:text-metrics context face)))
+
+(defun area-lines (context state string width &optional (face (widgets:ui-face)))
+  "The lines that STRING is shown in at WIDTH in FACE, as a vector of (START . END), from STATE if they
+were made for this string, width and face. There is always one: an empty text, and a text that ends in a line
+feed, end in an empty line, where the caret can be."
+  (unless (and (= (area-state-wrapped-at state) width)
+               (= (area-state-theme-id state) (theme:theme-id theme:*theme*))
+               (eq (area-state-face state) face)
+               (string= (area-state-lines-text state) string))
+    (let* ((length (length string))
+           (lines (loop :for (start end) :in (if (zerop length)
+                                                  '()
+                                                  (core:context-break-lines context
+                                                                            (widgets:face-font context face)
+                                                                            string width))
+                        :collect (cons start (if (and (> end start)
+                                                      (char= (char string (1- end)) #\Linefeed))
+                                                 (1- end)
+                                                 end)))))
+      (when (or (zerop length) (char= (char string (1- length)) #\Linefeed))
+        (setf lines (append lines (list (cons length length)))))
+      (setf (area-state-lines state) (coerce lines 'simple-vector)
+            (area-state-lines-text state) (copy-seq string)
+            (area-state-wrapped-at state) width
+            (area-state-theme-id state) (theme:theme-id theme:*theme*)
+            (area-state-face state) face)
+      (incf (area-state-generation state))))
+  (area-state-lines state))
+
+(defun area-line-of (lines index)
+  "The number of the line that the caret at INDEX is on: the last that starts at or before it (so
+that a caret where a long line goes on is at the start of the next)."
+  (let ((found 0))
+    (loop :for line :across lines
+          :for i :from 0
+          :while (<= (car line) index)
+          :do (setf found i))
+    found))
+
+(defun area-inner-width (state width)
+  (if (plusp (area-state-inner-width state))
+      (area-state-inner-width state)
+      (- width (* 2 (theme:theme-field-padding-x theme:*theme*)) (area-state-gutter state))))
+
+(defun area-left (state)
+  "How far from the left of a text area its lines start: past its padding and, in a code view,
+the numbers of its lines."
+  (+ (theme:theme-field-padding-x theme:*theme*) (area-state-gutter state)))
+
+(defun line-count (string)
+  "How many lines STRING has: one more than its line feeds."
+  (1+ (count #\Linefeed string)))
+
+(defun area-gutter (context state string face)
+  "How wide the numbers of the lines of STRING are in FACE, with the gap after them, if STATE's
+lines are numbered (as wide as the widest number, and as two digits at the least); 0 if not."
+  (if (not (area-state-numbered state))
+      0f0
+      (let ((digits (max 2 (length (princ-to-string (line-count string))))))
+        (float (+ (core:context-caret-x context (widgets:face-font context face)
+                                        (make-string digits :initial-element #\0) digits)
+                  (theme:theme-field-padding-x theme:*theme*))
+               1f0))))
+
+(defun line-of (string index)
+  "The number of the line, from 1, that INDEX in STRING is on."
+  (1+ (count #\Linefeed string :end index)))
+
+(defun area-index-at (ui key area x y)
+  "Two values: the index in the text of the area KEY that the pointer at X, Y is nearest, and the
+index of the character it is over."
+  (let* ((rect (ui:rect-of ui key))
+         (context (ui:ui-context ui))
+         (state (area-state-state area))
+         (string (core:text-state-string state)))
+    (if (not (and rect context))
+        (values (core:text-state-caret state) (core:text-state-caret state))
+        (let* ((lines (area-lines context area string (area-inner-width area (ui:rect-w rect))))
+               (height (area-line-height context))
+               (row (max 0 (min (1- (length lines))
+                                (floor (+ (- y (ui:rect-y rect) (theme:theme-field-padding-y theme:*theme*)) (area-state-offset area))
+                                       height))))
+               (line (svref lines row)))
+          (multiple-value-bind (index character)
+              (widgets:index-at context (widgets:ui-font context) (subseq string (car line) (cdr line))
+                                (- x (ui:rect-x rect) (area-left area)))
+            (values (+ (car line) index) (+ (car line) character)))))))
+
+(defun area-move-vertically (context area lines down extend)
+  "The text state of AREA with the caret a line up (or DOWN), at the x it was at when Up or Down
+was first pressed; at the first or last line, to the start or the end."
+  (let* ((state (area-state-state area))
+         (string (core:text-state-string state))
+         (caret (core:text-state-caret state))
+         (font (widgets:ui-font context))
+         (row (area-line-of lines caret))
+         (line (svref lines row))
+         (x (or (area-state-goal-x area)
+                (setf (area-state-goal-x area)
+                      (float (core:context-caret-x context font (subseq string (car line) (cdr line))
+                                                   (- caret (car line)))
+                             1f0))))
+         (target (+ row (if down 1 -1))))
+    (cond ((< target 0) (core:text-place-caret state 0 :extend extend))
+          ((>= target (length lines)) (core:text-place-caret state (length string) :extend extend))
+          (t (let ((line (svref lines target)))
+               (core:text-place-caret state
+                                      (+ (car line)
+                                         (core:context-index-at-x context font
+                                                                  (subseq string (car line) (cdr line)) x))
+                                      :extend extend))))))
+
+(defun area-key (ui area event width)
+  "What the key EVENT does to the text of AREA, as two values: the new text state and true if the
+key was one for the area."
+  (let* ((context (ui:ui-context ui))
+         (state (area-state-state area))
+         (key (core:key-event-logical-key event))
+         (modifiers (core:key-event-modifiers event))
+         (shift (core:modifier-down-p modifiers core:+modifier-shift+))
+         ;; Command with an arrow goes to an end on macOS; elsewhere Control with one moves by a
+         ;; word, which EDIT-TEXT does, and Home and End go to the ends of the line.
+         (command #+darwin (core:modifier-down-p modifiers core:+modifier-super+) #-darwin nil)
+         (line-ends #-darwin (and (member key (list core:+key-home+ core:+key-end+))
+                                  (not (core:modifier-down-p modifiers core:+modifier-control+)))
+                    #+darwin nil)
+         (down (eq (core:key-event-kind event) :down)))
+    (flet ((lines ()
+             (area-lines context area (core:text-state-string state) (area-inner-width area width))))
+      (cond
+        ((not down) (values state nil))
+        ((eql key #\Return) (values (core:text-insert state (string #\Linefeed)) t))
+        ((and (or (eql key core:+key-up+) (eql key core:+key-down+)) command)
+         (values (core:text-move state (if (eql key core:+key-up+) :start :end) :extend shift) t))
+        ;; The x it keeps to is kept for the next Up or Down; any other key forgets it (TEXT-AREA).
+        ((or (eql key core:+key-up+) (eql key core:+key-down+))
+         (values (area-move-vertically context area (lines) (eql key core:+key-down+) shift) t))
+        ((or line-ends (and (or (eql key core:+key-left+) (eql key core:+key-right+)) command))
+         ;; The start or the end of the line the caret is on.
+         (let* ((lines (lines))
+                (line (svref lines (area-line-of lines (core:text-state-caret state)))))
+           (values (core:text-place-caret state (if (member key (list core:+key-left+ core:+key-home+))
+                                                    (car line)
+                                                    (cdr line))
+                                          :extend shift)
+                   t)))
+        (t
+         (multiple-value-bind (pasted command)
+             (clipboard-edit state event context)
+           (if command
+               (values pasted t)
+               (core:edit-text state event))))))))
+
+(defun area-most-offset (ui area width rows)
+  "How far down the lines of the text AREA can be scrolled, in points, or NIL if UI has no context to
+lay the lines out with."
+  (let ((context (ui:ui-context ui)))
+    (when context
+      (let ((lines (area-lines context area
+                               (core:text-state-string (shown-text-state area (area-state-state area)))
+                               (area-inner-width area width)))
+            (height (area-line-height context))
+            (inner (if (plusp (area-state-inner-height area))
+                       (area-state-inner-height area)
+                       (* rows (area-line-height context)))))
+        (max 0f0 (- (* (length lines) height) inner))))))
+
+(defun keep-area-caret-visible (ui area width rows)
+  (let ((context (ui:ui-context ui)))
+    (when context
+      (let* ((state (shown-text-state area (area-state-state area)))
+             (lines (area-lines context area (core:text-state-string state) (area-inner-width area width)))
+             (height (area-line-height context))
+             (inner (if (plusp (area-state-inner-height area))
+                        (area-state-inner-height area)
+                        (* rows height)))
+             (top (* height (area-line-of lines (core:text-state-caret state))))
+             (offset (area-state-offset area)))
+        (cond ((< top offset) (setf offset top))
+              ((> (+ top height) (+ offset inner)) (setf offset (- (+ top height) inner))))
+        (setf (area-state-offset area)
+              (max 0f0 (min offset (max 0f0 (- (* (length lines) height) inner)))))))))
+
+(defun say-area-caret (ui key area width)
+  "Say where the caret of the text area KEY, whose state is AREA and which is WIDTH wide, is in the
+window, from where the area was laid out last."
+  (let ((rect (ui:rect-of ui key))
+        (context (ui:ui-context ui)))
+    (if (not (and rect context))
+        (say-text-input-caret ui 0f0 0f0 0f0)
+        (let* ((shown (shown-text-state area (area-state-state area)))
+               (string (core:text-state-string shown))
+               (lines (area-lines context area string (area-inner-width area width)))
+               (height (area-line-height context))
+               (row (area-line-of lines (core:text-state-caret shown)))
+               (line (svref lines row))
+               (x (core:context-caret-x context (widgets:ui-font context)
+                                        (subseq string (car line) (cdr line))
+                                        (- (core:text-state-caret shown) (car line)))))
+          (say-text-input-caret ui (+ (ui:rect-x rect) (area-left area) x)
+                                (+ (ui:rect-y rect) (theme:theme-field-padding-y theme:*theme*)
+                                   (* row height) (- (area-state-offset area)) 1)
+                                (- height 2))))))
+
+(defun text-area (string
+                  &key (id (widgets:required-id 'text-area)) tooltip labelled-by
+                    (width 320) (rows 6) (enabled t) (flex 0) font plain read-only placeholder focus)
+  "An editable text of several lines showing STRING in FONT (see LABEL; the theme's body font if not
+given), its lines as far apart as FONT's line height (or its ascent and descent), WIDTH points wide
+and ROWS lines tall, whose long
+lines go on in the next. Returns the text now and whether the person changed it this frame. Return
+puts in a line feed; Up and Down move a line (Command with them, to the start and the end), Command
+with Left and Right to the start and the end of the line; the other keys, and copy, cut and paste,
+are a text field's. Pass what it returned back in the next frame; if the application passes something
+else, that is what is shown. A PLAIN area is its text alone, with no box, until it has the keyboard:
+code to read and copy, say, where a box would be one more line on the page. With READ-ONLY true, the
+text can be selected, navigated, scrolled and copied, but not edited. PLACEHOLDER is shown dimmed
+when empty; FOCUS gives the area keyboard focus on that frame."
+  (multiple-value-bind (text changed)
+      (lines-of-text string id tooltip labelled-by width rows enabled flex (widgets:widget-face font :body)
+                     nil '() plain read-only placeholder focus)
+    (values text changed)))
+
+(defun code-view (string
+                  &key (id (widgets:required-id 'code-view)) tooltip labelled-by
+                    (width 480) (rows 12) (enabled t) (flex 0) font marks plain
+                    read-only placeholder focus)
+  "Code to read and edit: a text area (see TEXT-AREA) in FONT, the theme's code font if not given
+(Menlo in the themes the library has), with the number of each line beside it. PLAIN, it is the
+numbers and the lines alone, with no box and no rule between them, until it has the keyboard. MARKS marks lines,
+each (LINE COLOUR) or (LINE COLOUR NOTE): LINE is its number, from 1; COLOUR a colour or a colour of
+the theme (as THEME-COLOR takes it, :field-invalid for an error, :accent for the line a press
+called), which the line's number is drawn on and the line's band is a quarter of; NOTE what the mark
+says, which a screen reader reads with the area. A long line goes on in the next, under no number.
+READ-ONLY, PLACEHOLDER and FOCUS behave as for TEXT-AREA.
+Returns the text now, whether the person changed it this frame, and the number of the line the caret
+is on."
+  (lines-of-text string id tooltip labelled-by width rows enabled flex (widgets:widget-face font :code)
+                 t (mapcar #'resolve-mark marks) plain read-only placeholder focus))
+
+(defun resolve-mark (mark)
+  "A mark of a code view, (LINE COLOUR [NOTE]), as the area keeps it: (LINE COLOUR BAND NOTE)."
+  (destructuring-bind (line color &optional note)
+      (if (and (consp mark) (typep (first mark) '(integer 1)) (consp (rest mark))
+               (or (null (cddr mark)) (and (consp (cddr mark)) (null (cdddr mark))
+                                           (or (null (third mark)) (stringp (third mark))))))
+          mark
+          (error "A mark of a code view is (LINE COLOUR) or (LINE COLOUR NOTE), with LINE a line's ~
+                  number from 1 and NOTE a string, not ~s." mark))
+    (list line (theme:theme-color color) (theme:theme-color (list color :alpha 0.25)) note)))
+
+(defun lines-of-text (string id tooltip labelled-by width rows enabled flex face numbered marks
+                      &optional plain read-only placeholder focus)
+  "A text area or a code view (NUMBERED, with MARKS): see TEXT-AREA and CODE-VIEW."
+  (let* ((ui ui:*ui*)
+         (box (ui:open-box ui :text-area :id id :tooltip tooltip :labelled-by labelled-by))
+         (key (box:box-key box))
+         (widgets:*face* (setf (box:box-font box) face))
+         (area (ui:state-of ui key #'make-area-state))
+         (width (float width 1f0))
+         (changed nil)
+         (moved nil))
+    (unless (string= (core:text-state-string (area-state-state area)) string)
+      (setf (area-state-state area) (core:make-text-state string)
+            (area-state-offset area) 0f0
+            (area-state-goal-x area) nil)
+      (forget-edits area))
+    (setf (box:box-enabled box) enabled
+          (box:box-interactive box) enabled
+          (box:box-focusable box) enabled
+          (box:box-pref-w box) width
+          (box:box-n3 box) rows
+          (box:box-data box) area
+          (box:box-flex box) (float flex 1f0)
+          ;; Numbered or not, which the layout hash takes, and plain or not (2 more).
+          (box:box-n2 box) (+ (if numbered 1f0 0f0) (if plain 2f0 0f0))
+          (area-state-numbered area) numbered
+          (area-state-marks area) marks
+          (area-state-placeholder area) (or placeholder "")
+          (area-state-read-only area) (and read-only t))
+    (unless numbered
+      (setf (area-state-gutter area) 0f0))
+    (when (and enabled focus (/= (ui:ui-focus ui) key))
+      (setf (ui:ui-focus ui) key))
+    (when enabled
+      (ui:want-cursor ui key :text)
+      (let ((x (ui:ui-pointer-x ui))
+            (y (ui:ui-pointer-y ui)))
+        (when (and (= (ui:ui-hot ui) key) (ui:ui-pressed ui))
+          (ui:consume-press ui)
+          (ui:focus-by-click ui key)
+          (setf (ui:ui-active ui) key
+                (area-state-goal-x area) nil
+                (editable-run area) nil
+                moved t)
+          (multiple-value-bind (index character) (area-index-at ui key area x y)
+            (setf (area-state-state area)
+                  (widgets:press-text area (area-state-state area) index character
+                                      (ui:ui-click-count ui)))))
+        (when (and (= (ui:ui-active ui) key) (ui:ui-down ui))
+          (let ((new (multiple-value-bind (index character) (area-index-at ui key area x y)
+                       (widgets:drag-text area (area-state-state area) index character))))
+            (unless (eq new (area-state-state area))
+              (setf (area-state-state area) new
+                    moved t))))
+        (when (and (= (ui:ui-active ui) key) (ui:ui-released ui))
+          (ui:consume-release ui)
+          (setf (ui:ui-active ui) 0))
+        ;; The wheel moves the lines if they can go its way, and is otherwise left for what the text
+        ;; area is in (with no context to know how far they go, it is taken).
+        (when (and (= (ui:ui-hot ui) key)
+                   (let ((most (area-most-offset ui area width rows)))
+                     (or (null most)
+                         (widgets:wheel-can-move-p (ui:ui-wheel-dy ui) (area-state-offset area) most))))
+          (multiple-value-bind (dx dy) (ui:consume-wheel ui)
+            (declare (ignore dx))
+            (when (/= dy 0f0)
+              (decf (area-state-offset area) (* dy (float core:+points-per-line+ 1f0)))))))
+      (when (= (ui:ui-focus ui) key)
+        (dolist (event (copy-list (ui:ui-inputs ui)))
+          (cond
+            ((not (typep event 'core:key-event))
+             (if read-only
+                 (ui:consume-input ui event)
+                 (let ((new (take-text-input ui area (area-state-state area) event nil)))
+                   (unless (string= (core:text-state-string new)
+                                    (core:text-state-string (area-state-state area)))
+                     (setf changed t))
+                   (setf (area-state-state area) new
+                         (area-state-goal-x area) nil
+                         moved t))))
+            ((not (member event (ui:ui-keys ui) :test #'eq)))
+            (read-only
+             ;; Allow navigation, selection, and Copy (shortcut+C), ignoring mutating keys.
+             (let* ((k (core:key-event-logical-key event))
+                    (mods (core:key-event-modifiers event))
+                    (copy-p (and (characterp k) (char-equal k #\c)
+                                 (core:shortcut-modifiers-p mods)))
+                    (mutating-shortcut-p (and (characterp k)
+                                              (or (char-equal k #\x) (char-equal k #\v)
+                                                  (char-equal k #\z) (char-equal k #\y))
+                                              (core:shortcut-modifiers-p mods))))
+               (cond
+                 (copy-p
+                  (clipboard-edit (area-state-state area) event (ui:ui-context ui))
+                  (ui:consume-key ui event))
+                 (mutating-shortcut-p
+                  (ui:consume-key ui event))
+                 (t
+                  (let ((vertical (member k (list core:+key-up+ core:+key-down+))))
+                    (multiple-value-bind (new edited) (area-key ui area event width)
+                      (when (and edited
+                                 (string= (core:text-state-string new)
+                                          (core:text-state-string (area-state-state area))))
+                        (ui:consume-key ui event)
+                        (unless vertical
+                          (setf (area-state-goal-x area) nil))
+                        (setf (area-state-state area) new
+                              moved t))))))))
+            (t
+             (let ((vertical (member (core:key-event-logical-key event) (list core:+key-up+ core:+key-down+))))
+               (multiple-value-bind (new edited)
+                   (edit-with-history area (area-state-state area) event
+                                      (lambda (text event)
+                                        (declare (ignore text))
+                                        (area-key ui area event width)))
+                 (when edited
+                   (ui:consume-key ui event)
+                   (unless vertical
+                     (setf (area-state-goal-x area) nil))
+                   (unless (string= (core:text-state-string new)
+                                    (core:text-state-string (area-state-state area)))
+                     (setf changed t))
+                   (setf (area-state-state area) new
+                         moved t)))))))))
+    (unless (and enabled (not read-only) (= (ui:ui-focus ui) key))
+      (setf (editable-marked area) nil))
+    (if moved
+        (keep-area-caret-visible ui area width rows)
+        ;; Only kept inside the lines; the wheel may leave the caret out of sight.
+        (let ((most (area-most-offset ui area width rows)))
+          (when most
+            (setf (area-state-offset area) (max 0f0 (min (area-state-offset area) most))))))
+    (when (and enabled (not read-only) (= (ui:ui-focus ui) key))
+      (say-area-caret ui key area width))
+    (setf (box:box-look box) (widgets:look-of ui key enabled)
+          (box:box-text box) (core:text-state-string (shown-text-state area (area-state-state area)))
+          (box:box-n1 box) (area-state-offset area))
+    (ui:close-box ui)
+    (let ((state (area-state-state area)))
+      (values (core:text-state-string state) changed
+              (line-of (core:text-state-string state) (core:text-state-caret state))))))

@@ -2,11 +2,13 @@
   (:use #:cl)
   (:local-nicknames (#:objc #:almighty-bolt/platform/macos/objc)
                     (#:app-instance #:almighty-bolt/app-instance)
+                    (#:shelf #:almighty-bolt/render/atlas)
                     (#:image #:almighty-bolt/image))
   (:export #:image-atlas
            #:make-image-atlas
            #:image-atlas-texture
            #:image-atlas-uv-buffer
+           #:image-atlas-size
            #:image-atlas-count
            #:image-atlas-full
            #:clear-image-atlas
@@ -42,9 +44,7 @@
   (capacity 0 :type fixnum :read-only t)
   (count 0 :type fixnum)
   (table (make-hash-table :test 'eql) :read-only t)
-  (shelf-x 0 :type fixnum)
-  (shelf-y 0 :type fixnum)
-  (shelf-height 0 :type fixnum))
+  (packer nil :read-only t))
 
 (defun make-image-atlas (device &key (size 2048) (capacity 1024))
   "An empty image atlas on DEVICE: a SIZE by SIZE colour texture and room for CAPACITY images."
@@ -63,25 +63,27 @@
                        :uv-buffer uv-buffer
                        :uv-contents (objc:msg-send :id uv-buffer "contents")
                        :size size
-                       :capacity capacity)))
+                       :capacity capacity
+                       :packer (shelf:make-shelf-packer size size))))
 
 (defun clear-image-atlas (atlas)
   "Forget every image in ATLAS, so that it has all its room again. The GPU must not be drawing
 from it."
   (clrhash (image-atlas-table atlas))
-  (setf (image-atlas-count atlas) 0
-        (image-atlas-shelf-x atlas) 0
-        (image-atlas-shelf-y atlas) 0
-        (image-atlas-shelf-height atlas) 0)
+  (setf (image-atlas-count atlas) 0)
+  (shelf:reset-shelf-packer (image-atlas-packer atlas))
   atlas)
 
 (defun upload (atlas x y width height pixels)
   "Copy the WIDTH by HEIGHT pixels PIXELS, four bytes each, into the texture with their top left at
 X, Y."
   (sb-alien:with-alien ((region (array sb-alien:unsigned-long 6)))
-    (loop :for value :in (list x y 0 width height 1)
-          :for i :from 0
-          :do (setf (sb-alien:deref region i) value))
+    (setf (sb-alien:deref region 0) x
+          (sb-alien:deref region 1) y
+          (sb-alien:deref region 2) 0
+          (sb-alien:deref region 3) width
+          (sb-alien:deref region 4) height
+          (sb-alien:deref region 5) 1)
     (sb-sys:with-pinned-objects (pixels)
       (objc:msg-send :void (image-atlas-texture atlas) "replaceRegion:mipmapLevel:withBytes:bytesPerRow:"
                      (:pointer (sb-sys:sap-int (sb-alien:alien-sap region)))
@@ -91,21 +93,10 @@ X, Y."
 
 (defun allocate-space (atlas width height)
   "Find room for a WIDTH by HEIGHT image on the current shelf or a new one, and return its x and y."
-  (let ((size (image-atlas-size atlas))
-        (w width)
-        (h height))
-    (when (> (+ (image-atlas-shelf-x atlas) w) size)
-      (setf (image-atlas-shelf-y atlas) (+ (image-atlas-shelf-y atlas)
-                                           (image-atlas-shelf-height atlas))
-            (image-atlas-shelf-x atlas) 0
-            (image-atlas-shelf-height atlas) 0))
-    (when (> (+ (image-atlas-shelf-y atlas) h) size)
+  (multiple-value-bind (x y) (shelf:shelf-pack (image-atlas-packer atlas) width height)
+    (unless x
       (error 'image-atlas-full :what "no room for another image"))
-    (let ((x (image-atlas-shelf-x atlas))
-          (y (image-atlas-shelf-y atlas)))
-      (incf (image-atlas-shelf-x atlas) w)
-      (setf (image-atlas-shelf-height atlas) (max (image-atlas-shelf-height atlas) h))
-      (values x y))))
+    (values x y)))
 
 (defun add-image (atlas image)
   "Copy IMAGE into the atlas and return its index."

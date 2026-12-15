@@ -10,6 +10,7 @@
   (:export #:host
            #:host-app
            #:host-kept-state
+           #:host-rebuild
            #:host-context
            #:host-display-list
            #:host-renderer
@@ -59,7 +60,6 @@
            #:last-render-ns
            #:end-text-composition
            #:frame-pixels
-           #:host-keyboard-state
            #:host-keyboard-state
            #:platform-load-image
            #:platform-load-font-file
@@ -192,7 +192,7 @@ return the names of their families; an error if there is no such file (see LOAD-
   ((operation :initarg :operation :reader no-platform-operation))
   (:report (lambda (condition stream)
              (format stream "~(~a~) needs a platform, and almighty-bolt has none for ~a yet: its ~
-                             windows, text and images are macOS's for now."
+                             windows, text and images are for macOS and Windows."
                      (no-platform-operation condition) (software-type)))))
 
 (defun platform (operation)
@@ -238,6 +238,8 @@ and one it asked for by a name it did not have then is the system font."
   (drawing-p nil :type boolean)
   ;; The watcher of definitions that makes the app again, if the window was opened to do that.
   (watcher nil)
+  ;; Function of no arguments that makes the app again (for hot reload and RESET-STATE), or NIL.
+  (rebuild nil)
   ;; Asks the window for one more frame. It runs on the windows' thread and does not allocate, which
   ;; REQUEST-DRAW may (it hands work to that thread). NIL for a host with no window, which leaves
   ;; requests as a flag for whoever drives it.
@@ -281,18 +283,22 @@ the windows' thread, once for each event, in order."
   (when host
     (app-instance:deliver-event (host-app host) (host-context host) event)))
 
+(defun pointer-click-at (host x y button buttons)
+  "Move the pointer to X, Y, press BUTTON (mask BUTTONS) and release it."
+  (flet ((pointer (kind btn mask count)
+           (host-deliver-event host (event:make-pointer-event :timestamp (clock:now-ns) :kind kind
+                                                              :x (float x 1d0) :y (float y 1d0)
+                                                              :button btn :buttons mask
+                                                              :click-count count))))
+    (pointer :move nil 0 0)
+    (pointer :down button buttons 1)
+    (pointer :up button 0 1)))
+
 (defun click-at (host x y)
   "Press and release the primary button at X, Y (points from the top left of the window), the
 pointer having moved there first: the events that a person's hand makes. Called on the windows'
 thread; the window answers on the frames that follow."
-  (flet ((pointer (kind button buttons count)
-           (host-deliver-event host (event:make-pointer-event :timestamp (clock:now-ns) :kind kind
-                                                              :x (float x 1d0) :y (float y 1d0)
-                                                              :button button :buttons buttons
-                                                              :click-count count))))
-    (pointer :move nil 0 0)
-    (pointer :down 0 1 1)
-    (pointer :up 0 0 1)))
+  (pointer-click-at host x y 0 1))
 
 (defun type-at (host x y text)
   "Put TEXT in place of what the field at X, Y holds, as a hand does: a click there, the shortcut that
@@ -311,14 +317,7 @@ selects all, then TEXT typed (or Backspace, for no text). Called on the windows'
 (defun secondary-click-at (host x y)
   "Press and release the secondary button at X, Y, as CLICK-AT does the primary: what opens a context
 menu there."
-  (flet ((pointer (kind button buttons count)
-           (host-deliver-event host (event:make-pointer-event :timestamp (clock:now-ns) :kind kind
-                                                              :x (float x 1d0) :y (float y 1d0)
-                                                              :button button :buttons buttons
-                                                              :click-count count))))
-    (pointer :move nil 0 0)
-    (pointer :down 1 2 1)
-    (pointer :up 1 0 1)))
+  (pointer-click-at host x y 1 2))
 
 (defun start-drawing (host)
   (sb-thread:with-mutex ((host-lock host))
@@ -675,6 +674,7 @@ if it is the first. The other arguments are RUN-HOST's."
       ;; whose frame it is, which must not be told of that while it is building.
       (if show (show) (run-on-ui-thread-later *platform* #'show)))
     (when rebuild
+      (setf (host-rebuild host) rebuild)
       (setf (host-watcher host)
             (redefinition:watch-redefinitions (lambda () (reload-host host rebuild)))))
     (when driver

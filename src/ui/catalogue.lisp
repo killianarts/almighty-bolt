@@ -1,6 +1,8 @@
 (defpackage #:almighty-bolt/ui/catalogue
   (:use #:cl)
   (:local-nicknames (#:widgets #:almighty-bolt/ui/widgets)
+                    (#:text-widgets #:almighty-bolt/ui/text-widgets)
+                    (#:overlays #:almighty-bolt/ui/overlays)
                     (#:split #:almighty-bolt/ui/split)
                     (#:tree #:almighty-bolt/ui/tree))
   (:export #:entry
@@ -133,12 +135,6 @@ wired there or NIL, and SET-VALUE the function that sets the place wired as :val
                           ,@body)))
                     ,(and container t)))))))
 
-(defparameter +main-alignments+ '(:choice :start :center :end :space-between :space-around :space-evenly)
-  "Where a column's or a row's children go along it, as the layout takes it.")
-
-(defparameter +cross-alignments+ '(:choice :start :center :end :stretch)
-  "Where they go across it.")
-
 ;;; --- the library's widgets ---
 
 (define-widget-entry :label (:title "Label"
@@ -161,25 +157,27 @@ wired there or NIL, and SET-VALUE the function that sets the place wired as :val
 (define-widget-entry :text-field (:title "Text field"
                                   :options ((:text :string "") (:width :number 180)
                                             (:invalid :boolean nil) (:enabled :boolean t))
+                                  :wires (:on-submit)
                                   :value :text)
-  (multiple-value-bind (now changed) (widgets:text-field text :id id :width width :invalid invalid
-                                                              :enabled enabled)
-    (when (and changed set-value) (funcall set-value now))))
+  (multiple-value-bind (now changed submitted)
+      (text-widgets:text-field text :id id :width width :invalid invalid :enabled enabled)
+    (when (and changed set-value) (funcall set-value now))
+    (when (and submitted on-submit) (funcall on-submit))))
 
 (define-widget-entry :text-area (:title "Text area"
                                  :options ((:text :string "") (:width :number 320)
                                            (:rows :number 6) (:enabled :boolean t))
                                  :value :text)
-  (multiple-value-bind (now changed) (widgets:text-area text :id id :width width :rows (max 1 (round rows))
-                                                             :enabled enabled)
+  (multiple-value-bind (now changed) (text-widgets:text-area text :id id :width width :rows (max 1 (round rows))
+                                                                  :enabled enabled)
     (when (and changed set-value) (funcall set-value now))))
 
 (define-widget-entry :combo-box (:title "Combo box"
                                  :options ((:text :string "") (:suggestions :list ("One" "Two"))
                                            (:width :number 180) (:enabled :boolean t))
                                  :value :text)
-  (multiple-value-bind (now changed) (widgets:combo-box text suggestions :id id :width width
-                                                                         :enabled enabled)
+  (multiple-value-bind (now changed) (overlays:combo-box text suggestions :id id :width width
+                                                                          :enabled enabled)
     (when (and changed set-value) (funcall set-value now))))
 
 (define-widget-entry :slider (:title "Slider"
@@ -232,7 +230,7 @@ wired there or NIL, and SET-VALUE the function that sets the place wired as :val
                                           (:enabled :boolean t))
                                 :value :selected)
   (multiple-value-bind (now moved)
-      (widgets:dropdown (or options '("")) (index-in selected (or options '(""))) :id id
+      (overlays:dropdown (or options '("")) (index-in selected (or options '(""))) :id id
                         :width width :enabled enabled)
     (when (and moved set-value) (funcall set-value now))))
 
@@ -330,10 +328,10 @@ of (index words . children), INDEX its line's place in LINES."
 ;; the first widget in it is in the first pane, and the others in the second.
 (define-widget-entry :split (:title "Split"
                              :options ((:direction (:choice :horizontal :vertical) :horizontal)
-                                       (:size :number 160) (:least :number 60)
+                                       (:size :number 160) (:min :number 60)
                                        (:width :number 480) (:height :number 240))
                              :container t)
-  (split:split (:id id :direction direction :size size :min least :width width :height height)
+  (split:split (:id id :direction direction :size size :min min :width width :height height)
     (contents :first)
     (contents :rest)))
 

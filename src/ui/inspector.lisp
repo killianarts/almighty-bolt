@@ -5,6 +5,7 @@
                     (#:ui #:almighty-bolt/ui/ui)
                     (#:theme #:almighty-bolt/ui/theme)
                     (#:widgets #:almighty-bolt/ui/widgets)
+                    (#:text-widgets #:almighty-bolt/ui/text-widgets)
                     (#:inspection #:almighty-bolt/ui/inspection)
                     (#:immediate #:almighty-bolt/ui/immediate)
                     (#:s #:almighty-bolt/ui/semantics)
@@ -148,7 +149,7 @@ that can be changed has. What went wrong is shown when ACT says so."
     (when (member role '(:text-field :combo-box :text-area :slider))
       (widgets:row (:id :inspector-set-row :gap 8)
         (setf (inspector-draft inspector)
-              (widgets:text-field (inspector-draft inspector) :id :inspector-draft :width 180))
+              (text-widgets:text-field (inspector-draft inspector) :id :inspector-draft :width 180))
         (when (widgets:button "Set" :id :inspector-set)
           (if (eq role :slider)
               (let ((number (number-in (inspector-draft inspector))))
@@ -214,10 +215,10 @@ the theme written down."
                              :id :inspector-setting-hint)
           (widgets:row (:id :inspector-setting-row :gap 8)
             (setf (inspector-setting-draft inspector)
-                  (widgets:text-field (inspector-setting-draft inspector) :id :inspector-setting :width 120))
+                  (text-widgets:text-field (inspector-setting-draft inspector) :id :inspector-setting :width 120))
             (setf (inspector-setting-value-draft inspector)
-                  (widgets:text-field (inspector-setting-value-draft inspector) :id :inspector-setting-value
-                                                                       :width 120)))
+                  (text-widgets:text-field (inspector-setting-value-draft inspector) :id :inspector-setting-value
+                                                                            :width 120)))
           (widgets:paragraph (if key
                                  (format nil "~a is ~a now." (shown key)
                                          (let ((value (theme:theme-setting (theme:find-theme name) key)))

@@ -9,8 +9,6 @@
            #:box-parent
            #:box-children
            #:box-text
-           #:box-size
-           #:box-weight
            #:box-font
            #:box-color
            #:box-border-color
@@ -54,6 +52,8 @@
            #:box-h
            #:box-layout-hash
            #:box-paint-hash
+           #:box-overflows
+           #:box-clips-p
            #:reset-box))
 
 (in-package #:almighty-bolt/ui/box)
@@ -71,9 +71,6 @@
   (children (make-array 4 :adjustable t :fill-pointer 0))
   ;; What it holds.
   (text "" :type string)
-  (size 15 :type fixnum)
-  ;; The weight of its text, :regular or :bold, and the font's family, or NIL for the theme's.
-  (weight :regular :type keyword)
   ;; The face it is drawn in (a theme's FACE), for what draws text; NIL for what does not.
   (font nil)
   ;; A packed colour, or NIL for the theme's (text for a label, the panel colour for a panel). NIL
@@ -137,7 +134,17 @@
   (w 0f0 :type single-float)
   (h 0f0 :type single-float)
   (layout-hash 0 :type (unsigned-byte 62))
-  (paint-hash 0 :type (unsigned-byte 62)))
+  (paint-hash 0 :type (unsigned-byte 62))
+  ;; True when laid-out content extends past this box's own width or height.
+  (overflows nil :type boolean))
+
+(declaim (inline box-clips-p))
+(defun box-clips-p (box)
+  "True if BOX cuts off children laid out past its edges: scroll, lazy list, pane, stage, or a
+container given a greatest width or height."
+  (let ((kind (box-kind box)))
+    (or (eq kind :scroll) (eq kind :lazy-list) (eq kind :pane) (eq kind :stage)
+        (>= (box-max-w box) 0f0) (>= (box-max-h box) 0f0))))
 
 (declaim (inline box-aux-doubles))
 (defun box-aux-doubles (box)
@@ -155,8 +162,6 @@ made."
         (box-parent box) nil
         (fill-pointer (box-children box)) 0
         (box-text box) ""
-        (box-size box) 15
-        (box-weight box) :regular
         (box-font box) nil
         (box-color box) nil
         (box-border-color box) nil
@@ -193,5 +198,6 @@ made."
         (box-x box) 0f0
         (box-y box) 0f0
         (box-w box) 0f0
-        (box-h box) 0f0)
+        (box-h box) 0f0
+        (box-overflows box) nil)
   box)

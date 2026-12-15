@@ -6,6 +6,7 @@
                     (#:ui #:almighty-bolt/ui/ui)
                     (#:theme #:almighty-bolt/ui/theme)
                     (#:widgets #:almighty-bolt/ui/widgets)
+                    (#:overlays #:almighty-bolt/ui/overlays)
                     (#:drag #:almighty-bolt/ui/drag)
                     (#:split #:almighty-bolt/ui/split))
   (:export #:dock
@@ -25,7 +26,7 @@
 ;;; Show Menu in VoiceOver) moves it to the next or the previous group, or splits its group with it,
 ;;; and Control-Shift-Right and -Left move the active pane to the next and the previous group.
 ;;;
-;;; The layout is data, which the dock returns, so that an app can keep it (in STATE-LET, or a file):
+;;; The layout is data, which the dock returns, so that an app can keep it (in SESSION-LET, or a file):
 ;;;   (:tabs SELECTED KEY ...)                     a group of the panes KEY ..., SELECTED shown
 ;;;   (:split DIRECTION SIZE FIRST SECOND [KEEP])  two layouts, as SPLIT draws them: SIZE is the
 ;;;                                                first's, or with KEEP :second the second's
@@ -141,24 +142,6 @@ front (the dock takes up a layout given that is not the one it was given before)
                                          (add (fourth layout)) (nthcdr 4 layout))))))
                (add layout))))))
 
-(defun with-size (layout path size)
-  "LAYOUT with the split at PATH (a list of 0 and 1, from the top) SIZE points."
-  (if (null path)
-      (list* :split (second layout) size (nthcdr 3 layout))
-      (destructuring-bind (direction old first second &rest keep) (rest layout)
-        (if (zerop (first path))
-            (list* :split direction old (with-size first (rest path) size) second keep)
-            (list* :split direction old first (with-size second (rest path) size) keep)))))
-
-(defun with-selected (layout path key)
-  "LAYOUT with the group at PATH showing KEY."
-  (if (null path)
-      (list* :tabs key (cddr layout))
-      (destructuring-bind (direction size first second &rest keep) (rest layout)
-        (if (zerop (first path))
-            (list* :split direction size (with-selected first (rest path) key) second keep)
-            (list* :split direction size first (with-selected second (rest path) key) keep)))))
-
 ;;; --- drawing it ---
 
 (defstruct (dock-state (:constructor make-dock-state ()))
@@ -272,7 +255,7 @@ size))."
               (box:box-cross-align bar) :center)
         (dolist (key keys)
           (let* ((title (second (assoc key panes :test #'equal)))
-                 (item (widgets:context-menu (:id (list :tab-menu key) :items (tab-items layout keys)
+                 (item (overlays:context-menu (:id (list :tab-menu key) :items (tab-items layout keys)
                                               :flex flex)
                          (when (drag:drag-source (:id key :payload (list :dock-pane key) :label title
                                                   :stretch (plusp flex))

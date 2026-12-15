@@ -148,7 +148,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                                  :tooltip "A disabled button still has a tooltip"))
                   ;; Live: a screen reader reads the count out when it changes.
                   (note (format nil "Pressed ~d time~:p." presses) :presses :live t)
-                  (call "(bolt:button text &key id tooltip (enabled t) (flex 0) font)" :button-call)))
+                  (call "(bolt:button text &key id tooltip (enabled t) (flex 0) font (style :primary) icon)" :button-call)))
 
               (bolt:row (:id :second :gap 20 :fill t)
                 (section ("Text fields" :fields)
@@ -174,7 +174,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                                       :id :fruit-search :labelled-by :fruit-search-label
                                       :width 220)
                     (when changed (setf fruit-search text)))
-                  (call "(bolt:combo-box string suggestions &key id tooltip labelled-by (width 180) (enabled t) (flex 0) font)"
+                  (call "(bolt:combo-box string suggestions &key id tooltip labelled-by (width 180) (enabled t) (flex 0) font invalid plain placeholder focus max-rows)"
                         :combo-box-call))
                 (section ("Text area" :area)
                   (bolt:label "Notes" :id :notes-label)
@@ -184,7 +184,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                   (note (format nil "~d character~:p on ~d line~:p."
                                 (length notes) (1+ (count #\Newline notes)))
                         :notes-count)
-                  (call "(bolt:text-area string &key id tooltip labelled-by (width 320) (rows 6) (enabled t) (flex 0) font plain)"
+                  (call "(bolt:text-area string &key id tooltip labelled-by (width 320) (rows 6) (enabled t) (flex 0) font plain read-only placeholder focus)"
                         :text-area-call)))
 
               (bolt:row (:id :third :gap 20 :fill t)
@@ -212,14 +212,14 @@ given by PIXEL, a function of its x and y from 0 to 1."
                       (bolt:choice +views+ view :id :view :labelled-by :view-label :style :segmented)
                     (when changed (setf view index)))
                   (note (format nil "Shown as ~(~a~)." (nth view +views+)) :view-note)
-                  (call "(bolt:choice options selected &key id tooltip labelled-by (direction :horizontal) (enabled t) (flex 0) (style :radio) font (rule t))"
+                  (call "(bolt:choice options selected &key id tooltip labelled-by (direction :horizontal) (enabled t) (flex 0) (style :radio) font (rule t) key label test)"
                         :choice-call)
                   (bolt:label "Colour" :id :colour-label)
                   (multiple-value-bind (index changed)
                       (bolt:dropdown +colours+ colour :id :colour :labelled-by :colour-label)
                     (when changed (setf colour index)))
                   (note (format nil "~a it is." (nth colour +colours+)) :colour-note)
-                  (call "(bolt:dropdown options selected &key id tooltip labelled-by width (enabled t) (flex 0) max-rows font (style :button))"
+                  (call "(bolt:dropdown options selected &key id tooltip labelled-by width (enabled t) (flex 0) max-rows font (style :button) key label test)"
                         :dropdown-call))
                 (section ("List and menus" :list)
                   (bolt:label "Fruit (right-click it for a menu)" :id :fruit-label)
@@ -233,9 +233,9 @@ given by PIXEL, a function of its x and y from 0 to 1."
                     (cond ((equal command "Pick the first") (setf fruit 0))
                           ((equal command "Pick the last") (setf fruit (1- (length +fruits+))))))
                   (note (format nil "Picked: ~a." (nth fruit +fruits+)) :fruit-note)
-                  (call "(bolt:list-box items selected &key id tooltip labelled-by (rows 8) (width 200) (enabled t) (flex 0) font)"
+                  (call "(bolt:list-box items selected &key id tooltip labelled-by (rows 8) (width 200) (enabled t) (flex 0) font key label test)"
                         :list-box-call)
-                  (call "(bolt:context-menu (&key id items (flex 0)) &body body)" :context-menu-call)
+                  (call "(bolt:context-menu (&key id items (flex 0) width height min-width min-height max-width max-height) &body body)" :context-menu-call)
                   (let ((command (bolt:menu-button "Fruit" '("Next" "Previous") :id :fruit-actions)))
                     (cond ((equal command "Next")
                            (setf fruit (mod (1+ fruit) (length +fruits+))))
@@ -251,7 +251,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                       (bolt:slider volume 0 100 :id :volume :labelled-by :volume-label :width 260
                                              :tooltip "Drag, or use the arrow keys")
                     (when changed (setf volume value)))
-                  (call "(bolt:slider value minimum maximum &key id tooltip labelled-by (width 200) (enabled t) (flex 0) (style :default))"
+                  (call "(bolt:slider value minimum maximum &key id tooltip labelled-by (width 200) (enabled t) (flex 0) (style :default) step)"
                         :slider-call)
                   (bolt:label "Loudness" :id :loudness-label)
                   (bolt:progress (/ volume 100) :id :loudness :labelled-by :loudness-label
@@ -265,7 +265,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                     ;; Only while it is wanted: a spinner asks for frames as long as it shows.
                     (when busy
                       (bolt:spinner :id :working :labelled-by :busy)))
-                  (call "(bolt:switch label on &key id tooltip (enabled t) (flex 0) font)" :switch-call)
+                  (call "(bolt:switch label on &key id tooltip labelled-by (enabled t) (flex 0) font)" :switch-call)
                   (call "(bolt:spinner &key id tooltip labelled-by (size 18) (flex 0))" :spinner-call))
                 (section ("Canvas" :drawing)
                   (bolt:label "Click to put a dot" :id :canvas-label)
@@ -298,7 +298,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                         (bolt:checkbox (task-text task) (task-done task) :id :done)
                       (when changed (setf (task-done task) checked))))
                   (note (format nil "~d done." (count-if #'task-done tasks)) :done-count)
-                  (call "(bolt:lazy-list (var items &key id key (row-height 24) height width (flex 0)) &body body)"
+                  (call "(bolt:lazy-list (var items &key id key (row-height 24) height width min-width min-height max-width max-height (flex 0) follow) &body body)"
                         :lazy-list-call))
                 (section ("Scroll container" :scrolling)
                   (bolt:paragraph "Anything at all in a window that the wheel moves. This one is inside the page, which scrolls too."
@@ -307,7 +307,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                     (bolt:column (:gap 6)
                       (dotimes (i 20)
                         (bolt:label (format nil "Line ~d of twenty" (1+ i)) :id i))))
-                  (call "(bolt:scroll (&key id height (flex 0) follow) &body body)" :scroll-call)))
+                  (call "(bolt:scroll (&key id height width min-width min-height max-width max-height (gap 0) (cross-align :start) (flex 0) follow) &body body)" :scroll-call)))
 
               (bolt:row (:id :sixth :gap 20 :fill t)
                 (section ("Containers" :containers)
@@ -333,6 +333,10 @@ given by PIXEL, a function of its x and y from 0 to 1."
                         :stack-call)
                   (call "(bolt:padding (&key id all left top right bottom (flex 0) width height min-width min-height max-width max-height) &body body)"
                         :padding-call)
+                  (bolt:sized (:id :sized-demo :width 220)
+                    (bolt:label "A sized container" :id :sized-words))
+                  (call "(bolt:sized (&key id (flex 0) width height min-width min-height max-width max-height) &body body)"
+                        :sized-call)
                   (call "(bolt:panel (&key id all left top right bottom color (radius 8) (flex 0) border-color (border-width 1) border-dash shadow width height min-width min-height max-width max-height) &body body)"
                         :panel-call)
                   (call "(bolt:center (&key id (flex 0) width height min-width min-height max-width max-height) &body body)"
@@ -365,9 +369,9 @@ given by PIXEL, a function of its x and y from 0 to 1."
                                  :show (bolt:button "Save as..." :id :save-file-button))))
                       (when path (setf file-note (format nil "Would save to ~a" path)))))
                   (note file-note :file-note)
-                  (call "(bolt:popover (&key id open anchor (placement :below)) &body body)"
+                  (call "(bolt:popover (&key id open anchor (placement :below) width height min-width min-height max-width max-height) &body body)"
                         :popover-call)
-                  (call "(bolt:dialog (&key id open title font) &body body)" :dialog-call)
+                  (call "(bolt:dialog (&key id open title font width height min-width min-height max-width max-height) &body body)" :dialog-call)
                   (call "(bolt:scrim &key id tooltip)" :scrim-call)
                   (call "(bolt:toast words &key (seconds 3))" :toast-call)
                   (call "(bolt:open-file-dialog &key id show types)" :open-file-dialog-call)
@@ -396,7 +400,10 @@ given by PIXEL, a function of its x and y from 0 to 1."
                     (bolt:label "Left" :id :left)
                     (bolt:spacer)
                     (bolt:label "Right, pushed by a spacer" :id :right))
-                  (call "(bolt:spacer &key (flex 1))" :spacer-call)))
+                  (call "(bolt:spacer &key (flex 1))" :spacer-call)
+                  (bolt:divider)
+                  (call "(bolt:divider &key id (direction :horizontal) (thickness 1) (color :field-border) (flex 0))"
+                        :divider-call)))
 
               (bolt:row (:id :eighth :gap 20 :fill t)
                 (section ("Images and icons" :images)
@@ -425,7 +432,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                     (when changed (setf code text))
                     (unless (eql line code-line) (setf code-line line)))
                   (note (format nil "The caret is on line ~d." code-line) :code-line)
-                  (call "(bolt:code-view string &key id tooltip labelled-by (width 480) (rows 12) (enabled t) (flex 0) font marks plain)"
+                  (call "(bolt:code-view string &key id tooltip labelled-by (width 480) (rows 12) (enabled t) (flex 0) font marks plain read-only placeholder focus)"
                         :code-view-call))))))
         (when (bolt:dialog (:id :question :open asking :title "Keep the changes?")
                 (bolt:label "A dialog keeps the keyboard; Tab goes round its buttons." :id :question-text)

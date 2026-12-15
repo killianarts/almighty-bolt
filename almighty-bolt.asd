@@ -78,6 +78,7 @@
                 :serial t
                 :components
                 ((:file "utf16")
+                 (:file "common")
                  (:file "core-foundation" :if-feature :darwin)
                  (:file "font" :if-feature :darwin)
                  (:file "line" :if-feature :darwin)
@@ -94,6 +95,8 @@
                 :serial t
                 :components
                 ((:file "instances")
+                 (:file "shader-math")
+                 (:file "atlas")
                  (:file "image-file" :if-feature :darwin)
                  (:module "d3d11"
                   :serial t
@@ -114,7 +117,8 @@
                    (:file "image-atlas")
                    (:file "rect-pipeline")
                    (:file "renderer")))
-                 (:file "draw-text")))
+                 (:file "draw-text")
+                 (:file "host-context")))
                ;; The host joins the platform, the text engine and the renderer,
                ;; so it loads after all three.
                (:module "macos-host"
@@ -138,6 +142,8 @@
                  (:file "box")
                  (:file "ui")
                  (:file "widgets")
+                 (:file "text-widgets")
+                 (:file "overlays")
                  (:file "inspection")
                  (:file "drag")
                  (:file "split")

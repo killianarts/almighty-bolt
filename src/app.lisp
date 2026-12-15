@@ -18,14 +18,15 @@
            #:open-window
            #:close-window
            #:*development*
-           #:state))
+           #:state
+           #:reset-state))
 
 (in-package #:almighty-bolt/app)
 
 ;;; How an app is started. An app is a function of no arguments, its constructor, that makes the
-;;; function that describes the screen (and holds the app's state in STATE-LET). The constructor is
+;;; function that describes the screen (and holds the app's state in SESSION-LET). The constructor is
 ;;; given by name, so that compiling it again is what the window runs: when code is compiled the
-;;; window calls the constructor again and swaps what it makes in, with the state that STATE-LET
+;;; window calls the constructor again and swaps what it makes in, with the state that SESSION-LET
 ;;; keeps, the caret and selection of fields, the scroll of lists and the keyboard focus.
 
 ;;; A theme defined again (DEFINE-THEME, compiled in the editor) is drawn at once in the open windows:
@@ -119,7 +120,7 @@ it (for CLOSE-WINDOW). It is called from an app, in its function (say, when a bu
 and the window opens after the frame; or from the REPL while a window is open, or before, when it
 opens the first window as OPEN-APP does but is not the app's window.
 
-The window's app is an app of its own, with its own STATE-LET. What two windows share is the
+The window's app is an app of its own, with its own SESSION-LET. What two windows share is the
 ordinary Lisp they share: a closure that CONSTRUCTOR makes over the first app's variables, or a
 special variable. A frame in which one window took input (a press, a key, the wheel) draws the
 other windows again, so that each shows what the other changed. While the app is being developed
@@ -144,12 +145,37 @@ nothing."
     (host:close-host-window window))
   nil)
 
-(defun state (name)
-  "The value of the kept variable NAME (a symbol: the one STATE-LET was given, in the package it was
-read in) of the app that is open, for looking at it from the REPL. NIL if there is no window or the
-app keeps no such variable."
-  (let ((host (host:running-host)))
-    (and host (kept:kept-value (host:host-kept-state host) name))))
+(defun resolve-window (window)
+  (or window (host:running-host)))
+
+(defun state (name &key window (occurrence 1))
+  "The value of the kept variable NAME (a symbol: the one SESSION-LET was given, in the package it was
+read in) of WINDOW (the open app window by default), for looking at it from the REPL. Returns the
+value and true if found, or NIL and NIL."
+  (let ((host (resolve-window window)))
+    (if host
+        (kept:kept-value (host:host-kept-state host) name occurrence)
+        (values nil nil))))
+
+(defun (setf state) (value name &key window (occurrence 1))
+  "Set the kept variable NAME of WINDOW (the open app window by default) to VALUE from the REPL,
+and ask the window for a frame so it shows the change."
+  (let ((host (or (resolve-window window)
+                  (error "No window is open to set ~s in." name))))
+    (prog1 (kept:set-kept-value (host:host-kept-state host) name value occurrence)
+      (host:request-host-frame host))))
+
+(defun reset-state (&key window)
+  "Forget all kept SESSION-LET values of WINDOW (the open app window by default) and, if the window
+was opened with hot reload, rebuild its app from its initial values."
+  (let ((host (resolve-window window)))
+    (when host
+      (kept:reset-kept-state (host:host-kept-state host))
+      (let ((rebuild (host:host-rebuild host)))
+        (if rebuild
+            (host:reload-host host rebuild)
+            (host:request-host-frame host))))
+    nil))
 
 ;;; --- the inspector ---
 ;;;

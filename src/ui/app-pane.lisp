@@ -41,7 +41,7 @@
 ;;; keyboard and something in the inner app takes text, the window does: the input method's text
 ;;; and what it composes go to the inner app, and its candidates open by the inner app's caret.
 ;;; When the window's app is made again because its code changed, so is the inner app, from its
-;;; constructor, keeping what its STATE-LETs hold and what was done to its widgets, as a window's.
+;;; constructor, keeping what its SESSION-LETs hold and what was done to its widgets, as a window's.
 ;;; The pane is kept by its id wherever in the window it is described (a pane of one dock, then of
 ;;; another), so the inner app is one app however the window is arranged. In design mode the inner
 ;;; app is shown and given nothing: a press on it picks the widget of a view it is on, and the pane
@@ -71,6 +71,9 @@ ZOOMED, the same at the pane's zoom, which draws."
     (zoomed-font base (if (= zoom 1f0)
                           base
                           (app-instance:context-font outer name (* size zoom) weight (* tracking zoom))))))
+
+(defmethod app-instance:context-font-metrics ((context pane-context) font)
+  (app-instance:context-font-metrics (pane-context-outer context) (zoomed-font-base font)))
 
 (defmethod app-instance:context-measure ((context pane-context) font string)
   (app-instance:context-measure (pane-context-outer context) (zoomed-font-base font) string))
@@ -126,7 +129,7 @@ keeps.")
 (defstruct (app-pane-state (:constructor make-app-pane-state ()))
   (constructor nil)
   (instance nil)
-  ;; What the inner app's STATE-LETs keep, from one time it is made to the next.
+  ;; What the inner app's SESSION-LETs keep, from one time it is made to the next.
   (kept (kept:make-kept-state))
   ;; How many times the window's app had been made again when the inner app was last made.
   (made-again 0 :type fixnum)
@@ -152,7 +155,7 @@ keeps.")
   ;; How many frames the inner app has drawn.
   (frame-number 0 :type fixnum)
   ;; The last events given to the inner app, each (frame . form), and how many there have been;
-  ;; the last changes to what its STATE-LETs keep, each (frame name occurrence old new); and what
+  ;; the last changes to what its SESSION-LETs keep, each (frame name occurrence old new); and what
   ;; each kept at the last frame, by (name . occurrence). The newest of each first.
   (events '())
   (event-count 0 :type fixnum)
@@ -258,21 +261,21 @@ being the builds' time but the layout's and the paint's. NIL for an app in no pa
     (app-pane-state-kept state)))
 
 (defun app-pane-variables (instance)
-  "The variables that INSTANCE, an app in an app pane, keeps with STATE-LET, live: a list of one
+  "The variables that INSTANCE, an app in an app pane, keeps with SESSION-LET, live: a list of one
 property list for each, of :name (its symbol), :occurrence (1, or more for a name the app binds
 again), :value, :form (its initial form, as written) and :pinned. NIL for an app in no pane."
   (and instance (gethash instance *pane-states*)
        (kept:kept-variables (pane-store instance))))
 
 (defun set-app-pane-variable (instance name value &key (occurrence 1))
-  "Give the variable NAME that INSTANCE, an app in an app pane, keeps with STATE-LET (the
+  "Give the variable NAME that INSTANCE, an app in an app pane, keeps with SESSION-LET (the
 OCCURRENCE-th of that name) VALUE; the app is drawn again with it. Returns VALUE."
   (kept:set-kept-value (pane-store instance) name value occurrence)
   (settle-app-pane instance)
   value)
 
 (defun pin-app-pane-variable (instance name pinned &key (occurrence 1))
-  "Pin the variable NAME that INSTANCE, an app in an app pane, keeps with STATE-LET (the
+  "Pin the variable NAME that INSTANCE, an app in an app pane, keeps with SESSION-LET (the
 OCCURRENCE-th of that name), or with PINNED NIL unpin it: pinned, it keeps its value when the app is
 made again even if its initial form was edited."
   (kept:pin-kept (pane-store instance) name pinned occurrence))
@@ -299,7 +302,7 @@ NIL and 0 for an app in no pane."
         (values nil 0))))
 
 (defun app-pane-changes (instance)
-  "The last changes (as many as 500) to what INSTANCE, an app in an app pane, keeps with STATE-LET,
+  "The last changes (as many as 500) to what INSTANCE, an app in an app pane, keeps with SESSION-LET,
 oldest first: each a property list of :frame (the number of the frame the change was seen after),
 :name, :occurrence, :old and :new. A value is compared with the one before it by EQUAL, at each
 frame, so a value changed in place is not seen to change. NIL for an app in no pane."
@@ -563,6 +566,10 @@ into and the index among that container's widgets. The :id is required."
                   (or appearance (app-instance:context-appearance outer)))
         (setf moved t))
       ;; The window's, which the inner app follows, and its size, the pane's in its points.
+      (when (or (not (eq outer (pane-context-outer inner)))
+                (/= zoom (pane-context-zoom inner)))
+        (clrhash (app-instance:context-face-cache inner))
+        (setf (app-instance:context-last-face inner) nil))
       (setf (pane-context-outer inner) outer
             (pane-context-zoom inner) zoom
             (app-instance:context-scale inner) (app-instance:context-scale outer)

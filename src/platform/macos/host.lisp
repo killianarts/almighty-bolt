@@ -20,6 +20,7 @@
                     (#:target #:almighty-bolt/render/metal/target)
                     (#:image-file #:almighty-bolt/render/image-file)
                     (#:draw #:almighty-bolt/render/draw-text)
+                    (#:host-context #:almighty-bolt/render/host-context)
                     (#:atlas #:almighty-bolt/render/metal/glyph-atlas)
                     (#:image-atlas #:almighty-bolt/render/metal/image-atlas))
   (:export #:mac-host
@@ -39,15 +40,13 @@
 
 ;;; --- the context, with text from Core Text and the glyph atlas ---
 
-(defstruct (mac-context (:include app-instance:context)
+(defstruct (mac-context (:include host-context:render-context)
                         (:constructor make-mac-context
                             (&key width height scale requester renderer)))
   "A context whose text operations are answered by Core Text and the renderer's
 glyph atlas. FONTS keeps the fonts made, by name and then by size. PASTEBOARD is the macOS
 pasteboard that copy and paste use; with none (a host made without a window, as in tests), what is
 copied is kept in the context and the person's clipboard is never touched."
-  (renderer nil :read-only t)
-  (fonts (make-hash-table :test 'equal) :read-only t)
   (pasteboard nil)
   ;; True for the context of a host with a window, which shows the system's file panels.
   (windowed nil))
@@ -73,48 +72,12 @@ copied is kept in the context and the person's clipboard is never touched."
         (pb:set-pasteboard-string pasteboard string)
         (call-next-method))))
 
-(defmethod app-instance:context-font ((context mac-context) name size &optional weight tracking)
-  (let ((fonts (mac-context-fonts context))
-        (weight (or weight :regular))
-        (tracking (or tracking 0)))
-    (multiple-value-bind (entries present) (gethash name fonts)
-      ;; By name, then by size, weight (as given: :bold and 700 are kept apart, which costs a font)
-      ;; and tracking, so that asking again allocates nothing.
-      (or (loop :for (key . font) :in entries
-                :when (and (= (first key) size) (eql (second key) weight) (= (third key) tracking))
-                  :return font)
-          (let ((font (font:make-font name size weight tracking)))
-            ;; The caller's string may change later, so keep a copy as the key.
-            (setf (gethash (if present name (copy-seq name)) fonts)
-                  (acons (list size weight tracking) font entries))
-            font)))))
-
-(defmethod app-instance:context-measure ((context mac-context) font string)
-  (line:measure-text font string))
-
-(defmethod app-instance:context-break-lines ((context mac-context) font string width)
-  (line:break-lines font string width))
-
-(defmethod app-instance:context-caret-x ((context mac-context) font string index)
-  (line:caret-x (line:get-line font string) index))
-
-(defmethod app-instance:context-index-at-x ((context mac-context) font string x)
-  (line:index-at-x (line:get-line font string) x))
-
-(defmethod app-instance:context-caret-rect ((context mac-context) font string index)
-  (line:caret-rect (line:get-line font string) index))
-
 (defmethod app-instance:context-forget-glyphs ((context mac-context))
-  ;; The frame before may still be drawing from the atlas.
+  ;; Any in-flight frame may still be drawing from the atlas.
   (let ((renderer (mac-context-renderer context)))
-    (renderer:wait-for-last-frame renderer)
+    (renderer:wait-for-all-frames renderer)
     (atlas:clear-glyph-atlas (renderer:renderer-atlas renderer))
     (image-atlas:clear-image-atlas (renderer:renderer-images renderer))))
-
-(defmethod app-instance:context-push-text ((context mac-context) display-list font string x baseline color
-                                           &optional turn)
-  (draw:push-line display-list (renderer:renderer-atlas (mac-context-renderer context))
-                  (line:get-line font string) (float x 1f0) (float baseline 1f0) color turn))
 
 (defmethod app-instance:context-push-image ((context mac-context) display-list image x y width height
                                             &key tint (opacity 1))
@@ -181,7 +144,7 @@ RUN-FRAME."
                                 pass drawable width height scale))
 
 (defmethod host:wait-for-render ((host mac-host))
-  (renderer:wait-for-last-frame (host:host-renderer host)))
+  (renderer:wait-for-next-slot (host:host-renderer host)))
 
 (defmethod host:last-render-ns ((host mac-host))
   ;; The frame before's command buffer says how long it took.
@@ -246,7 +209,8 @@ RUN-FRAME."
           ;; What a screen reader reads is out of date now, and is made when it is asked for.
           (let ((bridge (view:metal-view-bridge view)))
             (when bridge
-              (screen-reader:frame-presented bridge))))))))
+              (screen-reader:frame-presented
+               bridge (app-instance:accessibility-stamp (host:host-app host))))))))))
 
 (defmethod host:close-host-window ((host mac-host))
   (window:close-window (mac-host-window host)))

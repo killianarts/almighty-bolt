@@ -1,6 +1,7 @@
 (defpackage #:almighty-bolt/text/directwrite/glyph-raster
   (:use #:cl)
   (:local-nicknames (#:com #:almighty-bolt/platform/windows/com)
+                    (#:common #:almighty-bolt/text/common)
                     (#:dwrite #:almighty-bolt/text/directwrite/dwrite))
   (:export #:glyph-bitmap
            #:glyph-bitmap-pixels
@@ -18,9 +19,6 @@
 ;;; the glyph's origin). DirectWrite's glyph run analysis gives the coverage of the pixels round an
 ;;; origin on a pixel corner, in a box whose edges are whole pixels from it, so that holds here as it
 ;;; comes; the box is the ink's, and a margin is kept round it as on macOS.
-
-(defconstant +padding+ 2
-  "Empty pixels kept round the glyph, as on macOS.")
 
 (defstruct (glyph-bitmap (:constructor %make-glyph-bitmap))
   "A rasterized glyph. The pixels are WIDTH by HEIGHT bytes, row by row from the
@@ -43,16 +41,16 @@ SCALE pixels a point and return a GLYPH-BITMAP, or NIL if the glyph has no ink (
            (multiple-value-bind (left top right bottom) (dwrite:analysis-bounds analysis)
              (when (or (>= left right) (>= top bottom))
                (return-from rasterize-glyph nil))
-             (let* ((width (+ (- right left) (* 2 +padding+)))
-                    (height (+ (- bottom top) (* 2 +padding+)))
+             (let* ((width (+ (- right left) (* 2 common:+glyph-padding+)))
+                    (height (+ (- bottom top) (* 2 common:+glyph-padding+)))
                     (pixels (make-array (* width height) :element-type '(unsigned-byte 8)
                                                          :initial-element 0))
                     (scale (float scale 1f0)))
-               (dwrite:analysis-alpha analysis left top right bottom pixels width +padding+ +padding+)
+               (dwrite:analysis-alpha analysis left top right bottom pixels width common:+glyph-padding+ common:+glyph-padding+)
                (%make-glyph-bitmap :pixels pixels
                                    :width width
                                    :height height
-                                   :bearing-x (/ (- left +padding+) scale)
+                                   :bearing-x (/ (- left common:+glyph-padding+) scale)
                                    ;; TOP is down from the origin; the bearing is up from it.
-                                   :bearing-y (/ (- +padding+ top) scale))))
+                                   :bearing-y (/ (- common:+glyph-padding+ top) scale))))
         (com:release analysis)))))

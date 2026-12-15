@@ -20,7 +20,7 @@
 
 ;;; Wire's left pane, as the prototype draws it: the views the image has, each with how many of its
 ;;; widgets the code wires, the one open in the designer chosen; and under them the state of the app
-;;; on the canvas, each variable its STATE-LET keeps, live, to edit and to pin. In the middle, the
+;;; on the canvas, each variable its SESSION-LET keeps, live, to edit and to pin. In the middle, the
 ;;; view as its file is written and the code that wires it, read from its file as it is now (saved
 ;;; in Emacs, say), each marking the selected widget's line; a press on a widget's line selects it.
 
@@ -74,7 +74,7 @@ by evaluating it)."
     (and text (nth-value 1 (read-text text package)) text)))
 
 (defun state-list (app drafts)
-  "The variables APP (the app running on the canvas, or NIL) keeps with STATE-LET, each its name, its
+  "The variables APP (the app running on the canvas, or NIL) keeps with SESSION-LET, each its name, its
 value, live, in a field, and a pin. A value typed there and entered with Return is the variable's:
 the app shows it. DRAFTS, a table the caller keeps, holds what is typed until then. A pinned
 variable keeps its value when the app is made again even if its first value was edited."
@@ -85,7 +85,7 @@ variable keeps its value when the app is made again even if its first value was 
              (bolt:paragraph "No app is running on the canvas: name one in its bar, and pick Live, to see its state here."
                              :id :state-note :color :dim-text))
             ((null variables)
-             (bolt:paragraph "The app on the canvas keeps no state with STATE-LET."
+             (bolt:paragraph "The app on the canvas keeps no state with SESSION-LET."
                              :id :state-note :color :dim-text))
             (t
              (dolist (variable variables)
@@ -128,12 +128,12 @@ variable keeps its value when the app is made again even if its first value was 
                      (when (bolt:pressable (:id :state-pin :selected pinned :radius 3 :all 3
                                             :color :background :selected-color :background
                                             :name (format nil "Pin ~(~a~)" name)
-                                            :tooltip "Kept by STATE-LET. Press to pin it: pinned, it keeps its value when the app is made again, even if its first value was edited.")
-                             (bolt:label (if pinned "PINNED" "STATE-LET") :id :state-pin-words
+                                            :tooltip "Kept by SESSION-LET. Press to pin it: pinned, it keeps its value when the app is made again, even if its first value was edited.")
+                             (bolt:label (if pinned "PINNED" "SESSION-LET") :id :state-pin-words
                                          :font chrome:+small+ :color (if pinned :text :dim-text)))
                        (bolt:pin-app-pane-variable app name (not pinned) :occurrence occurrence)))
                     (chrome:pane-rule)))))
-             (bolt:paragraph "Live, from the running app. Type a value and press Return, and the app shows it; pin one (press STATE-LET) to keep it when its first value is edited."
+             (bolt:paragraph "Live, from the running app. Type a value and press Return, and the app shows it; pin one (press SESSION-LET) to keep it when its first value is edited."
                              :id :state-note :color :dim-text))))))
 
 ;;; --- the view's file and the code's ---

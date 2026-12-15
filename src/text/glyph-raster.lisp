@@ -1,12 +1,14 @@
 (defpackage #:almighty-bolt/text/glyph-raster
   (:use #:cl)
-  (:local-nicknames (#:cf #:almighty-bolt/text/core-foundation))
+  (:local-nicknames (#:cf #:almighty-bolt/text/core-foundation)
+                    (#:common #:almighty-bolt/text/common))
   (:export #:glyph-bitmap
            #:glyph-bitmap-pixels
            #:glyph-bitmap-width
            #:glyph-bitmap-height
            #:glyph-bitmap-bearing-x
            #:glyph-bitmap-bearing-y
+           #:call-with-rasterized-glyph
            #:rasterize-glyph))
 
 (in-package #:almighty-bolt/text/glyph-raster)
@@ -27,10 +29,6 @@
 ;;; Graphics too: it drops the fraction of a glyph's origin, so one that is not
 ;;; on a whole pixel would move the ink in the bitmap, by up to a pixel and by a
 ;;; different amount for each glyph.
-
-(defconstant +padding+ 2
-  "Empty pixels kept round the glyph. The antialiased edge of the ink reaches a
-little past the box that Core Text reports for it, so a pixel is not enough.")
 
 (defconstant +bitmap-info-alpha-only+ 7 "kCGImageAlphaOnly.")
 
@@ -63,51 +61,103 @@ and height as four double floats."
     (values (sb-alien:deref bounds 0) (sb-alien:deref bounds 1)
             (sb-alien:deref bounds 2) (sb-alien:deref bounds 3))))
 
-(defun rasterize-glyph (ct-font glyph scale)
-  "Draw GLYPH of CT-FONT at SCALE pixels a point and return a GLYPH-BITMAP, or NIL if
-the glyph has no ink (a space)."
+(defvar *scratch-lock* (sb-thread:make-mutex :name "glyph-raster"))
+(defvar *scratch-buffer* 0)
+(defvar *scratch-context* 0)
+(defvar *scratch-width* 0)
+(defvar *scratch-height* 0)
+
+(defun ensure-scratch-context (min-width min-height)
+  "Ensure the shared scratch CGBitmapContext is at least MIN-WIDTH by MIN-HEIGHT pixels."
+  (when (or (zerop *scratch-context*)
+            (< *scratch-width* min-width)
+            (< *scratch-height* min-height))
+    (let* ((w (max 256 (* 64 (ceiling (max *scratch-width* min-width) 64))))
+           (h (max 256 (* 64 (ceiling (max *scratch-height* min-height) 64))))
+           (buffer (cf:ccall "calloc" :ulong (:ulong (* w h)) (:ulong 1))))
+      (when (zerop buffer)
+        (error "Could not allocate scratch buffer for glyph rasterization."))
+      (let ((context (cf:ccall "CGBitmapContextCreate" :ulong
+                               (:pointer buffer)
+                               (:ulong w) (:ulong h)
+                               (:ulong 8) (:ulong w)
+                               (:ulong 0)
+                               (:uint +bitmap-info-alpha-only+))))
+        (when (zerop context)
+          (cf:ccall "free" :void (:pointer buffer))
+          (error "Core Graphics could not make a bitmap context."))
+        (cf:ccall "CGContextSetShouldAntialias" :void (:ulong context) (:bool t))
+        (cf:ccall "CGContextSetAllowsFontSmoothing" :void (:ulong context) (:bool nil))
+        (cf:ccall "CGContextSetShouldSmoothFonts" :void (:ulong context) (:bool nil))
+        (unless (zerop *scratch-context*)
+          (cf:ccall "CGContextRelease" :void (:ulong *scratch-context*)))
+        (unless (zerop *scratch-buffer*)
+          (cf:ccall "free" :void (:pointer *scratch-buffer*)))
+        (setf *scratch-context* context
+              *scratch-buffer* buffer
+              *scratch-width* w
+              *scratch-height* h)))))
+
+(defun call-with-rasterized-glyph (ct-font glyph scale function)
+  "Draw GLYPH of CT-FONT at SCALE pixels a point into a shared scratch bitmap and call FUNCTION
+with (ADDRESS WIDTH HEIGHT BYTES-PER-ROW BEARING-X BEARING-Y) while the buffer is valid, returning
+its value, or NIL if the glyph has no ink."
   (multiple-value-bind (x y width height) (glyph-bounds ct-font glyph)
     (when (or (<= width 0d0) (<= height 0d0))
-      (return-from rasterize-glyph nil))
+      (return-from call-with-rasterized-glyph nil))
     (let* ((scale (float scale 1d0))
            ;; The bitmap's edges, in whole pixels from the origin (y up): the ink's box
            ;; rounded outwards, and a margin.
-           (left (- (floor (* x scale)) +padding+))
-           (bottom (- (floor (* y scale)) +padding+))
-           (right (+ (ceiling (* (+ x width) scale)) +padding+))
-           (top (+ (ceiling (* (+ y height) scale)) +padding+))
+           (left (- (floor (* x scale)) common:+glyph-padding+))
+           (bottom (- (floor (* y scale)) common:+glyph-padding+))
+           (right (+ (ceiling (* (+ x width) scale)) common:+glyph-padding+))
+           (top (+ (ceiling (* (+ y height) scale)) common:+glyph-padding+))
            (pixel-width (- right left))
            (pixel-height (- top bottom))
-           (pixels (make-array (* pixel-width pixel-height)
-                               :element-type '(unsigned-byte 8) :initial-element 0)))
-      (sb-alien:with-alien ((glyph-id (sb-alien:unsigned 16))
-                            (origin (array sb-alien:double 2)))
-        (setf glyph-id glyph
-              ;; The origin is a whole number of pixels from the bitmap's bottom left.
-              (sb-alien:deref origin 0) (/ (- left) scale)
-              (sb-alien:deref origin 1) (/ (- bottom) scale))
-        (sb-sys:with-pinned-objects (pixels)
-          (let ((context (cf:ccall "CGBitmapContextCreate" :ulong
-                                   (:pointer (sb-sys:sap-int (sb-sys:vector-sap pixels)))
-                                   (:ulong pixel-width) (:ulong pixel-height)
-                                   (:ulong 8) (:ulong pixel-width)
-                                   (:ulong 0)      ; no colour space: alpha only
-                                   (:uint +bitmap-info-alpha-only+))))
-            (when (zerop context)
-              (error "Core Graphics could not make a bitmap context."))
+           (bearing-x (float (/ left scale) 1f0))
+           (bearing-y (float (/ top scale) 1f0)))
+      (sb-thread:with-mutex (*scratch-lock*)
+        (ensure-scratch-context pixel-width pixel-height)
+        (let ((cap-w *scratch-width*)
+              (cap-h *scratch-height*)
+              (buf *scratch-buffer*)
+              (context *scratch-context*))
+          ;; Zero only the top PIXEL-HEIGHT rows, where the glyph is drawn.
+          (cf:ccall "memset" :ulong (:pointer buf) (:int 0) (:ulong (* pixel-height cap-w)))
+          (sb-alien:with-alien ((glyph-id (sb-alien:unsigned 16))
+                                (origin (array sb-alien:double 2)))
+            (setf glyph-id glyph
+                  ;; The origin is a whole number of pixels from the bottom of the top region.
+                  (sb-alien:deref origin 0) (/ (- left) scale)
+                  (sb-alien:deref origin 1) (/ (+ (- cap-h pixel-height) (- bottom)) scale))
+            (cf:ccall "CGContextSaveGState" :void (:ulong context))
             (cf:ccall "CGContextScaleCTM" :void (:ulong context) (:double scale) (:double scale))
-            (cf:ccall "CGContextSetShouldAntialias" :void (:ulong context) (:bool t))
-            (cf:ccall "CGContextSetAllowsFontSmoothing" :void (:ulong context) (:bool nil))
-            (cf:ccall "CGContextSetShouldSmoothFonts" :void (:ulong context) (:bool nil))
             (cf:ccall "CTFontDrawGlyphs" :void
                       (:ulong ct-font)
                       (:pointer (sb-sys:sap-int (sb-alien:alien-sap (sb-alien:addr glyph-id))))
                       (:pointer (sb-sys:sap-int (sb-alien:alien-sap origin)))
                       (:ulong 1)
                       (:ulong context))
-            (cf:ccall "CGContextRelease" :void (:ulong context)))))
-      (%make-glyph-bitmap :pixels pixels
-                          :width pixel-width
-                          :height pixel-height
-                          :bearing-x (float (/ left scale) 1f0)
-                          :bearing-y (float (/ top scale) 1f0)))))
+            (cf:ccall "CGContextRestoreGState" :void (:ulong context)))
+          (funcall function buf pixel-width pixel-height cap-w bearing-x bearing-y))))))
+
+(defun rasterize-glyph (ct-font glyph scale)
+  "Draw GLYPH of CT-FONT at SCALE pixels a point and return a GLYPH-BITMAP, or NIL if
+the glyph has no ink (a space)."
+  (call-with-rasterized-glyph
+   ct-font glyph scale
+   (lambda (address pixel-width pixel-height stride bearing-x bearing-y)
+     (let ((pixels (make-array (* pixel-width pixel-height)
+                               :element-type '(unsigned-byte 8) :initial-element 0)))
+       (sb-sys:with-pinned-objects (pixels)
+         (let ((dst-base (sb-sys:sap-int (sb-sys:vector-sap pixels))))
+           (dotimes (row pixel-height)
+             (cf:ccall "memcpy" :ulong
+                       (:pointer (+ dst-base (* row pixel-width)))
+                       (:pointer (+ address (* row stride)))
+                       (:ulong pixel-width)))))
+       (%make-glyph-bitmap :pixels pixels
+                           :width pixel-width
+                           :height pixel-height
+                           :bearing-x bearing-x
+                           :bearing-y bearing-y)))))

@@ -1,6 +1,7 @@
 (defpackage #:almighty-bolt/kept
   (:use #:cl)
   (:export #:session-let
+           #:session-let*
            #:kept-state
            #:make-kept-state
            #:call-with-kept-state
@@ -154,3 +155,11 @@ state: what is worked out from the state is made again from the new code, so kee
                                :for cell :in cells
                                :collect `(,name (cell-value ,cell)))
          ,@body))))
+
+(defmacro session-let* (bindings &body body)
+  "LET* for the state of an app: like SESSION-LET, but each INITIAL-FORM can refer to the variables
+bound before it."
+  (if (null bindings)
+      `(progn ,@body)
+      `(session-let (,(first bindings))
+         (session-let* ,(rest bindings) ,@body))))

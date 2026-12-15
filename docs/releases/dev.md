@@ -507,9 +507,44 @@ A theme that gives the spacing works out every size again, except those it gives
 - The gallery shows how each widget, container and function in it is called, under it: its arguments and options with their defaults, as its lambda list has them, in a fixed-width face that can be selected and copied. It also shows the containers it did not have before, `grid`, `pressable` and `spacer`, and a segmented `choice`.
 - The theme designer has Undo and Redo, by its buttons and by Command-Z and Command-Shift-Z: every change to the theme is taken back and put back, a run of changes to one control (a slider dragged, a colour typed) as one step.
 
-## Backwards incompatible changes in X.Y
+### Compositional layout and API polish
 
-### `state-let` is `session-let`
+- **`sized` and `divider`:** `(bolt:sized (:width 200) child)` constrains a single child using `:width`, `:height`, `:min-width`, `:min-height`, `:max-width`, `:max-height` and `:flex` (and emits GPU clip commands only when the child overflows). `(bolt:divider :direction :horizontal :thickness 1 :color :field-border)` draws a thin rule separating items in columns or rows without needing an `:id`.
+- **Change macros and press modifiers:** `(bolt:on-change (place widget-form) body...)` and `(bolt:sync place widget-form)` eliminate `multiple-value-bind` boilerplate on stateful widgets. `(bolt:press-modifiers)` returns the modifier bitmask of the most recent pointer press.
+- **Session state helpers:** `session-let*` binds kept state sequentially like `let*`. `state` accepts `:window` and `:occurrence`, `(setf (bolt:state 'name) value)` mutates kept state from the REPL and schedules a frame, and `(bolt:reset-state)` clears kept session variables (and triggers a hot-reload rebuild when enabled).
+- **Theme utilities and custom tokens:** `current-theme`, `unpack-color`, `spaced`, and `change-theme-setting` are now exported from `almighty-bolt`. `make-theme` and `define-theme` accept `:extra` plists of custom keyword colour tokens (read via `theme-extra`, inherited by derived themes, and resolved by `theme-color`).
+- **Richer widget controls:**
+  - `button` takes `:style` (`:primary`, `:secondary`, `:plain`) and `:icon` (an `image`, tinted with button foreground).
+  - `slider` takes `:step` (snaps drags and arrow keys; returns an integer when `minimum`, `maximum`, and `step` are integers).
+  - `choice`, `tabs`, `dropdown` and `list-box` take `:key`, `:label` and `:test` (default `equal`) to work directly with domain keys/objects.
+  - `combo-box` forwards `:invalid`, `:plain`, `:placeholder`, `:focus` and `:max-rows`, and returns whether Return was pressed as its fourth value.
+  - `text-area` and `code-view` accept `:read-only`, `:placeholder` and `:focus`.
+  - `switch` accepts `:labelled-by`, and `shortcut` accepts `:alt` (for `:option`) and `:super` (for `:command`).
+  - `canvas` accepts `nil` for `width` or `height` (defaulting preferred size to `0`).
+  - Container size limits (`:width`, `:height`, `:min-*`, `:max-*`) and layout props (`scroll :gap`/`:cross-align`, `lazy-list :follow`, `stage :flex`, `design-surface :mark-color`/`:tag-font`) are supported uniformly, and the view catalogue's `:text-field` adds an `:on-submit` wire.
+- **Public exports:** `almighty-bolt` now exports semantic tree inspection helpers (`node-id`, `node-role`, `node-name`, `node-value`, `node-state`, `node-bounds`, `node-children`, `node-help`, `node-property`, `find-nodes`, `walk-nodes`), pure text-state operations (`text-state`, `text-state-anchor`, `text-state-selected-string`, `text-state=`, `text-insert`, `text-delete-backward`, `text-delete-forward`, `text-move`, `text-select-all`, `text-place-caret`, `text-replace`), condition readers (`missing-id-widget`, `missing-anchor`, `missing-anchor-anchor`, `duplicate-id-kinds`, `duplicate-id-container`, `image-too-large-*`), context/image accessors (`+cursors+`, `context-width`, `context-height`, `context-scale`, `context-break-lines`, `context-caret-rect`, `context-clipboard-text`, `context-set-clipboard-text`, `image-p`, `image-pixel-width`, `image-pixel-height`, `image-scale`), keyboard helpers (`key-event-physical-key`, `key-event-repeat-p`, `+modifier-word+`, `shortcut-modifiers-p`, `command-modifiers-p`), and dock helpers (`dock-panes`, `remove-pane`).
+
+### Rendering performance
+
+- **GPU & shader fast paths:** Triple-buffered Metal instance and command-buffer ring (`+frames-in-flight+ = 3`) overlaps CPU build/encoding with GPU execution; plain rectangles (`kind == 0u`) skip rounded-corner `sqrt` in both MSL and HLSL shaders; image `uv_box` clamping insets are precomputed in the vertex shader via `Frame.image_inv_size`; full-screen opaque background rectangles at command 0 are lifted to render pass clear colours; `copy-commands` uses typed `speed 3` array/SAP loops, coalesces no-op clips, and culls off-screen instances.
+- **Text & atlas caching:** Cached per-line glyph atlas indices (with atlas identity and generation invalidation), cached `CTFont` attribute dictionaries, direct font ascent/descent metrics (`context-font-metrics`) instead of `"Hg"` test runs, reusable Core Graphics scratch `CGBitmapContext` with zero-copy Metal glyph atlas uploads, 1-slot MRU and `eq` face cache on `context`, `role-index` `case` dispatch in `theme-face`, and zero-consing macOS menu equality checks.
+- **Immediate UI, layout & accessibility:** Build-1 hash/tooltip/outline/canvas computation is skipped when input triggers a rebuild; `own-hashes` has specialized `speed 3` fast paths for compositional wrappers (`padding`, `sized`, `center`, `stack`, `spacer`, `column`, `row`); bottom-up `box-overflows` tracking skips GPU clip/unclip pairs on sized containers that fit; `scroll` culls out-of-viewport children during painting; `paint-ring-past-edges` guards on focus and edge proximity; `keep-caret-visible` and wrapped paragraphs cache measurements; screen-reader bridges skip item rebuilds on unchanged frames (via `accessibility-stamp`) and reuse their scratch hash table; and `bench/stress/editor` batches all visible gutter and line drawing under one clip pair.
+
+### Backwards incompatible changes in X.Y
+
+#### Single-child containers enforce one child
+
+`padding`, `sized`, `panel`, `center`, `pressable` and `tree-row` now signal an error if given more than one child, matching Flutter's single-child wrapper semantics; wrap multiple children explicitly in a `column` or `row`.
+
+#### Split `:least` option renamed in view catalogue
+
+In `define-widget-entry :split` and `define-view` forms using `:split`, the minimum-size option `:least` has been renamed to `:min`.
+
+#### Positional ids, dialog titles and scroll offsets
+
+Unnamed positional boxes hash `(mix (hash-of :positional) index)` so they cannot collide with explicit integer `:id`s. `dialog`'s built-in title label uses an internal id rather than `:title` so dialog bodies may freely use `:id :title`. `scroll-state-offset` and `scroll-state-content-height` are stored as `double-float` (for multi-million-row `lazy-list` precision).
+
+#### `state-let` is `session-let`
 
 `state-let` is now `session-let`, and does what it did: `let` for an app's variables, which a window keeps across reloads by their names. The new name says which kind of state they are. Of the three copies of an app's data (what is saved in a file or a database, what the app works with while it is open, and what the widgets show), it is the second, session state, which lasts until the app quits. That leaves "state" free for a widget's own, what it shows. Rename each use:
 
@@ -565,6 +600,7 @@ These features have reached the end of their deprecation cycle. See the
 
 ## Bug fixes
 
+- Fixed macOS Accessibility bridging internal symbol lookups by exporting CG rect accessors from `objc`, updated `set-text-input-caret` to accept any `real`, added `:left` float placement support, clamped `:lazy-list` `double-float` scroll offsets cleanly, replaced hardcoded button paddings in `paint` with theme padding tokens, fixed macro double-evaluation and added `unwind-protect` box cleanup across container macros, enforced `:id` checks on closed `popover`/`dialog` and `:placement` checks on `popover`, removed stale `:tool t` flags on `:selection-tag` and `:drag-ghost`, and wrapped multi-child `events-list` widgets in a `column` in `apps/studio/debug.lisp`.
 - A press in one window that changes what another shows asked the other for a frame only after its own frame was over. Whoever waited for the first window to be idle (a click of the machine interface, or of an MCP tool) could then find the other idle too, still showing what it showed before. The other windows are asked before the frame ends now, so they are seen as wanted until they are drawn.
 - A float put by another box than in the frame before, with nothing else in the frame changed, kept its old place: the GUI designer's outline of the selected widget stayed on the one selected before when the studio's right-hand pane showed the theme or the inspector, and only some rows of the outline seemed to select. A float is laid out again when its anchor is another box.
 

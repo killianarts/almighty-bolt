@@ -24,7 +24,14 @@
            #:instance-slot
            #:register-object
            #:registered-object
-           #:unregister-object))
+           #:unregister-object
+           #:cg-rect
+           #:origin
+           #:size
+           #:x
+           #:y
+           #:width
+           #:height))
 
 (in-package #:almighty-bolt/platform/macos/objc)
 

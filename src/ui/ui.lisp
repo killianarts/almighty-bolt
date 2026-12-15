@@ -45,6 +45,7 @@
            #:inspection-shown
            #:ui-parent
            #:ui-count
+           #:ui-build-stamp
            #:ui-boxes
            #:ui-rect-pool
            #:ui-rect-count
@@ -109,6 +110,7 @@
            #:duplicate-id
            #:duplicate-id-id
            #:duplicate-id-kinds
+           #:duplicate-id-container
            #:open-box
            #:close-box
            #:begin-build
@@ -125,8 +127,8 @@
            #:consume-key
            #:consume-wheel
            #:rect-of
-           #:state-of
-           #:needs-frame-p))
+           #:rect-contains-p
+           #:state-of))
 
 (in-package #:almighty-bolt/ui/ui)
 
@@ -380,7 +382,10 @@ the same key are an error (DUPLICATE-ID): the ui could not tell them apart."
     (let ((key (hash:mix (cond (rooted-at (hash:mix rooted-at (hash:hash-of :rooted)))
                                (parent (box:box-key parent))
                                (t hash:+seed+))
-                         (if id (hash:hash-of id) (if parent (fill-pointer (box:box-children parent)) 0)))))
+                         (if id
+                             (hash:hash-of id)
+                             (hash:mix (hash:hash-of :positional)
+                                       (if parent (fill-pointer (box:box-children parent)) 0))))))
       (setf (box:box-key box) (if (zerop key) 1 key)))
     (when (> (* 2 (ui-count ui)) (length (ui-seen-keys ui)))
       (grow-seen-keys ui))
@@ -591,7 +596,8 @@ were left."
                            (core:modifier-down-p (core:pointer-event-modifiers event)
                                                  core:+modifier-secondary-press+))
                        (setf (ui-pointer-x ui) x (ui-pointer-y ui) y
-                             (ui-secondary-pressed ui) t))
+                             (ui-secondary-pressed ui) t
+                             (ui-press-modifiers ui) (core:pointer-event-modifiers event)))
                       (changed-button (return))
                       (t (setf (ui-pointer-x ui) x (ui-pointer-y ui) y
                                (ui-down ui) t (ui-pressed ui) t changed-button t
@@ -661,9 +667,6 @@ were left."
         (ui-wheel-dx ui) 0f0
         (ui-wheel-dy ui) 0f0))
 
-(defun needs-frame-p (ui)
-  (and (ui-queue ui) t))
-
 ;;; --- taking what is for a widget ---
 
 (defun want-cursor (ui key shape)
@@ -722,6 +725,13 @@ on it is held."
 (defun rect-of (ui key)
   "Where the box with KEY was in the last presented frame, or NIL."
   (gethash key (ui-rects ui)))
+
+(declaim (inline rect-contains-p))
+(defun rect-contains-p (rect x y)
+  "True if the point X, Y lies inside RECT."
+  (and rect
+       (<= (rect-x rect) x) (< x (+ (rect-x rect) (rect-w rect)))
+       (<= (rect-y rect) y) (< y (+ (rect-y rect) (rect-h rect)))))
 
 (defun state-of (ui key make)
   "The state kept for the box KEY, made with the function MAKE the first time."

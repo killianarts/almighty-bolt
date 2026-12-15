@@ -64,29 +64,30 @@ an event before a change of the same frame; only those of FRAME, if it is given.
 the frame it came in; those of the frame PICKED marked. Returns the frame of the one pressed, or NIL."
   (let ((result nil)
         (entries (entries app)))
-    (chrome:section-header :events-heading "Events" (nth-value 1 (bolt:app-pane-events app)))
-    (bolt:column (:id :events-rows :gap 0 :fill t :cross-align :stretch)
-      (loop :for (frame kind words) :in (last entries +events-shown+)
-            :for i :from 0
-            :do (let ((chosen (eql frame picked)))
-                  (when (bolt:pressable (:id (list :event-row i) :selected chosen :radius 0
-                                         :left 12 :right 12 :top 3 :bottom 3
-                                         :color :background :selected-color :text
-                                         :name (format nil "~(~a~) ~a, frame ~d" kind words frame))
-                          (bolt:row (:id :event-parts :gap 8 :cross-align :center :fill t)
-                            (bolt:padding (:id :event-kind-room :width 44)
-                              (bolt:label kind :id :event-kind :font chrome:+small+
-                                               :color (if chosen :background :dim-text)))
-                            (bolt:label words :id :event-words :flex 1
-                                              :color (if chosen :background :text))
-                            (bolt:label (princ-to-string frame) :id :event-frame :font chrome:+small+
-                                        :color (if chosen :background :dim-text))))
-                    (setf result frame)))))
-    (bolt:padding (:id :events-note-room :left 12 :right 12 :top 12)
-      (bolt:paragraph (if (and app entries)
-                          "Every event given to the app on the canvas, as a replay script has it, with the frame it came in, and every change to what it keeps. Pick one to see its frame."
-                          "Run an app on the canvas: what it is given, and what it keeps changing, are listed here.")
-                      :id :events-note :color :dim-text))
+    (bolt:column (:cross-align :stretch)
+      (chrome:section-header :events-heading "Events" (nth-value 1 (bolt:app-pane-events app)))
+      (bolt:column (:id :events-rows :gap 0 :fill t :cross-align :stretch)
+        (loop :for (frame kind words) :in (last entries +events-shown+)
+              :for i :from 0
+              :do (let ((chosen (eql frame picked)))
+                    (when (bolt:pressable (:id (list :event-row i) :selected chosen :radius 0
+                                           :left 12 :right 12 :top 3 :bottom 3
+                                           :color :background :selected-color :text
+                                           :name (format nil "~(~a~) ~a, frame ~d" kind words frame))
+                            (bolt:row (:id :event-parts :gap 8 :cross-align :center :fill t)
+                              (bolt:padding (:id :event-kind-room :width 44)
+                                (bolt:label kind :id :event-kind :font chrome:+small+
+                                                 :color (if chosen :background :dim-text)))
+                              (bolt:label words :id :event-words :flex 1
+                                                :color (if chosen :background :text))
+                              (bolt:label (princ-to-string frame) :id :event-frame :font chrome:+small+
+                                          :color (if chosen :background :dim-text))))
+                      (setf result frame)))))
+      (bolt:padding (:id :events-note-room :left 12 :right 12 :top 12)
+        (bolt:paragraph (if (and app entries)
+                            "Every event given to the app on the canvas, as a replay script has it, with the frame it came in, and every change to what it keeps. Pick one to see its frame."
+                            "Run an app on the canvas: what it is given, and what it keeps changing, are listed here.")
+                        :id :events-note :color :dim-text)))
     result))
 
 ;;; --- the frames ---

@@ -133,7 +133,7 @@ image atlas is IMAGE-ATLAS-SIZE pixels square. Compiles the shaders, which takes
       (setf (cffi:mem-aref constants :float 0) width
             (cffi:mem-aref constants :float 1) height
             (cffi:mem-aref constants :float 2) scale
-            (cffi:mem-aref constants :float 3) 0f0)
+            (cffi:mem-aref constants :float 3) (/ 1f0 (float (image-atlas:image-atlas-size images) 1f0)))
       (com:com-call context +context-update-subresource+ :void :pointer (renderer-constant-buffer renderer)
                     :uint32 0 :pointer (cffi:null-pointer) :pointer constants :uint32 16 :uint32 0)
       (com:com-call context +context-ia-set-input-layout+ :void

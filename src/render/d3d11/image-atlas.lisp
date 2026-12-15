@@ -3,12 +3,14 @@
   (:local-nicknames (#:com #:almighty-bolt/platform/windows/com)
                     (#:device #:almighty-bolt/render/d3d11/device)
                     (#:app-instance #:almighty-bolt/app-instance)
+                    (#:shelf #:almighty-bolt/render/atlas)
                     (#:image #:almighty-bolt/image))
   (:export #:image-atlas
            #:make-image-atlas
            #:release-image-atlas
            #:image-atlas-view
            #:image-atlas-uv-view
+           #:image-atlas-size
            #:image-atlas-count
            #:image-atlas-full
            #:clear-image-atlas
@@ -40,9 +42,7 @@
   (capacity 0 :type fixnum :read-only t)
   (count 0 :type fixnum)
   (table (make-hash-table :test 'eql) :read-only t)
-  (shelf-x 0 :type fixnum)
-  (shelf-y 0 :type fixnum)
-  (shelf-height 0 :type fixnum))
+  (packer nil :read-only t))
 
 (defun make-image-atlas (device &key (size 2048) (capacity 1024))
   "An empty image atlas on DEVICE: a SIZE by SIZE colour texture and room for CAPACITY images."
@@ -56,7 +56,8 @@
                        :uv-buffer uv-buffer
                        :uv-view (device:buffer-view device uv-buffer device:+format-r32g32b32a32-float+ capacity)
                        :size size
-                       :capacity capacity)))
+                       :capacity capacity
+                       :packer (shelf:make-shelf-packer size size))))
 
 (defun release-image-atlas (atlas)
   (mapc #'com:release (list (image-atlas-view atlas) (image-atlas-texture atlas)
@@ -66,26 +67,16 @@
 (defun clear-image-atlas (atlas)
   "Forget every image in ATLAS, so that it has all its room again."
   (clrhash (image-atlas-table atlas))
-  (setf (image-atlas-count atlas) 0
-        (image-atlas-shelf-x atlas) 0
-        (image-atlas-shelf-y atlas) 0
-        (image-atlas-shelf-height atlas) 0)
+  (setf (image-atlas-count atlas) 0)
+  (shelf:reset-shelf-packer (image-atlas-packer atlas))
   atlas)
 
 (defun allocate-space (atlas width height)
   "Find room for a WIDTH by HEIGHT image on the current shelf or a new one, and return its x and y."
-  (let ((size (image-atlas-size atlas)))
-    (when (> (+ (image-atlas-shelf-x atlas) width) size)
-      (setf (image-atlas-shelf-y atlas) (+ (image-atlas-shelf-y atlas) (image-atlas-shelf-height atlas))
-            (image-atlas-shelf-x atlas) 0
-            (image-atlas-shelf-height atlas) 0))
-    (when (> (+ (image-atlas-shelf-y atlas) height) size)
+  (multiple-value-bind (x y) (shelf:shelf-pack (image-atlas-packer atlas) width height)
+    (unless x
       (error 'image-atlas-full :what "no room for another image"))
-    (let ((x (image-atlas-shelf-x atlas))
-          (y (image-atlas-shelf-y atlas)))
-      (incf (image-atlas-shelf-x atlas) width)
-      (setf (image-atlas-shelf-height atlas) (max (image-atlas-shelf-height atlas) height))
-      (values x y))))
+    (values x y)))
 
 (defun add-image (atlas image)
   "Copy IMAGE into the atlas and return its index."

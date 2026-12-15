@@ -51,10 +51,11 @@ below lists them bare.
   own state doesn't mean you lose Lisp's typical hot-reloading. Compiling your
   app's UI function updates live, open apps.
 
-- **Eighteen widgets and thirteen containers.** Label, paragraph, button, menu
-  button, text field, combo box, text area, slider, choice, dropdown, check box, switch,
-  spinner, list box, progress bar, canvas, scrim and spacer; row, column, stack,
-  padding, panel, center, grid, pressable, scroll, lazy list, context menu, popover and dialog.
+- **Twenty-two widgets and fourteen containers.** Label, paragraph, button, menu
+  button, text field, combo box, text area, code view, slider, choice, tabs,
+  dropdown, check box, switch, spinner, list box, progress bar, divider, image,
+  canvas, scrim and spacer; row, column, stack, padding, sized, panel, center,
+  grid, pressable, scroll, lazy list, context menu, popover and dialog.
   Menus, popovers, dialogs, tooltips and toasts float above the screen, and the
   system's Open and Save panels choose files.
 
@@ -137,8 +138,7 @@ lists and which widget has the keyboard are kept too, by widget id.
 Edit a variable's initial form and it starts over; close the window and open it
 again to start the whole app over.
 
-`(bolt:state 'name)` reads a kept variable of the open app from the REPL:
-`(bolt:state 'counter::count)`.
+`(bolt:state 'name)` reads a kept variable of the open app from the REPL (`(bolt:state 'counter::count)`), `(setf (bolt:state 'name) val)` updates it and redraws, and `(bolt:reset-state)` clears kept session variables. `bolt:session-let*` binds session variables sequentially like `let*`.
 
 ## Widgets
 
@@ -160,27 +160,29 @@ holds, and it gives you the new one:
 | `(label text &key id size weight font color flex live selectable)`           |                                                                             |
 | `(paragraph text &key id size weight font color flex live selectable)`       | text broken into lines to the width it is given                             |
 | `(progress fraction &key id labelled-by width flex)`                         |                                                                             |
-| `(button text &key id enabled flex)`                                         | true when clicked (the pointer, or Space or Return with the keyboard on it) |
-| `(text-field string &key id labelled-by width invalid enabled flex)`         | the text now, whether it was changed this frame, whether Return was pressed |
-| `(combo-box string suggestions &key id labelled-by width enabled flex)`     | as a text field, and whether a suggestion was taken                         |
-| `(text-area string &key id labelled-by width rows enabled flex)`             | the text now (lines end in a line feed), whether it was changed this frame  |
-| `(slider value minimum maximum &key id labelled-by width enabled flex)`      | the value now, whether it was changed                                       |
-| `(choice options selected &key id labelled-by direction style enabled flex)` | the index now, whether it was changed (`:direction :vertical`: radio buttons) |
-| `(tabs titles selected &key id labelled-by enabled flex)`                    | the index now, whether it was changed (a tab bar; the app draws the page)   |
+| `(button text &key id enabled flex font style icon)`                         | true when clicked (`:style` `:primary`, `:secondary`, `:plain`; `:icon` an image) |
+| `(text-field string &key id labelled-by width invalid enabled flex plain placeholder focus)` | the text now, whether it was changed this frame, whether Return was pressed |
+| `(combo-box string suggestions &key id labelled-by width invalid enabled flex plain placeholder focus max-rows)` | the text now, whether it changed, whether a suggestion was taken, whether Return was pressed |
+| `(text-area string &key id labelled-by width rows enabled flex font plain read-only placeholder focus)` | the text now (lines end in a line feed), whether it was changed this frame  |
+| `(slider value minimum maximum &key id labelled-by width enabled flex style step)` | the value now, whether it was changed                                       |
+| `(choice options selected &key id labelled-by direction style enabled flex rule key label test)` | the index (or key) now, whether it was changed (`:direction :vertical`: radio buttons) |
+| `(tabs titles selected &key id labelled-by enabled flex font rule key label test)` | the index (or key) now, whether it was changed (a tab bar; the app draws the page) |
 | `(tree roots &key id children label key selected labelled-by flex)`          | the key selected now, whether it was changed (items open and close)         |
 | `(menu-button text items &key id enabled flex max-rows)`                     | the item chosen from its menu, on the frame it is chosen                    |
-| `(dropdown options selected &key id labelled-by width enabled flex max-rows)` | the index now, whether it was changed (its menu floats above the screen)    |
-| `(checkbox label checked &key id enabled flex)`                              | the state now, whether it was changed                                       |
-| `(switch label on &key id enabled flex)`                                     | the state now, whether it was changed                                       |
+| `(dropdown options selected &key id labelled-by width enabled flex max-rows style key label test)` | the index (or key) now, whether it was changed (its menu floats above the screen) |
+| `(checkbox label checked &key id labelled-by enabled flex)`                  | the state now, whether it was changed                                       |
+| `(switch label on &key id labelled-by enabled flex)`                         | the state now, whether it was changed                                       |
 | `(spinner &key id labelled-by size flex)`                                    | (it goes round while it shows, and asks for the frames it needs)           |
-| `(list-box items selected &key id labelled-by rows width enabled flex)`      | the index now, whether it was changed                                       |
-| `(canvas width height painter &key id labelled-by focusable autofocus cursor flex)` | the events for the canvas, oldest first                                     |
+| `(list-box items selected &key id labelled-by rows width enabled flex key label test)` | the index (or key) now, whether it was changed                     |
+| `(canvas width height painter &key id labelled-by focusable autofocus cursor flex)` | the events for the canvas, oldest first (`width`/`height` may be `nil`)     |
+| `(divider &key id direction thickness color flex)`                           | (a thin line between items; needs no id)                                    |
 | `(scrim &key id)`                                                            | true when pressed: a translucent layer over what is before it in a `stack`  |
 | `(spacer &key flex)`                                                         | (empty room that takes the free space of its row or column; it needs no id) |
 
 Containers take their options in a list and their children after it:
 `(bolt:column (:gap 10 :cross-align :center) ...)`. They are `column`, `row`,
-`stack`, `padding`, `panel`, `center`, `grid` (children in columns and rows:
+`stack`, `padding`, `sized` (constrains a single child to explicit `:width`, `:height`,
+`:min-*`, `:max-*`, clipping only on overflow), `panel`, `center`, `grid` (children in columns and rows:
 `(bolt:grid (:id :month :columns 7 :row-heights :uniform) ...)`), `pressable`
 (a container pressed as a button is, which returns true when clicked), `scroll` (a window onto what is inside
 it, moved by the wheel: `(bolt:scroll (:id :log :height 300) ...)`) and
@@ -288,9 +290,10 @@ tools and how to point an MCP client at the server
 
 ## Roadmap
 
-Planned: images and icons, theming (light, dark and custom), multiple windows,
-a widget designer and a GUI designer, and Linux. The full list, and
-what comes first, is in [docs/roadmap.md](docs/roadmap.md).
+Linux support, additional widgets, and tooling polish are tracked in
+[docs/roadmap.md](docs/roadmap.md). (Images/icons, custom themes, multiple
+windows, the theme designer, the GUI designer, and studio are already
+implemented.)
 
 ## Examples
 

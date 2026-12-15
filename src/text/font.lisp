@@ -1,6 +1,7 @@
 (defpackage #:almighty-bolt/text/font
   (:use #:cl)
   (:local-nicknames (#:cf #:almighty-bolt/text/core-foundation)
+                    (#:common #:almighty-bolt/text/common)
                     (#:objc #:almighty-bolt/platform/macos/objc))
   (:export #:font
            #:make-font
@@ -13,6 +14,7 @@
            #:weight-number
            #:load-font-file
            #:font-ct-font
+           #:font-attributes-dict
            #:font-ascent
            #:font-descent
            #:font-leading
@@ -37,6 +39,8 @@
   (weight 400 :type (integer 1 1000) :read-only t)
   (tracking 0f0 :type single-float :read-only t)
   (ct-font 0 :type (unsigned-byte 64) :read-only t)
+  ;; Cached Core Foundation attributes dictionary for CFAttributedStringCreate (never released, as fonts live forever).
+  (attributes-dict 0 :type (unsigned-byte 64) :read-only t)
   (ascent 0f0 :type single-float :read-only t)
   (descent 0f0 :type single-float :read-only t)
   (leading 0f0 :type single-float :read-only t)
@@ -46,28 +50,20 @@
   (older-lines (make-hash-table :test 'equal)))
 
 (defun font-metrics-from (name size ct-font &optional (weight 400) (tracking 0))
-  (%make-font :name name
-              :size (float size 1f0)
-              :weight weight
-              :tracking (float tracking 1f0)
-              :ct-font ct-font
-              :ascent (float (cf:ccall "CTFontGetAscent" :double (:ulong ct-font)) 1f0)
-              :descent (float (cf:ccall "CTFontGetDescent" :double (:ulong ct-font)) 1f0)
-              :leading (float (cf:ccall "CTFontGetLeading" :double (:ulong ct-font)) 1f0)))
-
-(defparameter +weights+
-  '((:thin 100) (:extra-light 200) (:light 300) (:regular 400) (:medium 500) (:semibold 600)
-    (:bold 700) (:extra-bold 800) (:black 900))
-  "The weights by name, as CSS numbers them.")
+  (let ((track (float tracking 1f0)))
+    (%make-font :name name
+                :size (float size 1f0)
+                :weight weight
+                :tracking track
+                :ct-font ct-font
+                :attributes-dict (cf:font-attributes ct-font track)
+                :ascent (float (cf:ccall "CTFontGetAscent" :double (:ulong ct-font)) 1f0)
+                :descent (float (cf:ccall "CTFontGetDescent" :double (:ulong ct-font)) 1f0)
+                :leading (float (cf:ccall "CTFontGetLeading" :double (:ulong ct-font)) 1f0))))
 
 (defun weight-number (weight)
-  "WEIGHT as a number from 1 to 1000: a number, or one of the names of +WEIGHTS+ (NIL is
-regular)."
-  (cond ((null weight) 400)
-        ((and (integerp weight) (<= 1 weight 1000)) weight)
-        ((second (assoc weight +weights+)))
-        (t (error "~s is not a weight: a number from 1 to 1000 (400 is regular, 700 bold), or one ~
-                   of ~{~(~s~)~^, ~}." weight (mapcar #'first +weights+)))))
+  "WEIGHT as a number from 1 to 1000: a number, or one of the names of +WEIGHTS+ (NIL is regular)."
+  (common:weight-number weight))
 
 (defparameter +core-text-weights+
   '((100 -0.8d0) (200 -0.6d0) (300 -0.4d0) (400 0d0) (500 0.23d0) (600 0.3d0) (700 0.4d0)

@@ -16,7 +16,9 @@
            #:+theme-sizes+
            #:theme-setting
            #:theme-color
+           #:theme-extra
            #:theme-form
+           #:current-theme
            #:change-theme-setting
            #:theme-background
            #:theme-panel
@@ -77,6 +79,7 @@
            #:theme-progress-height
            #:button-color
            #:parse-color
+           #:unpack-color
            #:color-hex
            #:mix-colors
            #:contrast-ratio
@@ -118,6 +121,10 @@
   (values (ldb (byte 8 24) color) (ldb (byte 8 16) color) (ldb (byte 8 8) color)
           (ldb (byte 8 0) color)))
 
+(defun unpack-color (color)
+  "The red, green, blue and alpha channels (0 to 255) of the packed colour COLOR, as four values."
+  (channels color))
+
 (defun mix-colors (a b fraction)
   "The colour FRACTION of the way from A to B (0 is A, 1 is B), alpha too."
   (multiple-value-bind (r1 g1 b1 a1) (channels a)
@@ -148,24 +155,188 @@ is easy to read at 4.5 and above, and large text at 3."
 
 ;;; --- the theme ---
 
-(defparameter +theme-seeds+ '(:background :text :accent)
-  "The colours a theme is worked out from.")
-
-(defparameter +theme-settings+
-  '(:background :text :accent
-    :panel :dim-text :button-text :ring :field-border :field-fill :field-invalid :field-disabled
-    :selection :caret :track :thumb :row-selected :row-hover :scrim :tooltip :tooltip-text
-    :button :button-hover :button-pressed :button-disabled
-    :font-name :font-size
-    :body-font :label-font :heading-font :code-font :button-font
-    :radius
-    :spacing
-    :button-padding-x :button-padding-y :field-padding-x :field-padding-y :row-height :menu-padding
-    :popover-padding :popover-gap :dialog-padding :dialog-gap :option-gap :option-row-gap
-    :control-height :slider-height :progress-height)
-  "Everything a theme sets, in order: the seeds, the colours worked out from them, the font and its
+(defmacro define-theme-schema (&body entries)
+  "Define +THEME-SEEDS+, +THEME-SETTINGS+, +THEME-COLORS+, +THEME-SIZES+, +THEME-DEFAULTS+,
++DERIVED-FROM+, the THEME struct, THEME-SETTING, and DERIVE from one declarative specification."
+  (let ((seeds '())
+        (colors '())
+        (sizes '())
+        (defaults '())
+        (derived-from '())
+        (all-keys '())
+        (struct-slots '())
+        (setting-cases '())
+        (derive-pairs '()))
+    (dolist (entry entries)
+      (destructuring-bind (kind key &rest rest) entry
+        (let* ((slot (intern (symbol-name key) '#:almighty-bolt/ui/theme))
+               (accessor (intern (format nil "THEME-~a" (symbol-name key))
+                                 '#:almighty-bolt/ui/theme)))
+          (push key all-keys)
+          (push `(,key (,accessor theme)) setting-cases)
+          (ecase kind
+            (:seed
+             (push key seeds)
+             (push key colors)
+             (push `(,slot 0 :type (unsigned-byte 32) :read-only t) struct-slots))
+            (:derived-color
+             (destructuring-bind (deps formula) rest
+               (push key colors)
+               (push (cons key deps) derived-from)
+               (push key derive-pairs)
+               (push formula derive-pairs)
+               (push `(,slot 0 :type (unsigned-byte 32) :read-only t) struct-slots)))
+            (:string
+             (destructuring-bind (default type) rest
+               (push key defaults)
+               (push default defaults)
+               (push `(,slot ,default :type ,type :read-only t) struct-slots)))
+            (:integer
+             (destructuring-bind (default type) rest
+               (push key defaults)
+               (push default defaults)
+               (push `(,slot ,default :type ,type :read-only t) struct-slots)))
+            (:role-font
+             (push `(,slot nil :read-only t) struct-slots))
+            (:spacing
+             (destructuring-bind (default) rest
+               (push key defaults)
+               (push default defaults)
+               (push `(,slot ,(float default 1f0) :type single-float :read-only t) struct-slots)))
+            (:size
+             (destructuring-bind (points) rest
+               (push (list key points) sizes)
+               (push `(,slot 0f0 :type single-float :read-only t) struct-slots)))))))
+    (setf seeds (nreverse seeds)
+          colors (nreverse colors)
+          sizes (nreverse sizes)
+          defaults (nreverse defaults)
+          derived-from (nreverse derived-from)
+          all-keys (nreverse all-keys)
+          struct-slots (nreverse struct-slots)
+          setting-cases (nreverse setting-cases)
+          derive-pairs (nreverse derive-pairs))
+    `(progn
+       (defparameter +theme-seeds+ ',seeds
+         "The colours a theme is worked out from.")
+       (defparameter +theme-settings+ ',all-keys
+         "Everything a theme sets, in order: the seeds, the colours worked out from them, the font and its
 size, the fonts of each role (see +FONT-ROLES+), the corner radius, then the spacing and the sizes
 worked out from it.")
+       (defparameter +theme-colors+ ',colors
+         "The settings that are colours: the seeds and the colours worked out from them.")
+       (defparameter +theme-sizes+ ',sizes
+         "The sizes a theme works out from its spacing, in points, and what each is at a spacing of 1:
+- the padding of a button, a menu button and a dropdown, at the sides and at the top and bottom;
+- the padding of a text field, a combo box and a text area, at the sides and at the top and bottom;
+- the height of a row of a list box or a menu, and the padding round the rows of a menu;
+- the padding inside a popover and a dialog, and the gap between what is in them;
+- the gap between the options of a choice, side by side and one under another;
+- the height of a checkbox, a switch and an option of a choice, of a slider, and of a progress bar.")
+       (defparameter +theme-defaults+ ',defaults
+         "What a theme with no base is if it does not give these.")
+       (defparameter +derived-from+ ',derived-from
+         "Each colour worked out from the seeds, and the seeds it is worked out from: a theme that gives a
+seed works out again the colours that come from it, and keeps its base's others.")
+       (defstruct (theme (:constructor %make-theme) (:copier nil))
+         (name nil :type symbol :read-only t)
+         ,@struct-slots
+         ;; Extra custom colour tokens (a plist of keyword to packed colour), inherited from the base.
+         (extra '() :type list :read-only t)
+         ;; What was given rather than worked out, for writing the theme down again (THEME-FORM).
+         (given '() :type list :read-only t)
+         ;; A hash of everything above, for the hashes of the boxes drawn in it.
+         (id 0 :type (unsigned-byte 62) :read-only t)
+         ;; The fonts worked out in it, by what they were asked as (see RESOLVE-FACE), so that a frame
+         ;; that asks again makes nothing.
+         (faces (make-hash-table :test 'equal #+sbcl :synchronized #+sbcl t) :read-only t)
+         ;; The face of each role, in the order of +FONT-ROLES+, once worked out.
+         (role-faces (make-array 5 :initial-element nil) :read-only t))
+       (defun theme-setting (theme setting)
+         "The value of SETTING (one of +THEME-SETTINGS+) in THEME."
+         (ecase setting ,@setting-cases))
+       (defun derive (background text accent)
+         "The colours worked out from the seeds BACKGROUND, TEXT and ACCENT, as a property list. (Whether
+the theme is dark, which some depend on, is from the background and the text.)"
+         (let ((dark (< (luminance background) (luminance text))))
+           (list ,@derive-pairs))))))
+
+(define-theme-schema
+  ;; The seeds.
+  (:seed :background)
+  (:seed :text)
+  (:seed :accent)
+  ;; Colours worked out from the seeds unless given.
+  (:derived-color :panel (:background :text)
+                  (if dark (mix-colors background text 0.07) (mix-colors background +white+ 0.75)))
+  (:derived-color :dim-text (:background :text)
+                  (mix-colors text background 0.45))
+  (:derived-color :button-text (:accent)
+                  (if (>= (contrast-ratio +white+ accent) (contrast-ratio +black+ accent))
+                      +white+ +black+))
+  ;; The ring round what has the keyboard.
+  (:derived-color :ring (:background :text :accent)
+                  (if dark (mix-colors accent +white+ 0.5) (mix-colors accent background 0.3)))
+  (:derived-color :field-border (:background :text)
+                  (mix-colors background text 0.3))
+  (:derived-color :field-fill (:background :text)
+                  (if dark (mix-colors background +black+ 0.33) (mix-colors background +white+ 0.8)))
+  (:derived-color :field-invalid (:background)
+                  (mix-colors background +red+ 0.35))
+  (:derived-color :field-disabled (:background :text)
+                  (mix-colors background text 0.03))
+  (:derived-color :selection (:accent)
+                  (with-alpha accent 160))
+  (:derived-color :caret (:text)
+                  text)
+  (:derived-color :track (:background :text)
+                  (if dark (mix-colors background +black+ 0.33) (mix-colors background text 0.15)))
+  (:derived-color :thumb (:accent)
+                  (mix-colors accent +white+ 0.25))
+  (:derived-color :row-selected (:accent)
+                  accent)
+  (:derived-color :row-hover (:background :text)
+                  (mix-colors background text 0.12))
+  (:derived-color :scrim (:background :text)
+                  (with-alpha +black+ (if dark 130 90)))
+  (:derived-color :tooltip (:text)
+                  text)
+  (:derived-color :tooltip-text (:background)
+                  background)
+  (:derived-color :button (:accent)
+                  accent)
+  (:derived-color :button-hover (:accent)
+                  (mix-colors accent +white+ 0.12))
+  (:derived-color :button-pressed (:accent)
+                  (mix-colors accent +black+ 0.18))
+  (:derived-color :button-disabled (:background :text)
+                  (mix-colors background text (if dark 0.15 0.08)))
+  ;; Typography & corners.
+  (:string :font-name "Helvetica" simple-string)
+  (:integer :font-size 15 (integer 1 200))
+  (:role-font :body-font)
+  (:role-font :label-font)
+  (:role-font :heading-font)
+  (:role-font :code-font)
+  (:role-font :button-font)
+  (:integer :radius 6 (integer 0 100))
+  ;; The seed of the sizes, and the sizes worked out from it (+THEME-SIZES+), in points.
+  (:spacing :spacing 1)
+  (:size :button-padding-x 14)
+  (:size :button-padding-y 7)
+  (:size :field-padding-x 8)
+  (:size :field-padding-y 6)
+  (:size :row-height 24)
+  (:size :menu-padding 4)
+  (:size :popover-padding 12)
+  (:size :popover-gap 8)
+  (:size :dialog-padding 20)
+  (:size :dialog-gap 12)
+  (:size :option-gap 20)
+  (:size :option-row-gap 6)
+  (:size :control-height 22)
+  (:size :slider-height 24)
+  (:size :progress-height 14))
 
 (defparameter +font-roles+ '(:body :label :heading :code :button)
   "What a theme gives a font for: the body of the text, labels (the small words over things),
@@ -176,166 +347,9 @@ headings, code, and buttons. Each is the setting :ROLE-FONT (:heading-font) of a
     (:body :body-font) (:label :label-font) (:heading :heading-font) (:code :code-font)
     (:button :button-font)))
 
-(defparameter +theme-colors+
-  (subseq +theme-settings+ 0 (position :font-name +theme-settings+))
-  "The settings that are colours: the seeds and the colours worked out from them.")
-
-(defparameter +theme-sizes+
-  '((:button-padding-x 14) (:button-padding-y 7) (:field-padding-x 8) (:field-padding-y 6)
-    (:row-height 24) (:menu-padding 4) (:popover-padding 12) (:popover-gap 8)
-    (:dialog-padding 20) (:dialog-gap 12) (:option-gap 20) (:option-row-gap 6)
-    (:control-height 22) (:slider-height 24) (:progress-height 14))
-  "The sizes a theme works out from its spacing, in points, and what each is at a spacing of 1:
-- the padding of a button, a menu button and a dropdown, at the sides and at the top and bottom;
-- the padding of a text field, a combo box and a text area, at the sides and at the top and bottom;
-- the height of a row of a list box or a menu, and the padding round the rows of a menu;
-- the padding inside a popover and a dialog, and the gap between what is in them;
-- the gap between the options of a choice, side by side and one under another;
-- the height of a checkbox, a switch and an option of a choice, of a slider, and of a progress bar.")
-
-(defparameter +theme-defaults+ '(:font-name "Helvetica" :font-size 15 :radius 6 :spacing 1)
-  "What a theme with no base is if it does not give these.")
-
-(defstruct (theme (:constructor %make-theme) (:copier nil))
-  (name nil :type symbol :read-only t)
-  ;; The seeds.
-  (background 0 :type (unsigned-byte 32) :read-only t)
-  (text 0 :type (unsigned-byte 32) :read-only t)
-  (accent 0 :type (unsigned-byte 32) :read-only t)
-  ;; Worked out from the seeds unless given.
-  (panel 0 :type (unsigned-byte 32) :read-only t)
-  (dim-text 0 :type (unsigned-byte 32) :read-only t)
-  (button-text 0 :type (unsigned-byte 32) :read-only t)
-  ;; The ring round what has the keyboard.
-  (ring 0 :type (unsigned-byte 32) :read-only t)
-  (field-border 0 :type (unsigned-byte 32) :read-only t)
-  (field-fill 0 :type (unsigned-byte 32) :read-only t)
-  (field-invalid 0 :type (unsigned-byte 32) :read-only t)
-  (field-disabled 0 :type (unsigned-byte 32) :read-only t)
-  (selection 0 :type (unsigned-byte 32) :read-only t)
-  (caret 0 :type (unsigned-byte 32) :read-only t)
-  (track 0 :type (unsigned-byte 32) :read-only t)
-  (thumb 0 :type (unsigned-byte 32) :read-only t)
-  (row-selected 0 :type (unsigned-byte 32) :read-only t)
-  (row-hover 0 :type (unsigned-byte 32) :read-only t)
-  (scrim 0 :type (unsigned-byte 32) :read-only t)
-  (tooltip 0 :type (unsigned-byte 32) :read-only t)
-  (tooltip-text 0 :type (unsigned-byte 32) :read-only t)
-  (button 0 :type (unsigned-byte 32) :read-only t)
-  (button-hover 0 :type (unsigned-byte 32) :read-only t)
-  (button-pressed 0 :type (unsigned-byte 32) :read-only t)
-  (button-disabled 0 :type (unsigned-byte 32) :read-only t)
-  (font-name "Helvetica" :type simple-string :read-only t)
-  (font-size 15 :type (integer 1 200) :read-only t)
-  ;; The font of each role, as given (a font designator, see TYPEFACE), or NIL for the role's own
-  ;; from the font and its size.
-  (body-font nil :read-only t)
-  (label-font nil :read-only t)
-  (heading-font nil :read-only t)
-  (code-font nil :read-only t)
-  (button-font nil :read-only t)
-  (radius 6 :type (integer 0 100) :read-only t)
-  ;; The seed of the sizes, and the sizes worked out from it (+THEME-SIZES+), in points.
-  (spacing 1f0 :type single-float :read-only t)
-  (button-padding-x 0f0 :type single-float :read-only t)
-  (button-padding-y 0f0 :type single-float :read-only t)
-  (field-padding-x 0f0 :type single-float :read-only t)
-  (field-padding-y 0f0 :type single-float :read-only t)
-  (row-height 0f0 :type single-float :read-only t)
-  (menu-padding 0f0 :type single-float :read-only t)
-  (popover-padding 0f0 :type single-float :read-only t)
-  (popover-gap 0f0 :type single-float :read-only t)
-  (dialog-padding 0f0 :type single-float :read-only t)
-  (dialog-gap 0f0 :type single-float :read-only t)
-  (option-gap 0f0 :type single-float :read-only t)
-  (option-row-gap 0f0 :type single-float :read-only t)
-  (control-height 0f0 :type single-float :read-only t)
-  (slider-height 0f0 :type single-float :read-only t)
-  (progress-height 0f0 :type single-float :read-only t)
-  ;; What was given rather than worked out, for writing the theme down again (THEME-FORM).
-  (given '() :type list :read-only t)
-  ;; A hash of everything above, for the hashes of the boxes drawn in it.
-  (id 0 :type (unsigned-byte 62) :read-only t)
-  ;; The fonts worked out in it, by what they were asked as (see RESOLVE-FACE), so that a frame
-  ;; that asks again makes nothing.
-  (faces (make-hash-table :test 'equal #+sbcl :synchronized #+sbcl t) :read-only t)
-  ;; The face of each role, in the order of +FONT-ROLES+, once worked out.
-  (role-faces (make-array 5 :initial-element nil) :read-only t))
-
 (defmethod print-object ((theme theme) stream)
   (print-unreadable-object (theme stream :type t)
     (format stream "~s" (theme-name theme))))
-
-(defun theme-setting (theme setting)
-  "The value of SETTING (one of +THEME-SETTINGS+) in THEME."
-  (ecase setting
-    (:background (theme-background theme)) (:text (theme-text theme))
-    (:accent (theme-accent theme)) (:panel (theme-panel theme))
-    (:dim-text (theme-dim-text theme)) (:button-text (theme-button-text theme))
-    (:ring (theme-ring theme)) (:field-border (theme-field-border theme))
-    (:field-fill (theme-field-fill theme)) (:field-invalid (theme-field-invalid theme))
-    (:field-disabled (theme-field-disabled theme)) (:selection (theme-selection theme))
-    (:caret (theme-caret theme)) (:track (theme-track theme)) (:thumb (theme-thumb theme))
-    (:row-selected (theme-row-selected theme)) (:row-hover (theme-row-hover theme))
-    (:scrim (theme-scrim theme)) (:tooltip (theme-tooltip theme))
-    (:tooltip-text (theme-tooltip-text theme)) (:button (theme-button theme))
-    (:button-hover (theme-button-hover theme)) (:button-pressed (theme-button-pressed theme))
-    (:button-disabled (theme-button-disabled theme)) (:font-name (theme-font-name theme))
-    (:font-size (theme-font-size theme)) (:radius (theme-radius theme))
-    (:body-font (theme-body-font theme)) (:label-font (theme-label-font theme))
-    (:heading-font (theme-heading-font theme)) (:code-font (theme-code-font theme))
-    (:button-font (theme-button-font theme))
-    (:spacing (theme-spacing theme))
-    (:button-padding-x (theme-button-padding-x theme))
-    (:button-padding-y (theme-button-padding-y theme))
-    (:field-padding-x (theme-field-padding-x theme))
-    (:field-padding-y (theme-field-padding-y theme))
-    (:row-height (theme-row-height theme)) (:menu-padding (theme-menu-padding theme))
-    (:popover-padding (theme-popover-padding theme)) (:popover-gap (theme-popover-gap theme))
-    (:dialog-padding (theme-dialog-padding theme)) (:dialog-gap (theme-dialog-gap theme))
-    (:option-gap (theme-option-gap theme)) (:option-row-gap (theme-option-row-gap theme))
-    (:control-height (theme-control-height theme))
-    (:slider-height (theme-slider-height theme))
-    (:progress-height (theme-progress-height theme))))
-
-(defparameter +derived-from+
-  '((:panel :background :text) (:dim-text :background :text) (:button-text :accent)
-    (:ring :background :text :accent) (:field-border :background :text)
-    (:field-fill :background :text) (:field-invalid :background)
-    (:field-disabled :background :text) (:selection :accent) (:caret :text)
-    (:track :background :text) (:thumb :accent) (:row-selected :accent)
-    (:row-hover :background :text) (:scrim :background :text) (:tooltip :text)
-    (:tooltip-text :background) (:button :accent) (:button-hover :accent)
-    (:button-pressed :accent) (:button-disabled :background :text))
-  "Each colour worked out from the seeds, and the seeds it is worked out from: a theme that gives a
-seed works out again the colours that come from it, and keeps its base's others.")
-
-(defun derive (background text accent)
-  "The colours worked out from the seeds BACKGROUND, TEXT and ACCENT, as a property list. (Whether
-the theme is dark, which some depend on, is from the background and the text.)"
-  (let ((dark (< (luminance background) (luminance text))))
-    (list :panel (if dark (mix-colors background text 0.07) (mix-colors background +white+ 0.75))
-          :dim-text (mix-colors text background 0.45)
-          :button-text (if (>= (contrast-ratio +white+ accent) (contrast-ratio +black+ accent))
-                           +white+ +black+)
-          :ring (if dark (mix-colors accent +white+ 0.5) (mix-colors accent background 0.3))
-          :field-border (mix-colors background text 0.3)
-          :field-fill (if dark (mix-colors background +black+ 0.33) (mix-colors background +white+ 0.8))
-          :field-invalid (mix-colors background +red+ 0.35)
-          :field-disabled (mix-colors background text 0.03)
-          :selection (with-alpha accent 160)
-          :caret text
-          :track (if dark (mix-colors background +black+ 0.33) (mix-colors background text 0.15))
-          :thumb (mix-colors accent +white+ 0.25)
-          :row-selected accent
-          :row-hover (mix-colors background text 0.12)
-          :scrim (with-alpha +black+ (if dark 130 90))
-          :tooltip text
-          :tooltip-text background
-          :button accent
-          :button-hover (mix-colors accent +white+ 0.12)
-          :button-pressed (mix-colors accent +black+ 0.18)
-          :button-disabled (mix-colors background text (if dark 0.15 0.08)))))
 
 (defun derive-sizes (spacing)
   "The sizes worked out from SPACING, as a property list: each of +THEME-SIZES+ times SPACING, to
@@ -381,16 +395,34 @@ define a theme, so it is synchronized.")
   "The names of the themes there are."
   (sort (loop :for name :being :the :hash-keys :of *themes* :collect name) #'string<))
 
-(defun make-theme (&rest settings &key name (base :dark) &allow-other-keys)
+(defun merge-extra-colors (base extra)
+  "Merge EXTRA (a plist of custom keyword colour tokens and colour designators) over BASE's extra
+colours. Signals an error if EXTRA is malformed or uses a built-in theme setting key."
+  (let ((merged (if base (copy-list (theme-extra base)) '())))
+    (when extra
+      (unless (and (listp extra) (evenp (length extra)))
+        (error ":EXTRA must be a property list of keyword colour tokens and colours, not ~s." extra))
+      (loop :for (key value) :on extra :by #'cddr
+            :do (unless (keywordp key)
+                  (error "Custom theme token ~s in :EXTRA must be a keyword." key))
+                (when (member key +theme-settings+)
+                  (error "~s is a built-in theme setting; pass it directly to MAKE-THEME, not in :EXTRA." key))
+                (setf (getf merged key) (parse-color value))))
+    merged))
+
+(defun make-theme (&rest settings &key name (base :dark) extra &allow-other-keys)
   "A theme like BASE (a theme or its name; :dark if not given) with SETTINGS, which are any of
-+THEME-SETTINGS+ (colours as packed colours or \"#rrggbb\" strings, sizes as numbers of points). If
-a seed (the background, the text or the accent) is given, the colours that are worked out from it
-are worked out again (see +DERIVED-FROM+), except those given too; if the spacing is given, so are
-the sizes (+THEME-SIZES+), except those given too. The others are BASE's."
++THEME-SETTINGS+ (colours as packed colours or \"#rrggbb\" strings, sizes as numbers of points), plus
+optional :EXTRA, a property list of custom keyword colour tokens resolved by THEME-COLOR and
+inherited by derived themes. If a seed (the background, the text or the accent) is given, the
+colours that are worked out from it are worked out again (see +DERIVED-FROM+), except those given
+too; if the spacing is given, so are the sizes (+THEME-SIZES+), except those given too. The others
+are BASE's."
   (let* ((base (and base (find-theme base)))
+         (merged-extra (merge-extra-colors base extra))
          (given (loop :for (key value) :on settings :by #'cddr
                       :unless (member key '(:name :base))
-                        :do (unless (member key +theme-settings+)
+                        :do (unless (or (eq key :extra) (member key +theme-settings+))
                               (error "~s is not something a theme sets. A theme sets ~{~s~^, ~}."
                                      key +theme-settings+))
                         :and :collect key :and :collect value))
@@ -436,8 +468,9 @@ the sizes (+THEME-SIZES+), except those given too. The others are BASE's."
                                       (t (theme-setting base key)))))))
         (apply #'%make-theme
                :name name
+               :extra merged-extra
                :given (append (and base (list :base (theme-name base))) given)
-               :id (theme-hash values name)
+               :id (theme-hash (if merged-extra (cons merged-extra values) values) name)
                (loop :for key :in +theme-settings+
                      :for value :in values
                      :collect key :collect value))))))
@@ -477,6 +510,11 @@ out, with colours as \"#rrggbb\" strings."
                  :collect key
                  :and :collect (cond ((member key +theme-colors+)
                                       (color-hex (parse-color value)))
+                                     ((eq key :extra)
+                                      (list 'quote
+                                            (loop :for (k v) :on value :by #'cddr
+                                                  :collect k
+                                                  :collect (color-hex (parse-color v)))))
                                      ;; A font given as a list is written as data.
                                      ((consp value) (list 'quote value))
                                      (t value))))))
@@ -631,13 +669,22 @@ same face each time it is asked for."
             (push (cons (cons size weight) variant) (face-variants face))
             variant))))
 
+(declaim (inline role-index))
+(defun role-index (role)
+  (case role
+    (:body 0)
+    (:label 1)
+    (:heading 2)
+    (:code 3)
+    (:button 4)
+    (t (error "~s is not a role of a font; the roles are ~{~s~^, ~}." role +font-roles+))))
+
+(declaim (inline theme-face))
 (defun theme-face (theme role)
   "The face of ROLE (one of +FONT-ROLES+) in THEME: what the theme gives for it, over the role's
 defaults."
   (let ((faces (theme-role-faces theme))
-        (index (or (position role +font-roles+)
-                   (error "~s is not a role of a font; the roles are ~{~s~^, ~}." role
-                          +font-roles+))))
+        (index (role-index role)))
     (or (svref faces index)
         (setf (svref faces index)
               (face-from (role-defaults theme role)
@@ -701,10 +748,15 @@ arguments, made once."
 description to the window's, by WITH-THEME to another, and to a box's own while it is laid out
 and drawn.")
 
+(defun current-theme ()
+  "The theme that what is described, laid out or drawn now is in."
+  *theme*)
+
 (defun theme-color (designator &optional (theme *theme*))
   "The packed colour of DESIGNATOR in THEME (the one being described in, by default):
   - a packed colour, or a string \"#rrggbb\" or \"#rrggbbaa\", which is itself;
-  - a colour setting of the theme, :accent, :dim-text, :panel ... (+THEME-COLORS+);
+  - a colour setting of the theme, :accent, :dim-text, :panel ... (+THEME-COLORS+), or a custom
+    token given in the theme's :EXTRA plist;
   - (DESIGNATOR :alpha FRACTION), a colour with that much of it showing, 0 to 1;
   - (:mix A B FRACTION), the colour FRACTION of the way from A to B, each a designator.
 NIL is NIL: the widget's own colour from the theme. A colour given as a setting follows the theme,
@@ -712,7 +764,8 @@ so it suits a dark window and a light one, and what WITH-THEME draws."
   (etypecase designator
     (null nil)
     ((or (unsigned-byte 32) string) (parse-color designator))
-    (keyword (theme-setting theme designator))
+    (keyword (or (and (theme-extra theme) (getf (theme-extra theme) designator))
+                 (theme-setting theme designator)))
     (cons (if (eq (first designator) :mix)
               (destructuring-bind (a b fraction) (rest designator)
                 (mix-colors (theme-color a theme) (theme-color b theme) fraction))

@@ -4,6 +4,8 @@
                     (#:box #:almighty-bolt/ui/box)
                     (#:ui #:almighty-bolt/ui/ui)
                     (#:widgets #:almighty-bolt/ui/widgets)
+                    (#:text-widgets #:almighty-bolt/ui/text-widgets)
+                    (#:overlays #:almighty-bolt/ui/overlays)
                     (#:theme #:almighty-bolt/ui/theme))
   (:export #:paint-box))
 
@@ -24,6 +26,8 @@
   ;; the box that was drawn, though it has the same hash.
   (width -1f0 :type single-float)
   (height -1f0 :type single-float)
+  ;; Build stamp when this entry was last used, for periodic stale-entry eviction.
+  (stamp 0 :type fixnum)
   (fragment (core:make-display-list :capacity 64)))
 
 (declaim (inline snap-to-pixel))
@@ -40,10 +44,14 @@
 
 ;;; --- drawing one box, relative to itself ---
 
+(defun draw-focus-ring (list x y w h radius)
+  "Draw the theme's keyboard focus ring 2 points outside a box at X, Y of size W by H."
+  (core:push-rounded-rect list (- x 2) (- y 2) (+ w 4) (+ h 4) (+ radius 2)
+                          (theme:theme-ring theme:*theme*)))
+
 (defun draw-outlined-box (list x y w h fill focused)
   (when focused
-    (core:push-rounded-rect list (- x 2) (- y 2) (+ w 4) (+ h 4) (+ (theme:theme-radius theme:*theme*) 2)
-                            (theme:theme-ring theme:*theme*)))
+    (draw-focus-ring list x y w h (theme:theme-radius theme:*theme*)))
   (core:push-rounded-rect list x y w h (theme:theme-radius theme:*theme*) (theme:theme-field-border theme:*theme*))
   (core:push-rounded-rect list (+ x 1) (+ y 1) (- w 2) (- h 2) (- (theme:theme-radius theme:*theme*) 1) fill))
 
@@ -78,7 +86,7 @@ is when its selection shows."
                           (theme:theme-selection theme:*theme*)))))))
 
 (defun draw-label (box context list x y)
-  (let* ((font (widgets:box-text-font context box))
+  (let* ((font (widgets:ui-font context box))
          (text (box:box-text box))
          (selected (shown-selection box)))
     (multiple-value-bind (step baseline) (line-metrics context box)
@@ -95,7 +103,9 @@ is when its selection shows."
 (defun draw-paragraph (box context list x y)
   (let* ((state (box:box-data box))
          (text (widgets:paragraph-state-text state))
-         (font (widgets:box-text-font context box))
+         (strings (widgets:paragraph-state-line-strings state))
+         (font (widgets:ui-font context box))
+         (color (or (box:box-color box) (theme:theme-text theme:*theme*)))
          (selected (shown-selection box)))
     (multiple-value-bind (step baseline) (line-metrics context box)
       (loop :for (start end) :in (widgets:paragraph-state-lines state)
@@ -103,31 +113,63 @@ is when its selection shows."
             :for top = (+ y (* line step))
             :do (when selected
                   (draw-selection-on-line context list font text start end selected x top step))
-                (core:context-push-text context list font (subseq text start end) x (+ top baseline)
-                                        (or (box:box-color box) (theme:theme-text theme:*theme*)))))))
+                (core:context-push-text context list font
+                                        (if (< line (length strings))
+                                            (svref strings line)
+                                            (subseq text start end))
+                                        x (+ top baseline) color)))))
 
 (defun draw-button (box context list x y)
-  (let ((w (box:box-w box)) (h (box:box-h box)))
+  (let* ((w (box:box-w box)) (h (box:box-h box))
+         (style (box:box-n3 box))
+         (icon (box:box-data box))
+         (text (box:box-text box))
+         (radius (theme:theme-radius theme:*theme*)))
     (multiple-value-bind (state focused) (look-state box)
       (when focused
-        (core:push-rounded-rect list (- x 2) (- y 2) (+ w 4) (+ h 4) (+ (theme:theme-radius theme:*theme*) 2)
-                                (theme:theme-ring theme:*theme*)))
-      (core:push-rounded-rect list x y w h (theme:theme-radius theme:*theme*) (theme:button-color theme:*theme* state))
-      (let ((font (widgets:ui-font context box)))
-        (multiple-value-bind (width ascent descent) (core:context-measure context font (box:box-text box))
-          (declare (ignore width descent))
-          (core:context-push-text context list font (box:box-text box) (+ x 14) (+ y 7 ascent)
-                                  (if (eq state :disabled)
-                                      (theme:theme-dim-text theme:*theme*)
-                                      (theme:theme-button-text theme:*theme*))))))))
+        (draw-focus-ring list x y w h radius))
+      (let* ((fill (case style
+                     (0 (theme:button-color theme:*theme* state))
+                     (1 (case state
+                          (:normal (theme:theme-panel theme:*theme*))
+                          (:hover (theme:theme-row-hover theme:*theme*))
+                          (:pressed (theme:mix-colors (theme:theme-panel theme:*theme*)
+                                                      (theme:theme-text theme:*theme*) 0.2))
+                          (:disabled (theme:theme-button-disabled theme:*theme*))))
+                     (2 (case state
+                          (:hover (theme:theme-row-hover theme:*theme*))
+                          (:pressed (theme:mix-colors (theme:theme-background theme:*theme*)
+                                                      (theme:theme-text theme:*theme*) 0.2))
+                          (t nil)))))
+             (fg (cond ((eq state :disabled) (theme:theme-dim-text theme:*theme*))
+                       ((zerop style) (theme:theme-button-text theme:*theme*))
+                       (t (theme:theme-text theme:*theme*)))))
+        (when fill
+          (core:push-rounded-rect list x y w h radius fill))
+        (when (= style 1)
+          (core:push-rounded-stroke list x y w h radius 1f0 (theme:theme-field-border theme:*theme*)))
+        (let ((cursor-x (+ x (theme:theme-button-padding-x theme:*theme*))))
+          (when icon
+            (let ((iw (float (core:image-width icon) 1f0))
+                  (ih (float (core:image-height icon) 1f0)))
+              (core:context-push-image context list icon cursor-x (+ y (/ (- h ih) 2f0)) iw ih :tint fg)
+              (incf cursor-x (+ iw 6f0))))
+          (when (plusp (length text))
+            (let ((font (widgets:ui-font context box)))
+              (multiple-value-bind (width ascent descent) (core:context-measure context font text)
+                (declare (ignore width))
+                (core:context-push-text context list font text
+                                        cursor-x
+                                        (+ y (/ (- h (+ ascent descent)) 2f0) ascent)
+                                        fg)))))))))
 
 (defun draw-text-field (box context list x y)
   (let* ((w (box:box-w box)) (h (box:box-h box))
          (field (box:box-data box))
-         (state (widgets:shown-text-state field (widgets:field-state-state field)))
+         (state (text-widgets:shown-text-state field (text-widgets:field-state-state field)))
          (font (widgets:ui-font context box))
          (string (core:text-state-string state))
-         (start (widgets:field-state-view-start field))
+         (start (text-widgets:field-state-view-start field))
          (focused (nth-value 1 (look-state box)))
          (enabled (box:box-enabled box)))
     (multiple-value-bind (height ascent) (line-metrics context box)
@@ -158,14 +200,14 @@ is when its selection shows."
           (core:context-push-text context list font shown left (+ y pad ascent)
                                   (if enabled (theme:theme-text theme:*theme*) (theme:theme-dim-text theme:*theme*)))
           ;; Empty, what it says to type there, dimmed.
-          (when (and (zerop (length string)) (plusp (length (widgets:field-state-placeholder field)))
-                     (null (widgets:marked-range field (widgets:field-state-state field))))
+          (when (and (zerop (length string)) (plusp (length (text-widgets:field-state-placeholder field)))
+                     (null (text-widgets:marked-range field (text-widgets:field-state-state field))))
             (core:context-push-text context list font
-                                    (fit-text context font (widgets:field-state-placeholder field) inner)
+                                    (fit-text context font (text-widgets:field-state-placeholder field) inner)
                                     left (+ y pad ascent) (theme:theme-dim-text theme:*theme*)))
           ;; What the input method is composing, underlined, and the part it has selected more so.
           (multiple-value-bind (from to chosen-from chosen-to)
-              (widgets:marked-range field (widgets:field-state-state field))
+              (text-widgets:marked-range field (text-widgets:field-state-state field))
             (when from
               (flet ((underline (a b thickness)
                        (let ((a (max a start)) (b (min b end)))
@@ -183,19 +225,19 @@ is when its selection shows."
 (defun draw-text-area (box context list x y)
   (let* ((w (box:box-w box)) (h (box:box-h box))
          (area (box:box-data box))
-         (state (widgets:shown-text-state area (widgets:area-state-state area)))
+         (state (text-widgets:shown-text-state area (text-widgets:area-state-state area)))
          (string (core:text-state-string state))
-         (lines (widgets:area-state-lines area))
-         (offset (widgets:area-state-offset area))
+         (lines (text-widgets:area-state-lines area))
+         (offset (text-widgets:area-state-offset area))
          (font (widgets:ui-font context box))
          (focused (nth-value 1 (look-state box)))
          (enabled (box:box-enabled box))
          (selecting (and focused (core:text-state-selection-p state)))
          (from (core:text-state-selection-start state))
          (to (core:text-state-selection-end state))
-         (gutter (widgets:area-state-gutter area))
-         (numbered (and (widgets:area-state-numbered area) (plusp gutter)))
-         (marks (widgets:area-state-marks area))
+         (gutter (text-widgets:area-state-gutter area))
+         (numbered (and (text-widgets:area-state-numbered area) (plusp gutter)))
+         (marks (text-widgets:area-state-marks area))
          ;; The numbers end a gap (as wide as the padding) before the lines start.
          (numbers-right (+ x gutter))
          (left (+ x (theme:theme-field-padding-x theme:*theme*) gutter))
@@ -251,7 +293,7 @@ is when its selection shows."
                                               (if enabled (theme:theme-text theme:*theme*) (theme:theme-dim-text theme:*theme*)))
                       ;; What the input method is composing, underlined where it is on this line.
                       (multiple-value-bind (marked-from marked-to chosen-from chosen-to)
-                          (widgets:marked-range area (widgets:area-state-state area))
+                          (text-widgets:marked-range area (text-widgets:area-state-state area))
                         (when marked-from
                           (flet ((underline (a b thickness)
                                    (let ((a (max a start)) (b (min b end)))
@@ -260,9 +302,17 @@ is when its selection shows."
                                                        thickness (theme:theme-text theme:*theme*))))))
                             (underline marked-from marked-to 1f0)
                             (underline chosen-from chosen-to 2f0)))))))
-      (when (and focused (not (core:text-state-selection-p state)) (plusp (length lines)))
+      (when (and (zerop (length string))
+                 (plusp (length (text-widgets:area-state-placeholder area)))
+                 (null (text-widgets:marked-range area (text-widgets:area-state-state area))))
+        (core:context-push-text context list font
+                                (fit-text context font (text-widgets:area-state-placeholder area)
+                                          (max 1f0 (- w (- left x) (theme:theme-field-padding-x theme:*theme*))))
+                                left (+ y pad ascent) (theme:theme-dim-text theme:*theme*)))
+      (when (and focused (not (text-widgets:area-state-read-only area))
+                 (not (core:text-state-selection-p state)) (plusp (length lines)))
         (let* ((caret (core:text-state-caret state))
-               (row (widgets:area-line-of lines caret))
+               (row (text-widgets:area-line-of lines caret))
                (line (svref lines row))
                (top (- (+ y pad (* row height)) offset)))
           (core:push-rect list (+ left (core:context-caret-x context font (subseq string (car line) (cdr line))
@@ -317,7 +367,7 @@ row's colour with its words in the button's text colour, and a line between the 
          (selected (box:box-n3 box))
          (focused (nth-value 1 (look-state box))))
     (when focused
-      (core:push-rounded-rect list (- x 2) (- y 2) (+ w 4) (+ h 4) (+ radius 2) (theme:theme-ring theme:*theme*)))
+      (draw-focus-ring list x y w h radius))
     (core:push-rounded-rect list x y w h radius (theme:theme-field-border theme:*theme*))
     (core:push-rounded-rect list (+ x 1) (+ y 1) (- w 2) (- h 2) (max 0 (1- radius))
                             (theme:theme-field-fill theme:*theme*))
@@ -389,8 +439,7 @@ when the bar has the keyboard)."
                        (row (+ y (svref (widgets:choice-state-tops state) i)))
                        (top (+ row (/ (- h widgets:+dot-size+) 2))))
                   (when (and focused (= i selected))
-                    (core:push-rounded-rect list (- left 2) (- top 2) (+ widgets:+dot-size+ 4) (+ widgets:+dot-size+ 4)
-                                            (+ (/ widgets:+dot-size+ 2) 2) (theme:theme-ring theme:*theme*)))
+                    (draw-focus-ring list left top widgets:+dot-size+ widgets:+dot-size+ (/ widgets:+dot-size+ 2)))
                   (core:push-rounded-rect list left top widgets:+dot-size+ widgets:+dot-size+ (/ widgets:+dot-size+ 2)
                                           (theme:theme-field-border theme:*theme*))
                   (core:push-rounded-rect list (+ left 1) (+ top 1) (- widgets:+dot-size+ 2) (- widgets:+dot-size+ 2)
@@ -450,14 +499,14 @@ open, and ringed while it has the keyboard."
         (font (widgets:ui-font context box)))
     (multiple-value-bind (state focused) (look-state box)
       (when focused
-        (core:push-rounded-rect list (- x 2) (- y 2) (+ w 4) (+ h 4) (+ (theme:theme-radius theme:*theme*) 2)
-                                (theme:theme-ring theme:*theme*)))
+        (draw-focus-ring list x y w h (theme:theme-radius theme:*theme*)))
       (core:push-rounded-rect list x y w h (theme:theme-radius theme:*theme*)
                               (theme:button-color theme:*theme* (if (eql (box:box-n3 box) 1) :pressed state)))
       (multiple-value-bind (width ascent) (core:context-measure context font (box:box-text box))
         (declare (ignore width))
         (core:context-push-text context list font (fit-text context font (box:box-text box) (- w 44))
-                                (+ x 14) (+ y 7 ascent)
+                                (+ x (theme:theme-button-padding-x theme:*theme*))
+                                (+ y (theme:theme-button-padding-y theme:*theme*) ascent)
                                 (if (box:box-enabled box) (theme:theme-button-text theme:*theme*) (theme:theme-dim-text theme:*theme*)))
         ;; Two small arrows, one over the other.
         (let ((cx (+ x w -16)) (cy (+ y (/ h 2))))
@@ -471,13 +520,14 @@ open, and ringed while it has the keyboard."
         (font (widgets:ui-font context box)))
     (multiple-value-bind (state focused) (look-state box)
       (when focused
-        (core:push-rounded-rect list (- x 2) (- y 2) (+ w 4) (+ h 4) (+ (theme:theme-radius theme:*theme*) 2)
-                                (theme:theme-ring theme:*theme*)))
+        (draw-focus-ring list x y w h (theme:theme-radius theme:*theme*)))
       (core:push-rounded-rect list x y w h (theme:theme-radius theme:*theme*)
                               (theme:button-color theme:*theme* (if (eql (box:box-n3 box) 1) :pressed state)))
       (multiple-value-bind (width ascent) (core:context-measure context font (box:box-text box))
         (declare (ignore width))
-        (core:context-push-text context list font (box:box-text box) (+ x 14) (+ y 7 ascent)
+        (core:context-push-text context list font (box:box-text box)
+                                (+ x (theme:theme-button-padding-x theme:*theme*))
+                                (+ y (theme:theme-button-padding-y theme:*theme*) ascent)
                                 (if (box:box-enabled box) (theme:theme-button-text theme:*theme*) (theme:theme-dim-text theme:*theme*)))
         (let ((cx (+ x w -16)) (cy (+ y (/ h 2) -1)))
           (loop :for i :from 0 :below 4
@@ -514,7 +564,7 @@ open, and ringed while it has the keyboard."
       (let ((baseline (+ y (/ (- (box:box-h box) height) 2) ascent)))
         (when (= (box:box-n2 box) 1f0)
           (core:context-push-text context list font "✓" (+ x 6) baseline (theme:theme-text theme:*theme*)))
-        (core:context-push-text context list font (box:box-text box) (+ x widgets:+menu-check-width+) baseline
+        (core:context-push-text context list font (box:box-text box) (+ x overlays:+menu-check-width+) baseline
                                 (if highlighted (theme:theme-button-text theme:*theme*) (theme:theme-text theme:*theme*)))))))
 
 (defun draw-switch (box context list x y)
@@ -527,8 +577,7 @@ the end it is at."
          (focused (nth-value 1 (look-state box)))
          (knob (- h 4)))
     (when focused
-      (core:push-rounded-rect list (- x 2) (- top 2) (+ widgets:+switch-width+ 4) (+ h 4) (+ (/ h 2) 2)
-                              (theme:theme-ring theme:*theme*)))
+      (draw-focus-ring list x top widgets:+switch-width+ h (/ h 2)))
     (core:push-rounded-rect list x top widgets:+switch-width+ h (/ h 2)
                             (if on (theme:theme-row-selected theme:*theme*) (theme:theme-track theme:*theme*)))
     (core:push-rounded-rect list (if on (+ x widgets:+switch-width+ (- knob) -2) (+ x 2)) (+ top 2) knob knob
@@ -660,25 +709,40 @@ and where: drawn only when not all of it does."
          (content (widgets:scroll-state-content-height state)))
     (when (> content h)
       (let* ((track (- h 8))
-             (bar (max 12f0 (* track (/ h content))))
-             (position (* (- track bar) (/ (widgets:scroll-state-offset state) (- content h)))))
+             (bar (max 12f0 (float (* track (/ h content)) 1f0)))
+             (position (float (* (- track bar) (/ (widgets:scroll-state-offset state) (- content h))) 1f0)))
         (core:push-rounded-rect list (+ x (box:box-w box) -8) (+ y 4 position) 4 bar 2
                                 (theme:theme-field-border theme:*theme*))))))
 
 ;;; --- the cache ---
+
+(defun prune-paint-cache (ui)
+  "Drop paint-cache entries not used in the current build once the cache has grown far past the
+live box count (e.g., scrolling a lazy-list with unique row keys)."
+  (let ((cache (ui:ui-paint-cache ui))
+        (stamp (ui:ui-build-stamp ui)))
+    (when (> (hash-table-count cache) (+ 256 (* 2 (ui:ui-count ui))))
+      (maphash (lambda (key entry)
+                 (when (< (entry-stamp entry) (- stamp 16))
+                   (remhash key cache)))
+               cache))))
 
 (defun paint-cached (ui box context list x y)
   "Draw the leaf BOX at X, Y: from what was kept for it if its hash is the same as when it was
 kept, and otherwise afresh, which is then kept."
   (let* ((key (box:box-key box))
          (hash (box:box-paint-hash box))
-         (entry (or (gethash key (ui:ui-paint-cache ui))
-                    (setf (gethash key (ui:ui-paint-cache ui)) (make-entry))))
+         (cache (ui:ui-paint-cache ui))
+         (entry (or (gethash key cache)
+                    (progn
+                      (prune-paint-cache ui)
+                      (setf (gethash key cache) (make-entry)))))
          (salt (case (box:box-kind box)
                  (:paragraph (widgets:paragraph-state-generation (box:box-data box)))
-                 (:text-area (widgets:area-state-generation (box:box-data box)))
+                 (:text-area (text-widgets:area-state-generation (box:box-data box)))
                  (t 0)))
          (fragment (entry-fragment entry)))
+    (setf (entry-stamp entry) (ui:ui-build-stamp ui))
     (unless (and (= (entry-hash entry) hash)
                  (= (entry-salt entry) salt)
                  (= (entry-width entry) (box:box-w box))
@@ -719,6 +783,9 @@ kept, and otherwise afresh, which is then kept."
              (core:push-unclip list))))
         (:scrim
          (core:push-rect list x y (box:box-w box) (box:box-h box) (theme:theme-scrim theme:*theme*)))
+        (:divider
+         (core:push-rect list x y (box:box-w box) (box:box-h box)
+                         (or (box:box-color box) (theme:theme-field-border theme:*theme*))))
         ((:catcher :spacer))
         (:toasts (paint-children ui box context list x y))
         ((:popover :dialog)
@@ -738,11 +805,18 @@ kept, and otherwise afresh, which is then kept."
          (paint-contents ui box context list x y)
          (core:push-unclip list))
         ((:scroll :lazy-list)
-         (core:push-clip list x y (box:box-w box) (box:box-h box))
-         (paint-children ui box context list x y)
-         (core:push-unclip list)
-         (paint-ring-past-edges ui box context list x y)
-         (draw-scroll-bar box list x y))
+         (let ((h (box:box-h box)))
+           (core:push-clip list x y (box:box-w box) h)
+           (if (eq (box:box-kind box) :scroll)
+               (loop :for child :across (box:box-children box)
+                     :for cy = (box:box-y child)
+                     :unless (or (< (+ cy (box:box-h child) 8f0) 0f0)
+                                 (> (- cy 8f0) h))
+                       :do (paint-box ui child context list x y))
+               (paint-children ui box context list x y))
+           (core:push-unclip list)
+           (paint-ring-past-edges ui box context list x y)
+           (draw-scroll-bar box list x y)))
         (:outline
          (let ((w (box:box-w box)) (h (box:box-h box)) (color (box:box-color box)))
            (if (eql (box:box-n1 box) 1f0)
@@ -783,7 +857,7 @@ kept, and otherwise afresh, which is then kept."
          (draw-pressable box list x y)
          (draw-border box list x y)
          (paint-contents ui box context list x y))
-        ((:column :row :padding :center :stack :context-area :grid :surface :drag-source :split)
+        ((:column :row :padding :sized :center :stack :context-area :grid :surface :drag-source :split)
          (paint-contents ui box context list x y))))))
 
 ;; A row of a tree view: the selection's colour if its item is selected, the hover colour under the
@@ -824,7 +898,7 @@ the pointer and more so pressed; with the ring when it has the keyboard."
                               (:pressed (theme:mix-colors base (theme:theme-text theme:*theme*) 0.16))
                               (t base)))))))
       (when focused
-        (core:push-rounded-rect list (- x 2) (- y 2) (+ w 4) (+ h 4) (+ radius 2) (theme:theme-ring theme:*theme*)))
+        (draw-focus-ring list x y w h radius))
       (core:push-rounded-rect list x y w h radius fill))))
 
 (defun draw-shadows (box list x y)
@@ -845,8 +919,9 @@ spread (and its corners with it), and blurred."
 
 (defun paint-contents (ui box context list x y)
   "Draw what is in the container BOX. One given a greatest size (:height, :max-width ...) cuts off
-what is too large for it, as a scroll container does with what is out of its window."
-  (if (or (>= (box:box-max-w box) 0f0) (>= (box:box-max-h box) 0f0))
+what overflows its edges, and skips emitting GPU clip commands when its content fits."
+  (if (and (or (>= (box:box-max-w box) 0f0) (>= (box:box-max-h box) 0f0))
+           (box:box-overflows box))
       (progn
         (core:push-clip list x y (box:box-w box) (box:box-h box))
         (paint-children ui box context list x y)
@@ -876,13 +951,19 @@ or NIL. A scroll container or a lazy list inside is not looked in, as it draws i
 (defun paint-ring-past-edges (ui box context list x y)
   "Draw the ring of what has the keyboard inside BOX, a scroll container or a lazy list at X, Y in the
 window, where it reaches past BOX's edges."
+  (when (zerop (ui:ui-focus ui))
+    (return-from paint-ring-past-edges nil))
   (multiple-value-bind (focused px py) (focused-inside box x y)
     (when focused
       (let* ((r widgets:+ring-reach+)
              (w (box:box-w box)) (h (box:box-h box))
              (fx (+ px (box:box-x focused))) (fy (+ py (box:box-y focused)))
-             (left (>= fx x)) (right (<= (+ fx (box:box-w focused)) (+ x w)))
-             (top (>= fy y)) (bottom (<= (+ fy (box:box-h focused)) (+ y h)))
+             (fw (box:box-w focused)) (fh (box:box-h focused))
+             ;; Only emit a band on an edge when the focused widget's ring actually reaches it.
+             (left (and (>= fx x) (< (- fx r) x)))
+             (right (and (<= (+ fx fw) (+ x w)) (> (+ fx fw r) (+ x w))))
+             (top (and (>= fy y) (< (- fy r) y)))
+             (bottom (and (<= (+ fy fh) (+ y h)) (> (+ fy fh r) (+ y h))))
              ;; The bands above and below reach round the corners on a side the ring shows at.
              (band-left (if left (- x r) x))
              (band-width (- (if right (+ x w r) (+ x w)) band-left)))

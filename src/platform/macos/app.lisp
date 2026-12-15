@@ -125,16 +125,27 @@ option). It sends appMenuItem: to what has the keyboard, the view of the key win
 (defvar *installed-menus* :none
   "The app's own menus in the menu bar now, as SET-APP-MENUS was last given them, or :NONE.")
 
+(defun menus-equal-p (vector list)
+  "True if VECTOR has the same elements as LIST without consing."
+  (and (listp list)
+       (let ((cursor list)
+             (len (length vector)))
+         (dotimes (i len (null cursor))
+           (when (or (null cursor) (not (equal (aref vector i) (car cursor))))
+             (return nil))
+           (setf cursor (cdr cursor))))))
+
 (defun set-app-menus (menus)
   "Put the app's own MENUS (a vector of each menu's title then its items) in the menu bar, between
 the application's menu and Edit, if they are not the ones there. Called on the main thread after a
 frame of the key window."
-  (let ((menus (coerce (or menus #()) 'list)))
-    (unless (equal menus *installed-menus*)
-      (setf *installed-menus* (copy-tree menus))
-      (install-menu (shared-application)
-                    (loop :for (title items) :on menus :by #'cddr
-                          :collect (apply #'make-menu title (mapcar #'app-menu-item items)))))))
+  (let ((vec (or menus #())))
+    (unless (menus-equal-p vec *installed-menus*)
+      (let ((list (coerce vec 'list)))
+        (setf *installed-menus* (copy-tree list))
+        (install-menu (shared-application)
+                      (loop :for (title items) :on list :by #'cddr
+                            :collect (apply #'make-menu title (mapcar #'app-menu-item items))))))))
 
 (defun install-menu (app &optional own)
   "The main menu every Mac app has: the application's menu (hiding it and the others, and Quit),

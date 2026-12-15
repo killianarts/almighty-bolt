@@ -4,6 +4,7 @@
                     (#:box #:almighty-bolt/ui/box)
                     (#:ui #:almighty-bolt/ui/ui)
                     (#:widgets #:almighty-bolt/ui/widgets)
+                    (#:text-widgets #:almighty-bolt/ui/text-widgets)
                     (#:theme #:almighty-bolt/ui/theme)
                     (#:app-pane #:almighty-bolt/ui/app-pane)
                     (#:immediate #:almighty-bolt/ui/immediate))
@@ -70,12 +71,12 @@
     (:dialog :dialog)
     (:toasts :group)
     (:toast :toast)
-    ((:catcher :spacer :outline) :none)
+    ((:catcher :spacer :outline :divider) :none)
     (:list-box :list)
     (:canvas :canvas)
     (:scrim :overlay)
     ((:scroll :lazy-list) :scroll-area)
-    ((:column :row :stack :padding :panel :center :context-area :surface :pane :split :stage)
+    ((:column :row :stack :padding :sized :panel :center :context-area :surface :pane :split :stage)
      :group)
     (:splitter :splitter)
     (:tree :outline)
@@ -135,12 +136,12 @@ with neither, what its tooltip says (as a web page's title attribute names a fie
     (:drag-source (words-inside box))
     ;; A row the app draws is called by the tree's label.
     (:tree-row (if (plusp (length (box:box-text box))) (box:box-text box) (words-inside box)))
-    ((:label :paragraph :image :button :switch :menu-item :menu-button :tooltip :dialog :toast)
+    ((:label :paragraph :image :button :menu-item :menu-button :tooltip :dialog :toast)
      (box:box-text box))
-    ;; A check box with no words of its own is named by its label, if it has one.
-    (:checkbox (if (and (equal (box:box-text box) "") (box:box-labelled-by box))
-                   (labelling-words ui box)
-                   (box:box-text box)))
+    ;; A check box or switch with no words of its own is named by its label, if it has one.
+    ((:checkbox :switch) (if (and (equal (box:box-text box) "") (box:box-labelled-by box))
+                             (labelling-words ui box)
+                             (box:box-text box)))
     (t (or (labelling-words ui box) (box:box-tooltip box)))))
 
 (defun labelling-words (ui box)
@@ -152,8 +153,8 @@ with neither, what its tooltip says (as a web page's title attribute names a fie
   "What BOX says when the pointer rests on it, and for a code view what its marks say, line by line:
 what a screen reader gives as its help."
   (let ((notes (and (eq (box:box-kind box) :text-area)
-                    (widgets:area-state-numbered (box:box-data box))
-                    (loop :for (line nil nil words) :in (widgets:area-state-marks (box:box-data box))
+                    (text-widgets:area-state-numbered (box:box-data box))
+                    (loop :for (line nil nil words) :in (text-widgets:area-state-marks (box:box-data box))
                           :when words
                             :collect (format nil "Line ~d: ~a" line words)))))
     (if notes
@@ -163,8 +164,8 @@ what a screen reader gives as its help."
 (defun value-of (box)
   (case (box:box-kind box)
     ;; What is typed, without what the input method is still composing (which is shown).
-    ((:text-field :combo-box) (core:text-state-string (widgets:field-state-state (box:box-data box))))
-    (:text-area (core:text-state-string (widgets:area-state-state (box:box-data box))))
+    ((:text-field :combo-box) (core:text-state-string (text-widgets:field-state-state (box:box-data box))))
+    (:text-area (core:text-state-string (text-widgets:area-state-state (box:box-data box))))
     (:dropdown (box:box-text box))
     (:slider (let ((aux (box:box-aux box)))
                (and aux (aref aux 0))))
@@ -212,17 +213,17 @@ what a screen reader gives as its help."
         (:toast (note :announce t))
         ((:text-field :combo-box :text-area)
          (let ((text (if (member (box:box-kind box) '(:text-field :combo-box))
-                         (widgets:field-state-state (box:box-data box))
-                         (widgets:area-state-state (box:box-data box)))))
+                         (text-widgets:field-state-state (box:box-data box))
+                         (text-widgets:area-state-state (box:box-data box)))))
            (when (and (not (eq (box:box-kind box) :text-area)) (= (box:box-n3 box) 1)) (note :invalid t))
            (when (eq (box:box-kind box) :text-area)
-             (note :offset (widgets:area-state-offset (box:box-data box)))
+             (note :offset (text-widgets:area-state-offset (box:box-data box)))
              ;; A code view's: its lines are numbered, and which are marked, with what each says.
              (let ((area (box:box-data box)))
-               (when (widgets:area-state-numbered area)
+               (when (text-widgets:area-state-numbered area)
                  (note :line-numbers t)
-                 (when (widgets:area-state-marks area)
-                   (note :marks (loop :for (line nil nil words) :in (widgets:area-state-marks area)
+                 (when (text-widgets:area-state-marks area)
+                   (note :marks (loop :for (line nil nil words) :in (text-widgets:area-state-marks area)
                                       :collect (list line words)))))))
            (note :caret (core:text-state-caret text))
            (when (core:text-state-selection-p text)
@@ -242,8 +243,8 @@ what a screen reader gives as its help."
          (when (= (box:box-n3 box) 1) (note :highlighted t))
          (when (= (box:box-n2 box) 1f0) (note :checked t)))
         ((:scroll :lazy-list)
-         (note :offset (widgets:scroll-state-offset (box:box-data box)))
-         (note :content-height (widgets:scroll-state-content-height (box:box-data box)))
+         (note :offset (float (widgets:scroll-state-offset (box:box-data box)) 1f0))
+         (note :content-height (float (widgets:scroll-state-content-height (box:box-data box)) 1f0))
          (when (eq (box:box-kind box) :lazy-list)
            ;; How many rows there are, and which of them were built (the ones the tree holds).
            (note :row-count (box:box-n3 box))
@@ -321,8 +322,7 @@ shows; one that is all out of sight is :hidden, with no width or height."
                      ;; What shows of it: a scroll container, a stage and a container given a
                      ;; greatest size cut off what is laid out past their edges, as they are drawn
                      ;; (PAINT-CONTENTS).
-                     ((or (member (box:box-kind box) '(:scroll :lazy-list :stage))
-                          (>= (box:box-max-w box) 0f0) (>= (box:box-max-h box) 0f0))
+                     ((box:box-clips-p box)
                       (loop :for child :across (box:box-children box)
                             :collect (node-of ui child x y shown-left shown-top
                                               (+ shown-left shown-w) (+ shown-top shown-h))))
@@ -425,7 +425,7 @@ that says what failed. Kept only as it is asked for, so that a frame allocates n
                ;; are the library's and not the app's.
                (floats (loop :for float :across (ui:ui-floats ui)
                              :unless (or (eq (box:box-kind float) :catcher)
-                                         (eq (box:box-kind float) :outline))
+                                         (ui:float-spec-tool (box:box-data float)))
                                :collect (node-of ui float 0f0 0f0 -1f30 -1f30 1f30 1f30))))
            (if floats
                (append (loop :for (key value) :on node :by #'cddr

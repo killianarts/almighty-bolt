@@ -98,10 +98,9 @@
                               (model:sheet-text sheet selected-column selected-row))
                           :id :formula))
             (dolist (event (bolt:canvas g:+grid-width+ g:+grid-height+ #'draw :id :grid :focusable t))
-              (ecase (first event)
+              (case (first event)
                 (:press (press (second event) (third event) (fourth event) (fifth event)))
                 (:key (key (second event)))
-                (:wheel (scroll (second event) (third event)))
-                ((:move :drag :release :exit) nil)))))))))
+                (:wheel (scroll (second event) (third event)))))))))))
 
 (registry:register-app :cells 'make-cells :width 640 :height 440)

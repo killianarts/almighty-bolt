@@ -44,6 +44,14 @@
            #:display-list-radius
            #:display-list-color
            #:display-list-extra
+           #:display-list-kinds
+           #:display-list-xs
+           #:display-list-ys
+           #:display-list-widths
+           #:display-list-heights
+           #:display-list-parameters
+           #:display-list-colors
+           #:display-list-extras
            #:display-list-hash))
 
 (in-package #:almighty-bolt/display-list)
@@ -196,6 +204,7 @@ changing TARGET, if SOURCE holds more commands than TARGET has room for."
           (display-list-count display-list) (1+ i))
     i))
 
+(declaim (inline push-rect push-rounded-rect push-glyph push-clip push-unclip))
 (defun push-rect (display-list x y width height color)
   "Append a filled rectangle. Returns its index."
   (push-command display-list +command-rect+ x y width height 0 color))

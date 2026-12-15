@@ -63,7 +63,7 @@ click)."
       (multiple-value-bind (float open)
           (ui:open-float ui :panel owner :drag-ghost
                          (ui:make-float-spec :placement :at :x (+ (ui:ui-pointer-x ui) 14f0)
-                                             :y (+ (ui:ui-pointer-y ui) 10f0) :tool t))
+                                             :y (+ (ui:ui-pointer-y ui) 10f0)))
         (setf (box:box-color float) (theme:theme-button theme:*theme*)
               (box:box-n1 float) 4f0
               (box:box-pad-left float) 8f0 (box:box-pad-right float) 8f0
@@ -122,10 +122,13 @@ nothing to press) do not count, and HORIZONTAL is for a row."
             (ui:ui-consumed ui) t)
       (ui:drag-payload drag))))
 
-(defun begin-drag-source (id payload label &optional stretch)
+(defun begin-drag-source (id payload label
+                          &optional stretch width height min-width min-height max-width max-height)
   (let* ((ui ui:*ui*)
          (box (ui:open-box ui :drag-source :id (or id (widgets:required-id 'drag-source))))
          (key (box:box-key box)))
+    (when (or width height min-width min-height max-width max-height)
+      (widgets:set-size-limits box width height min-width min-height max-width max-height))
     (setf (box:box-interactive box) t)
     (when stretch
       (setf (box:box-cross-align box) :stretch))
@@ -139,20 +142,31 @@ nothing to press) do not count, and HORIZONTAL is for a row."
   (drag-ghost (box:box-key box))
   (and clicked :clicked))
 
-(defmacro drag-source ((&key id payload label stretch) &body body)
+(defmacro drag-source ((&key id payload label stretch
+                             width height min-width min-height max-width max-height) &body body)
   "What BODY describes, one under another, which a press and a move of the pointer drags: PAYLOAD
 is what is carried (to a DROP-TARGET or whatever takes it), and LABEL what the ghost under the
 pointer says (PAYLOAD if not given). With STRETCH, what is in it is made as wide as it is. Returns
 :CLICKED on the frame it is pressed and let go of without moving, as a button is, and otherwise NIL.
 The :id is required."
-  (let ((box (gensym "BOX")) (clicked (gensym "CLICKED")))
-    `(multiple-value-bind (,box ,clicked) (begin-drag-source ,id ,payload ,label ,stretch)
-       ,@body
-       (end-drag-source ,box ,clicked))))
+  (let ((box (gensym "BOX")) (clicked (gensym "CLICKED")) (done (gensym "DONE")))
+    `(multiple-value-bind (,box ,clicked)
+         (begin-drag-source ,id ,payload ,label ,stretch ,width ,height
+                            ,min-width ,min-height ,max-width ,max-height)
+       (let ((,done nil))
+         (unwind-protect
+              (progn ,@body
+                     (setf ,done t)
+                     (end-drag-source ,box ,clicked))
+           (unless ,done
+             (ui:close-box ui:*ui*)))))))
 
-(defun begin-drop-target (id direction gap)
+(defun begin-drop-target (id direction gap
+                          &optional width height min-width min-height max-width max-height)
   (let ((box (ui:open-box ui:*ui* (if (eq direction :horizontal) :row :column)
                           :id (or id (widgets:required-id 'drop-target)))))
+    (when (or width height min-width min-height max-width max-height)
+      (widgets:set-size-limits box width height min-width min-height max-width max-height))
     (setf (box:box-gap box) (float gap 1f0))
     box))
 
@@ -174,14 +188,21 @@ The :id is required."
             (progn (show-insertion (box:box-key box) mx my mw mh)
                    nil))))))
 
-(defmacro drop-target ((&key id (direction :vertical) (gap 0) accepts) &body body)
+(defmacro drop-target ((&key id (direction :vertical) (gap 0) accepts
+                             width height min-width min-height max-width max-height) &body body)
   "What BODY describes, one under another (or side by side, with DIRECTION :HORIZONTAL), GAP
 apart, onto which what is dragged can be dropped: while it is over it, a bar shows where among its
 children it would go. Returns, on the frame it is dropped, what was dragged and the index it goes
 at (the number of children before the place, of those that have an id), and otherwise NIL.
 ACCEPTS, if given, is a function of what is dragged that says whether it can be dropped here. The
 :id is required."
-  (let ((box (gensym "BOX")))
-    `(let ((,box (begin-drop-target ,id ,direction ,gap)))
-       ,@body
-       (end-drop-target ,box ,accepts))))
+  (let ((box (gensym "BOX")) (done (gensym "DONE")))
+    `(let ((,box (begin-drop-target ,id ,direction ,gap ,width ,height
+                                    ,min-width ,min-height ,max-width ,max-height))
+           (,done nil))
+       (unwind-protect
+            (progn ,@body
+                   (setf ,done t)
+                   (end-drop-target ,box ,accepts))
+         (unless ,done
+           (ui:close-box ui:*ui*))))))

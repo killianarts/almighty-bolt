@@ -102,19 +102,19 @@ element (that a client still holds) answers."
 this is a place for it that is not allocated again for each call.")
 
 (objc:define-startup accessibility-frame-result
-  (setf *frame-result* (sb-alien:make-alien (sb-alien:struct almighty-bolt/platform/macos/objc::cg-rect))))
+  (setf *frame-result* (sb-alien:make-alien (sb-alien:struct objc:cg-rect))))
 
 (defun frame-result (x y width height)
-  (let ((origin (sb-alien:slot *frame-result* 'almighty-bolt/platform/macos/objc::origin))
-        (size (sb-alien:slot *frame-result* 'almighty-bolt/platform/macos/objc::size)))
-    (setf (sb-alien:slot origin 'almighty-bolt/platform/macos/objc::x) x
-          (sb-alien:slot origin 'almighty-bolt/platform/macos/objc::y) y
-          (sb-alien:slot size 'almighty-bolt/platform/macos/objc::width) width
-          (sb-alien:slot size 'almighty-bolt/platform/macos/objc::height) height))
+  (let ((origin (sb-alien:slot *frame-result* 'objc:origin))
+        (size (sb-alien:slot *frame-result* 'objc:size)))
+    (setf (sb-alien:slot origin 'objc:x) x
+          (sb-alien:slot origin 'objc:y) y
+          (sb-alien:slot size 'objc:width) width
+          (sb-alien:slot size 'objc:height) height))
   (sb-alien:deref *frame-result*))
 
 (sb-alien:define-alien-callable element-frame
-    (sb-alien:struct almighty-bolt/platform/macos/objc::cg-rect)
+    (sb-alien:struct objc:cg-rect)
     ((self sb-alien:unsigned-long) (cmd sb-alien:unsigned-long))
   cmd
   (handler-case

@@ -18,6 +18,9 @@
            #:text-line-glyph-fonts
            #:text-line-xs
            #:text-line-ys
+           #:text-line-atlas
+           #:text-line-atlas-generation
+           #:text-line-atlas-indices
            #:measure-text
            #:caret-x
            #:index-at-x
@@ -65,7 +68,11 @@
   (xs (make-array 0 :element-type 'single-float)
    :type (simple-array single-float (*)) :read-only t)
   (ys (make-array 0 :element-type 'single-float)
-   :type (simple-array single-float (*)) :read-only t))
+   :type (simple-array single-float (*)) :read-only t)
+  ;; Cached glyph-atlas indices for the last atlas + generation that drew this line.
+  (atlas nil)
+  (atlas-generation -1 :type fixnum)
+  (atlas-indices nil :type (or null (simple-array fixnum (*)))))
 
 ;;; UTF-16 and Lisp indices
 
@@ -85,11 +92,9 @@
 (defun attributed-string (font string)
   "A new attributed string of STRING in FONT. The caller owns it."
   (let* ((cf (cf:cf-string string))
-         (attributes (cf:font-attributes (font:font-ct-font font) (font:font-tracking font)))
          (attributed (cf:ccall "CFAttributedStringCreate" :ulong
-                               (:ulong 0) (:ulong cf) (:ulong attributes))))
+                               (:ulong 0) (:ulong cf) (:ulong (font:font-attributes-dict font)))))
     (cf:cf-release cf)
-    (cf:cf-release attributes)
     attributed))
 
 (defun line-metrics (ct-line)

@@ -2,6 +2,7 @@
   (:use #:cl)
   (:local-nicknames (#:com #:almighty-bolt/platform/windows/com)
                     (#:device #:almighty-bolt/render/d3d11/device)
+                    (#:shader-math #:almighty-bolt/render/shader-math)
                     (#:clock #:almighty-bolt/clock))
   (:export #:+shader-source+
            #:pipeline
@@ -29,7 +30,8 @@
 ;;; every Direct3D 11 device runs.
 
 (defparameter +shader-source+
-  "struct Instance {
+  (concatenate 'string
+               "struct Instance {
   float4 rect : RECT;            // x, y, width, height in points, from the top left
   float parameter : PARAMETER;   // the corner radius in points, or the index in an atlas
   uint color : COLOR;            // red, green, blue, alpha: a byte each, red in the high byte
@@ -40,7 +42,7 @@
 cbuffer Frame : register(b0) {
   float2 viewport;               // the size of the drawing area in points
   float frame_scale;             // pixels per point
-  float frame_pad;
+  float image_inv_size;          // 1.0 / image atlas width (and height) in texels
 };
 
 Buffer<float4> glyph_uvs : register(t2);
@@ -87,8 +89,9 @@ VertexOut rect_vertex(Instance inst, uint vertex_id : SV_VertexID) {
   }
   if (image) {
     float4 uvs = image_uvs[uint(inst.parameter)];
+    float half_texel = 0.5 * image_inv_size;
     o.uv = lerp(uvs.xy, uvs.zw, corner);
-    o.uv_box = uvs;
+    o.uv_box = float4(uvs.xy + half_texel, uvs.zw - half_texel);
   }
   o.half_size = half_size;
   o.radius = (glyph || image) ? 0.0 : min(inst.parameter, min(half_size.x, half_size.y));
@@ -100,77 +103,19 @@ VertexOut rect_vertex(Instance inst, uint vertex_id : SV_VertexID) {
   return o;
 }
 
-float gaussian(float x, float sigma) {
-  return exp(-(x * x) / (2.0 * sigma * sigma)) / (2.5066282746 * sigma);
-}
-
-float2 erf2(float2 x) {
-  float2 s = sign(x), a = abs(x);
-  x = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
-  x *= x;
-  return s - s / (x * x);
-}
-
-float shadow_across(float x, float y, float sigma, float corner, float2 half_size) {
-  float delta = min(half_size.y - corner - abs(y), 0.0);
-  float curved = half_size.x - corner + sqrt(max(0.0, corner * corner - delta * delta));
-  float2 integral = 0.5 + 0.5 * erf2((x + float2(-curved, curved)) * (0.7071067812 / sigma));
-  return integral.y - integral.x;
-}
-
-float shadow_coverage(float2 p, float2 half_size, float sigma, float corner) {
-  float low = p.y - half_size.y;
-  float high = p.y + half_size.y;
-  float start = clamp(-3.0 * sigma, low, high);
-  float end = clamp(3.0 * sigma, low, high);
-  float step = (end - start) / 4.0;
-  float y = start + step * 0.5;
-  float value = 0.0;
-  [unroll] for (int i = 0; i < 4; i++) {
-    value += shadow_across(p.x, p.y - y, sigma, corner, half_size) * gaussian(y, sigma) * step;
-    y += step;
-  }
-  return value;
-}
-
-float edge_position(float2 p, float2 half_size, float radius) {
-  float cx = half_size.x - radius, cy = half_size.y - radius;
-  float arc = 1.5707963268 * radius;
-  float2 a = abs(p);
-  bool side;
-  bool across;
-  if (a.x <= cx && a.y <= cy) {
-    side = true;
-    across = (half_size.y - a.y) <= (half_size.x - a.x);
-  } else if (a.x <= cx) {
-    side = true; across = true;
-  } else if (a.y <= cy) {
-    side = true; across = false;
-  } else {
-    side = false; across = false;
-  }
-  if (side) {
-    if (across && p.y < 0.0) return p.x + cx;
-    if (!across && p.x > 0.0) return 2.0 * cx + arc + (p.y + cy);
-    if (across) return 2.0 * cx + 2.0 * arc + 2.0 * cy + (cx - p.x);
-    return 4.0 * cx + 3.0 * arc + 2.0 * cy + (cy - p.y);
-  }
-  float2 v = p - float2(p.x > 0.0 ? cx : -cx, p.y > 0.0 ? cy : -cy);
-  if (p.x > 0.0 && p.y < 0.0) return 2.0 * cx + radius * atan2(v.x, -v.y);
-  if (p.x > 0.0) return 2.0 * cx + arc + 2.0 * cy + radius * atan2(v.y, v.x);
-  if (p.y > 0.0) return 4.0 * cx + 2.0 * arc + 2.0 * cy + radius * atan2(-v.x, v.y);
-  return 4.0 * cx + 3.0 * arc + 4.0 * cy + radius * atan2(-v.y, -v.x);
-}
+"
+               (shader-math:shader-math-source :unroll "[unroll] ")
+               "
 
 float4 rect_fragment(VertexOut i) : SV_Target {
   float coverage;
-  if (i.kind == 2u || i.kind == 5u || i.kind == 6u) {
+  if (i.kind == 0u) {
+    float2 q = abs(i.local) - i.half_size;
+    coverage = clamp(0.5 - max(q.x, q.y) * i.scale, 0.0, 1.0);
+  } else if (i.kind == 2u || i.kind == 5u || i.kind == 6u) {
     coverage = atlas.SampleLevel(nearest, i.uv, 0.0);
   } else if (i.kind == 8u || i.kind == 9u) {
-    uint width, height;
-    images.GetDimensions(width, height);
-    float2 half_texel = 0.5 / float2(width, height);
-    float2 uv = clamp(i.uv, i.uv_box.xy + half_texel, i.uv_box.zw - half_texel);
+    float2 uv = clamp(i.uv, i.uv_box.xy, i.uv_box.zw);
     float4 texel = images.SampleLevel(smooth, uv, 0.0);
     if (i.kind == 8u) return texel * i.color.a;
     coverage = texel.a;
@@ -197,7 +142,7 @@ float4 rect_fragment(VertexOut i) : SV_Target {
   float alpha = i.color.a * coverage;
   return float4(i.color.rgb * alpha, alpha);
 }
-"
+")
   "The HLSL source of the rectangle, glyph and image pipeline.")
 
 ;;; --- the methods used (d3d11.h, d3dcommon.h) ---

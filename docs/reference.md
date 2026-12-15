@@ -112,6 +112,33 @@ goes past it, and its selection shows only while it has the keyboard. In a
 dialog it keeps the keyboard it was given. Text is not selectable unless it is
 asked to be: a label in a button or a row is part of what is pressed.
 
+`button` takes `:style` (`:primary` filled in the theme's button colour,
+`:secondary` panel fill with border, or `:plain` transparent until hovered or
+pressed) and `:icon` (an `image` drawn before the text and tinted with the
+button's foreground colour).
+
+A `choice` (`:key`, `:label`, `:test`), `tabs`, `dropdown`, or `list-box` can
+select by domain keys instead of raw indices: `:label` maps each option to its
+display string and `:key` extracts the key compared with `:test` (`equal` by
+default).
+
+`slider` takes `:step`: when positive, dragging and arrow keys snap to multiples
+of `:step` from `minimum`, and when `minimum`, `maximum`, and `step` are integers
+the returned value is an integer.
+
+`switch` takes `:labelled-by` as `checkbox` does.
+
+`on-change` (`(bolt:on-change (place widget-form) body...)`) and `sync`
+(`(bolt:sync place widget-form)`) bind and update `place` automatically when a
+stateful widget reports a change. `press-modifiers` returns the modifier bitmask
+of the most recent pointer press.
+
+`session-let*` binds kept session variables sequentially like `let*`.
+`(bolt:state name &key window (occurrence 1))` reads a kept variable,
+`(setf (bolt:state name &key window (occurrence 1)) value)` updates it from the
+REPL and schedules a frame, and `(bolt:reset-state &key window)` clears kept
+session state (and triggers hot-reload rebuild when available).
+
 A `choice` puts its options side by side; with `:direction :vertical` it puts
 them one under another, as radio buttons are on a Mac. With `:style :segmented`
 it is one control of joined segments, the chosen one filled, as a Mac segmented
@@ -229,9 +256,9 @@ thing in it that can have it, and Tab goes round inside it. Escape dismisses it
 
 `shortcut` is a function too: `(bolt:shortcut #\s :shortcut)` is true in the
 frame that Command-S is pressed (Control-S on Windows and Linux), and takes the
-key, so nothing described after it sees it. `:shortcut` is the platform's key of
-shortcuts, `+modifier-shortcut+`; the others are `:shift`, `:option` (Alt),
-`:control` and `:command` (the Command key, which is the Windows key on Windows).
+key, so nothing described after it sees it. `:shortcut` is the platform's key of shortcuts, `+modifier-shortcut+`; the others
+are `:shift`, `:option` (`:alt`), `:control` and `:command` (`:super`, the
+Command key, which is the Windows key on Windows).
 The modifiers must be the ones held, no more; the key is a character or a
 `+key-...+` code. A widget described before it that has the keyboard takes the
 keys it uses first (a text field, the shortcut key with A, C, V, X and Z), and
@@ -259,8 +286,10 @@ A `combo-box` is a text field with a menu of suggestions under it:
 `(bolt:combo-box text suggestions :id :city)`, where SUGGESTIONS are the strings
 the app finds for the text, each frame. Typing opens them; Down and Up move into
 them, Return or a press takes one (its text becomes the field's), and Escape
-closes them; the space bar types. It returns the text, whether it changed, and
-whether it changed because a suggestion was taken. It is a `:combo-box` in the
+closes them; the space bar types. It accepts `:invalid`, `:plain`,
+`:placeholder`, `:focus`, and `:max-rows` (and forwards the field options to its
+field), and returns four values: the text, whether it changed, whether a
+suggestion was taken, and whether Return was pressed. It is a `:combo-box` in the
 tree and to VoiceOver (`AXComboBox`), and `set-value` types into it as into a
 field.
 
@@ -292,6 +321,10 @@ scrolls itself to keep the caret in sight, and the wheel scrolls it. In the
 semantic tree it is a `:text-area` with the text as its value and `:caret`,
 `:selection` and `:offset` in its state; the machine interface's `type-text` and
 `set-value` type a line feed as Return.
+
+A `text-area` or `code-view` given `:read-only t` lets the person select,
+navigate, scroll and copy the text without editing it; both also accept
+`:placeholder` and `:focus`.
 
 A text field given `:placeholder` shows it, dimmed, while it is empty: what to
 type there (`:placeholder "Search widgets"`). On a frame its `:focus` is true it
@@ -339,6 +372,10 @@ says, as a web page's title attribute names a field.
 
 ## Containers
 
+`divider` (`:id :direction :thickness :color :flex`) draws a thin rule separating
+items in a column (`:horizontal`) or row (`:vertical`); like `spacer`, it needs
+no `:id` and is omitted from the semantic tree.
+
 `spacer` (`:flex`, 1 if not given) is empty room that takes its share of the
 free space of the row or column it is in: `(bolt:row (:fill t) (bolt:label
 "Title" :id :title) (bolt:spacer) (bolt:button "Done" :id :done))` puts the
@@ -352,10 +389,14 @@ selection stays the same, the list stays where the wheel put it.
 Containers take their options in a list and their children after it:
 `(bolt:column (:gap 10 :cross-align :center) ...)`. They are `column` and `row`
 (`:gap :main-align :cross-align :fill :flex`), `stack` (children on top of each
-other), `padding` (`:all :left :top :right :bottom`), `panel` (padding with a
+other), `padding` (`:all :left :top :right :bottom`), `sized` (`:width :height
+:min-width :min-height :max-width :max-height :flex`, constraining a single
+child and clipping only when it overflows), `panel` (padding with a
 background: `:color :radius`, and an edge, `:border-color` and `:border-width`,
 1 if not given), `center`, `grid`, `pressable`, `scroll`, `lazy-list`, `split`,
-`context-menu`, `popover`, `dialog` and `design-surface`. `:cross-align :stretch`
+`context-menu`, `popover`, `dialog` and `design-surface`. `padding`, `sized`,
+`panel`, `center`, `pressable` and `tree-row` take a single child (wrapping
+multiple children belongs in a `column` or `row`). `:cross-align :stretch`
 makes each child as wide (in a column) as the column is given; where nothing
 bounds that (a column in a row), as wide as its widest child, so that a mark
 under a tab's words is as wide as they are.
@@ -402,8 +443,9 @@ semantic tree it is a `:grid`, and each child's state has its `:row` and
       (bolt:label (day-name day) :id :name))))
 ```
 
-`column`, `row`, `stack`, `padding`, `panel`, `center`, `grid` and `pressable`
-also take a size: `:width` and `:height`, which fix it, and `:min-width`,
+`column`, `row`, `stack`, `padding`, `sized`, `panel`, `center`, `grid` and `pressable`
+also take a size (as do `scroll`, `lazy-list`, `context-menu`, `popover`, `dialog`,
+`split`, `drag-source`, `drop-target` and `design-surface`): `:width` and `:height`, which fix it, and `:min-width`,
 `:min-height`, `:max-width` and `:max-height`, which bound it on one side. They
 are in points and hold within what the container's parent allows, which wins (a
 container stretched by `:cross-align :stretch` is as wide as it is stretched
@@ -422,7 +464,7 @@ given more, it is no larger. It is for a designer that shows a view, or an app,
 at the size it is made for, which the person changes and the window does not:
 the GUI designer's canvas and the studio's App pane are on stages.
 
-`scroll` (`:id :height :flex :follow`) shows what is inside it, one under another, in a
+`scroll` (`:id :height :width :min-width :min-height :max-width :max-height :gap :cross-align :flex :follow`) shows what is inside it, one under another, in a
 window that the wheel or a trackpad moves up and down, with a bar at the right
 edge when not all of it shows. Its `:id` is required, since the place the window
 is at is kept by it. The window is `:height` points tall where nothing gives it
@@ -450,7 +492,7 @@ Moving the window lays the screen out again, so a wheel tick costs what a change
 of layout does: about 0.06 ms with 50 rows of a label and a button, and 2.8 ms
 with 2000 rows.
 
-`lazy-list` (`:id :key :row-height :height :width :flex`) is a `scroll` for a
+`lazy-list` (`:id :key :row-height :height :width :min-width :min-height :max-width :max-height :flex :follow`) is a `scroll` for a
 long list, in which only the rows that show are described. It is written like
 `dolist`, and its body is one row, `:row-height` points tall (24 if not given):
 
@@ -661,7 +703,7 @@ its designer with it. `:edit-source`, a function of what to show (`:view`,
 and Edit Wiring, and returns `nil` or what went wrong, which the inspector
 shows.
 
-`design-surface` (`:id :selected :tag :flex`) is for a designer, which draws the view being designed in
+`design-surface` (`:id :selected :tag :flex :mark-color :tag-font` and size limits) is for a designer, which draws the view being designed in
 it: what is in it is drawn as it looks, one under another, and none of it works. The pointer, a press
 and the keyboard do not reach it, so a button in it is not hovered or pressed and a text field in it
 takes no keys. A press on it returns the id of the innermost thing with an id that the press was on,
@@ -740,14 +782,18 @@ also be a colour of the theme it is drawn in: a setting, such as `:accent` or
 each of which may be any of these. Such a colour follows the theme: a tint given
 as `(:accent :alpha 0.2)` suits a dark window and a light one, and what
 `with-theme` draws. `(theme-color designator)` is the packed colour of a
-designator in the theme being described in. `(find-theme name)` is the theme,
-`(theme-names)` the names there are, `(theme-setting theme setting)` one of its
-values, and `(theme-form theme)` the `define-theme` form that defines it again.
+designator in the theme being described in (`(current-theme)`). Themes also
+support custom `:extra` keyword colour plists (accessed with `theme-extra` and
+resolved by `theme-color`), `(spaced size)` scales points by the theme's spacing,
+`(change-theme-setting name key value)` updates a named theme setting,
+`(find-theme name)` is the theme, `(theme-names)` the names there are,
+`(theme-setting theme setting)` one of its values, and `(theme-form theme)` the
+`define-theme` form that defines it again.
 The theme designer (`apps/theme-designer`,
 `(almighty-bolt-theme-designer:open-designer)`) makes a theme by eye, starting
 from any theme there is, and writes its `define-theme` form. `(contrast-ratio a b)` is the WCAG contrast of two
 colours (text is easy to read at 4.5 or more), `(mix-colors a b fraction)` a
-colour between two, `(parse-color designator)` a packed colour, and `(color-hex
+colour between two, `(parse-color designator)` a packed colour, `(unpack-color color)` returns its four `0..255` channel values, and `(color-hex
 color)` its `"#rrggbb"`.
 
 ## Time
@@ -788,7 +834,7 @@ radius blur color)` draws one, before what casts it, and `(context-push-image
 context list image x y width height &key tint (opacity 1))` draws an image to
 fill the rectangle, tinted as the widget's `:tint` is.
 
-A `canvas` is an area that you draw in and handle input for. `painter` is called
+A `canvas` (`width` and `height` may be `nil` when sized by `:flex` or a container) is an area that you draw in and handle input for. `painter` is called
 with the display list, the context, and the width and height, and draws from the
 top left; what it draws is drawn once if it is the same as last frame. The width
 and height are those it was laid out at: a canvas given `:flex`, or held smaller

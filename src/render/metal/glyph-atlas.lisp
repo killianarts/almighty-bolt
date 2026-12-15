@@ -2,6 +2,7 @@
   (:use #:cl)
   (:local-nicknames (#:objc #:almighty-bolt/platform/macos/objc)
                     (#:app-instance #:almighty-bolt/app-instance)
+                    (#:shelf #:almighty-bolt/render/atlas)
                     (#:raster #:almighty-bolt/text/glyph-raster))
   (:export #:glyph-atlas
            #:make-glyph-atlas
@@ -9,11 +10,14 @@
            #:glyph-atlas-uv-buffer
            #:glyph-atlas-scale
            #:glyph-atlas-count
+           #:glyph-atlas-generation
            #:glyph-atlas-full
            #:clear-glyph-atlas
            #:atlas-glyph-index
            #:atlas-bearing-x
            #:atlas-bearing-y
+           #:atlas-bearing-px
+           #:atlas-bearing-py
            #:atlas-width
            #:atlas-height))
 
@@ -49,14 +53,15 @@
   (scale 2f0 :type single-float :read-only t)
   (capacity 0 :type fixnum :read-only t)
   (count 0 :type fixnum)
+  (generation 1 :type fixnum)
   (table (make-hash-table :test 'eql) :read-only t)
   (bearing-xs nil :type (simple-array single-float (*)) :read-only t)
   (bearing-ys nil :type (simple-array single-float (*)) :read-only t)
+  (bearing-pxs nil :type (simple-array fixnum (*)) :read-only t)
+  (bearing-pys nil :type (simple-array fixnum (*)) :read-only t)
   (widths nil :type (simple-array single-float (*)) :read-only t)
   (heights nil :type (simple-array single-float (*)) :read-only t)
-  (shelf-x 0 :type fixnum)
-  (shelf-y 0 :type fixnum)
-  (shelf-height 0 :type fixnum))
+  (packer nil :read-only t))
 
 (defun make-glyph-atlas (device &key (width 1024) (height 1024) (capacity 4096) (scale 2))
   "An empty atlas on DEVICE: a WIDTH by HEIGHT texture and room for CAPACITY glyphs,
@@ -81,8 +86,11 @@ rasterized at SCALE pixels a point."
                  :capacity capacity
                  :bearing-xs (make-array capacity :element-type 'single-float)
                  :bearing-ys (make-array capacity :element-type 'single-float)
+                 :bearing-pxs (make-array capacity :element-type 'fixnum :initial-element 0)
+                 :bearing-pys (make-array capacity :element-type 'fixnum :initial-element 0)
                  :widths (make-array capacity :element-type 'single-float)
-                 :heights (make-array capacity :element-type 'single-float))))
+                 :heights (make-array capacity :element-type 'single-float)
+                 :packer (shelf:make-shelf-packer width height))))
     ;; A new texture's contents are not defined; start from empty.
     (upload atlas 0 0 width height
             (make-array (* width height) :element-type '(unsigned-byte 8) :initial-element 0))
@@ -93,75 +101,74 @@ rasterized at SCALE pixels a point."
 must not be drawing from it."
   (clrhash (glyph-atlas-table atlas))
   (setf (glyph-atlas-count atlas) 0
-        (glyph-atlas-shelf-x atlas) 0
-        (glyph-atlas-shelf-y atlas) 0
-        (glyph-atlas-shelf-height atlas) 0)
+        (glyph-atlas-generation atlas) (1+ (glyph-atlas-generation atlas)))
+  (shelf:reset-shelf-packer (glyph-atlas-packer atlas))
   (let ((width (glyph-atlas-width atlas)) (height (glyph-atlas-height atlas)))
     (upload atlas 0 0 width height
             (make-array (* width height) :element-type '(unsigned-byte 8) :initial-element 0)))
   atlas)
 
-(defun upload (atlas x y width height pixels)
-  "Copy the WIDTH by HEIGHT bytes PIXELS into the texture with its top left at X, Y."
+(defun upload-sap (atlas x y width height bytes-per-row address)
+  "Copy the WIDTH by HEIGHT bytes at ADDRESS (row stride BYTES-PER-ROW) into the texture with its
+top left at X, Y."
   ;; An MTLRegion is six words (x y z, width height depth): larger than 16 bytes, so
   ;; it is passed by address.
   (sb-alien:with-alien ((region (array sb-alien:unsigned-long 6)))
-    (loop :for value :in (list x y 0 width height 1)
-          :for i :from 0
-          :do (setf (sb-alien:deref region i) value))
-    (sb-sys:with-pinned-objects (pixels)
-      (objc:msg-send :void (glyph-atlas-texture atlas) "replaceRegion:mipmapLevel:withBytes:bytesPerRow:"
-                     (:pointer (sb-sys:sap-int (sb-alien:alien-sap region)))
-                     (:ulong 0)
-                     (:pointer (sb-sys:sap-int (sb-sys:vector-sap pixels)))
-                     (:ulong width)))))
+    (setf (sb-alien:deref region 0) x
+          (sb-alien:deref region 1) y
+          (sb-alien:deref region 2) 0
+          (sb-alien:deref region 3) width
+          (sb-alien:deref region 4) height
+          (sb-alien:deref region 5) 1)
+    (objc:msg-send :void (glyph-atlas-texture atlas) "replaceRegion:mipmapLevel:withBytes:bytesPerRow:"
+                   (:pointer (sb-sys:sap-int (sb-alien:alien-sap region)))
+                   (:ulong 0)
+                   (:pointer address)
+                   (:ulong bytes-per-row))))
+
+(defun upload (atlas x y width height pixels)
+  "Copy the WIDTH by HEIGHT bytes PIXELS into the texture with its top left at X, Y."
+  (sb-sys:with-pinned-objects (pixels)
+    (upload-sap atlas x y width height width (sb-sys:sap-int (sb-sys:vector-sap pixels)))))
 
 (defun allocate-space (atlas width height)
   "Find room for a WIDTH by HEIGHT bitmap on the current shelf or a new one, and
 return its x and y."
-  (when (> (+ (glyph-atlas-shelf-x atlas) width) (glyph-atlas-width atlas))
-    (setf (glyph-atlas-shelf-y atlas) (+ (glyph-atlas-shelf-y atlas)
-                                         (glyph-atlas-shelf-height atlas))
-          (glyph-atlas-shelf-x atlas) 0
-          (glyph-atlas-shelf-height atlas) 0))
-  (when (or (> width (glyph-atlas-width atlas))
-            (> (+ (glyph-atlas-shelf-y atlas) height) (glyph-atlas-height atlas)))
-    (error 'glyph-atlas-full :what "no room for another bitmap"))
-  (let ((x (glyph-atlas-shelf-x atlas))
-        (y (glyph-atlas-shelf-y atlas)))
-    (incf (glyph-atlas-shelf-x atlas) width)
-    (setf (glyph-atlas-shelf-height atlas) (max (glyph-atlas-shelf-height atlas) height))
+  (multiple-value-bind (x y) (shelf:shelf-pack (glyph-atlas-packer atlas) width height)
+    (unless x
+      (error 'glyph-atlas-full :what "no room for another bitmap"))
     (values x y)))
 
 (defun add-glyph (atlas font-address glyph)
   "Rasterize GLYPH of the font at FONT-ADDRESS into the atlas. Returns its index, or
 -1 if the glyph has no ink."
-  (let ((bitmap (raster:rasterize-glyph font-address glyph (glyph-atlas-scale atlas))))
-    (if (null bitmap)
-        -1
-        (let ((index (glyph-atlas-count atlas))
-              (width (raster:glyph-bitmap-width bitmap))
-              (height (raster:glyph-bitmap-height bitmap))
-              (scale (glyph-atlas-scale atlas)))
-          (when (>= index (glyph-atlas-capacity atlas))
-            (error 'glyph-atlas-full :what "no room for another glyph"))
-          (multiple-value-bind (x y) (allocate-space atlas width height)
-            (upload atlas x y width height (raster:glyph-bitmap-pixels bitmap))
-            (let ((sap (sb-sys:int-sap (glyph-atlas-uv-contents atlas)))
-                  (offset (* index 16))
-                  (atlas-width (float (glyph-atlas-width atlas) 1f0))
-                  (atlas-height (float (glyph-atlas-height atlas) 1f0)))
-              ;; The texture coordinates of the bitmap: left, top, right, bottom.
-              (setf (sb-sys:sap-ref-single sap offset) (/ x atlas-width)
-                    (sb-sys:sap-ref-single sap (+ offset 4)) (/ y atlas-height)
-                    (sb-sys:sap-ref-single sap (+ offset 8)) (/ (+ x width) atlas-width)
-                    (sb-sys:sap-ref-single sap (+ offset 12)) (/ (+ y height) atlas-height)))
-            (setf (aref (glyph-atlas-bearing-xs atlas) index) (raster:glyph-bitmap-bearing-x bitmap)
-                  (aref (glyph-atlas-bearing-ys atlas) index) (raster:glyph-bitmap-bearing-y bitmap)
-                  (aref (glyph-atlas-widths atlas) index) (/ width scale)
-                  (aref (glyph-atlas-heights atlas) index) (/ height scale)))
-          (setf (glyph-atlas-count atlas) (1+ index))
-          index))))
+  (let ((scale (glyph-atlas-scale atlas)))
+    (flet ((install (address width height stride bearing-x bearing-y)
+             (let ((index (glyph-atlas-count atlas)))
+               (when (>= index (glyph-atlas-capacity atlas))
+                 (error 'glyph-atlas-full :what "no room for another glyph"))
+               (multiple-value-bind (x y) (allocate-space atlas width height)
+                 (upload-sap atlas x y width height stride address)
+                 (let ((sap (sb-sys:int-sap (glyph-atlas-uv-contents atlas)))
+                       (offset (* index 16))
+                       (atlas-width (float (glyph-atlas-width atlas) 1f0))
+                       (atlas-height (float (glyph-atlas-height atlas) 1f0)))
+                   ;; The texture coordinates of the bitmap: left, top, right, bottom.
+                   (setf (sb-sys:sap-ref-single sap offset) (/ x atlas-width)
+                         (sb-sys:sap-ref-single sap (+ offset 4)) (/ y atlas-height)
+                         (sb-sys:sap-ref-single sap (+ offset 8)) (/ (+ x width) atlas-width)
+                         (sb-sys:sap-ref-single sap (+ offset 12)) (/ (+ y height) atlas-height)))
+                 (setf (aref (glyph-atlas-bearing-xs atlas) index) bearing-x
+                       (aref (glyph-atlas-bearing-ys atlas) index) bearing-y
+                       (aref (glyph-atlas-bearing-pxs atlas) index) (round (* scale bearing-x))
+                       (aref (glyph-atlas-bearing-pys atlas) index) (round (* scale bearing-y))
+                       (aref (glyph-atlas-widths atlas) index) (/ width scale)
+                       (aref (glyph-atlas-heights atlas) index) (/ height scale)))
+               (setf (glyph-atlas-count atlas) (1+ index))
+               index)))
+      (declare (dynamic-extent #'install))
+      (or (raster:call-with-rasterized-glyph font-address glyph scale #'install)
+          -1))))
 
 (declaim (inline atlas-key))
 (defun atlas-key (font-address glyph)
@@ -181,8 +188,10 @@ there."
 ;;; What the draw code needs to know about a glyph: where its bitmap goes relative
 ;;; to the glyph's origin, and how big it is, in points.
 
-(declaim (inline atlas-bearing-x atlas-bearing-y atlas-width atlas-height))
+(declaim (inline atlas-bearing-x atlas-bearing-y atlas-bearing-px atlas-bearing-py atlas-width atlas-height))
 (defun atlas-bearing-x (atlas index) (aref (glyph-atlas-bearing-xs atlas) index))
 (defun atlas-bearing-y (atlas index) (aref (glyph-atlas-bearing-ys atlas) index))
+(defun atlas-bearing-px (atlas index) (aref (glyph-atlas-bearing-pxs atlas) index))
+(defun atlas-bearing-py (atlas index) (aref (glyph-atlas-bearing-pys atlas) index))
 (defun atlas-width (atlas index) (aref (glyph-atlas-widths atlas) index))
 (defun atlas-height (atlas index) (aref (glyph-atlas-heights atlas) index))

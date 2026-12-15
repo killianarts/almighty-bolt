@@ -32,13 +32,15 @@ A tool bound to a look of its own (a studio in black and white) gives :text.")
 ;;; itself and says which thing in it, by its id, the press was on; it outlines the thing with an id
 ;;; that the pointer is over, and the one that is SELECTED, as the inspector outlines what it picked.
 
-(defun begin-design-surface (id flex)
+(defun begin-design-surface (id flex &optional width height min-width min-height max-width max-height)
   "Open the surface's box, and put the frame's input aside. Returns the box, the index of the first
 box inside it, and the input put aside, for PUT-INPUT-BACK."
   (let* ((ui ui:*ui*)
          (box (ui:open-box ui :surface :id (or id (widgets:required-id 'design-surface))))
          (held (list (ui:ui-pressed ui) (ui:ui-released ui) (ui:ui-secondary-pressed ui) (ui:ui-keys ui)
                      (ui:ui-inputs ui) (ui:ui-wheel-dx ui) (ui:ui-wheel-dy ui))))
+    (when (or width height min-width min-height max-width max-height)
+      (widgets:set-size-limits box width height min-width min-height max-width max-height))
     (setf (box:box-interactive box) t
           ;; Every move over it wants a frame, for the outline that follows the pointer.
           (box:box-moves box) t
@@ -94,9 +96,9 @@ the window."
       (multiple-value-bind (float open)
           (ui:open-float ui :panel owner :selection-tag
                          (if anchor
-                             (ui:make-float-spec :anchor anchor :placement :above :tool t)
+                             (ui:make-float-spec :anchor anchor :placement :above)
                              (ui:make-float-spec :placement :at :x (- (float x 1f0) 2f0)
-                                                 :y (max 0f0 (- (float y 1f0) 24f0)) :tool t)))
+                                                 :y (max 0f0 (- (float y 1f0) 24f0)))))
         (setf (box:box-color float) color
               (box:box-n1 float) 3f0
               (box:box-pad-left float) 6f0 (box:box-pad-right float) 6f0
@@ -131,7 +133,7 @@ under the point X, Y in the last frame, or NIL."
           :for box = (svref boxes index)
             :thereis (and (equal (box:box-id box) id) (inside-p box surface) box))))
 
-(defparameter +containers+ '(:column :row :grid :stack :padding :panel :center :scroll :pressable)
+(defparameter +containers+ '(:column :row :grid :stack :padding :sized :panel :center :scroll :pressable)
   "The kinds of box that hold others, which a drop on a surface goes into.")
 
 (defun container-under (ui surface first x y)
@@ -194,15 +196,21 @@ the index among that container's children, or NIL. A press on a thing and a move
                         :anchor chosen)))
     (values pressed drop)))
 
-(defmacro design-surface ((&key id selected tag (flex 0)) &body body)
+(defmacro design-surface ((&key id selected tag (flex 0)
+                                (mark-color nil mark-color-p) (tag-font nil tag-font-p)
+                                width height min-width min-height max-width max-height) &body body)
   "What BODY describes, one under another, drawn as it looks but with none of it working: the
 pointer, a press and the keyboard do not reach it. A press on it returns the id of the innermost
 thing with an id that the press was on, on the frame of the press (and NIL otherwise, or if the press
 was on none). The thing whose id is SELECTED is marked, with corner brackets and, if TAG is given,
 a tag over it that says TAG; the thing the pointer is over is outlined.
+MARK-COLOR and TAG-FONT bind *MARK-COLOR* and *TAG-FONT* for this surface when supplied.
 For a designer, which draws the view being designed in one. The :id is required."
   (let ((box (gensym "SURFACE")) (first (gensym "FIRST")) (held (gensym "HELD")))
-    `(multiple-value-bind (,box ,first ,held) (begin-design-surface ,id ,flex)
-       (unwind-protect (progn ,@body)
-         (put-input-back ,held))
-       (end-design-surface ,box ,first ,selected ,tag))))
+    `(let (,@(when mark-color-p `((*mark-color* ,mark-color)))
+           ,@(when tag-font-p `((*tag-font* ,tag-font))))
+       (multiple-value-bind (,box ,first ,held)
+           (begin-design-surface ,id ,flex ,width ,height ,min-width ,min-height ,max-width ,max-height)
+         (unwind-protect (progn ,@body)
+           (put-input-back ,held))
+         (end-design-surface ,box ,first ,selected ,tag)))))

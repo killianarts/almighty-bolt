@@ -1,0 +1,668 @@
+(defpackage #:almighty-bolt/ui/overlays
+  (:use #:cl)
+  (:local-nicknames (#:hash #:almighty-bolt/ui/hash)
+                    (#:box #:almighty-bolt/ui/box)
+                    (#:ui #:almighty-bolt/ui/ui)
+                    (#:core #:almighty-bolt/internals)
+                    (#:theme #:almighty-bolt/ui/theme)
+                    (#:widgets #:almighty-bolt/ui/widgets)
+                    (#:text-widgets #:almighty-bolt/ui/text-widgets))
+  (:export #:dropdown
+           #:menu-button
+           #:context-menu
+           #:begin-context-menu
+           #:end-context-menu
+           #:combo-box
+           #:open-file-dialog
+           #:save-file-dialog
+           #:popover
+           #:begin-popover
+           #:end-popover
+           #:dialog
+           #:begin-dialog
+           #:end-dialog
+           #:missing-anchor
+           #:missing-anchor-anchor
+           #:menu-state
+           #:menu-state-open
+           #:+menu-check-width+
+           #:+tooltip-delay-ns+
+           #:describe-tooltip
+           #:toast
+           #:describe-toasts))
+
+(in-package #:almighty-bolt/ui/overlays)
+
+;;; --- menus ---
+;;;
+;;; An open menu is a float of rows, put by the widget it belongs to, with a float under it as large
+;;; as the window that nothing can be seen of (a catcher): a press anywhere but on the menu lands on
+;;; the catcher, which closes the menu and goes nowhere else, as a press outside a Mac menu does.
+;;; While a menu is open its keys are its own: Up and Down move the highlight, Return or the space
+;;; bar choose, Escape closes. The pointer over a row moves the highlight to it.
+
+(defconstant +menu-check-width+ 22f0 "Before the words of a row, where the mark of the chosen one goes.")
+
+(defstruct (menu-state (:constructor make-menu-state ()))
+  (open nil)
+  ;; The row the pointer or the arrows are on, or -1.
+  (highlight -1 :type fixnum)
+  ;; The point a menu opened at, for one that opens where the pointer is.
+  (x 0f0 :type single-float)
+  (y 0f0 :type single-float)
+  ;; The first row shown of a menu with more rows than fit, or -1 to show the highlighted row.
+  (top -1 :type fixnum)
+  ;; What has been typed to find a row by its first letters, and when, in internal time.
+  (typed "" :type string)
+  (typed-at 0 :type integer))
+
+(defun open-menu (state highlight &optional (x 0f0) (y 0f0))
+  (setf (menu-state-open state) t
+        (menu-state-top state) -1
+        (menu-state-typed state) ""
+        (menu-state-highlight state) highlight
+        (menu-state-x state) (float x 1f0)
+        (menu-state-y state) (float y 1f0))
+  (setf (ui:ui-consumed ui:*ui*) t))
+
+(defun popup-menu-trigger (ui key state press-highlight key-highlight)
+  "Open a closed popup menu for KEY on a hot click or keyboard Space/Return/Up/Down."
+  (when (and (= (ui:ui-hot ui) key) (ui:ui-pressed ui))
+    (ui:consume-press ui)
+    (ui:focus-by-click ui key)
+    (open-menu state press-highlight))
+  (when (= (ui:ui-focus ui) key)
+    (dolist (event (copy-list (ui:ui-keys ui)))
+      (when (member (core:key-event-logical-key event)
+                    (list #\Space #\Return core:+key-down+ core:+key-up+))
+        (ui:consume-key ui event)
+        (open-menu state key-highlight)))))
+
+(defun menu-rows-shown (ui count max-rows)
+  "How many of COUNT rows a menu shows: as many as fit in the window, and no more than MAX-ROWS."
+  (let* ((context (ui:ui-context ui))
+         (height (if context (core:context-height context) 0f0))
+         (fit (max 3 (floor (- height (* 2 (theme:theme-menu-padding theme:*theme*)) 16f0)
+                            (theme:theme-row-height theme:*theme*)))))
+    (max 0 (min count fit (or max-rows count)))))
+
+(defun menu (ui owner state items spec &key checked typing max-rows)
+  "Describe the open menu of the widget with the key OWNER, whose state is STATE: ITEMS (strings) in
+a float placed by SPEC, the one at CHECKED (an index) marked, over a catcher. Returns the index of the
+item chosen this frame, or NIL, and true if the menu closed this frame (an item was chosen, or the
+person pressed outside it or pressed Escape). With TYPING (a combo box's), the space bar and letters
+are left to the field that is being typed in.
+
+A menu with more rows than fit in the window (or than MAX-ROWS) shows as many as fit, from the row
+its state says, as a lazy list does: the wheel moves them, the highlighted row is kept in view, and
+letters typed move the highlight to the first row they begin."
+  (let* ((chosen nil)
+         (closed nil)
+         (count (length items))
+         (shown (menu-rows-shown ui count max-rows))
+         (rows '())
+         (highlight-before (menu-state-highlight state)))
+    (labels ((reveal (index)
+               ;; Move the first row shown as little as shows the row INDEX; a menu just opened shows
+               ;; it in the middle.
+               (let ((top (menu-state-top state)))
+                 (setf (menu-state-top state)
+                       (cond ((< index 0) (max 0 top))
+                             ((< top 0) (- index (floor shown 2)))
+                             ((< index top) index)
+                             ((>= index (+ top shown)) (1+ (- index shown)))
+                             (t top)))
+                 (clamp-top)))
+             (clamp-top ()
+               (setf (menu-state-top state)
+                     (max 0 (min (menu-state-top state) (- count shown))))))
+      (when (< (menu-state-top state) 0)
+        (reveal highlight-before))
+      (clamp-top)
+      (let ((top (menu-state-top state)))
+        (multiple-value-bind (catcher open)
+            (ui:open-float ui :catcher owner :catcher (ui:make-float-spec :placement :fill))
+          (setf (box:box-interactive catcher) t)
+          (ui:close-float ui open)
+          (when (= (ui:ui-hot ui) (box:box-key catcher))
+            (when (ui:ui-pressed ui)
+              (ui:consume-press ui)
+              (setf closed t))
+            ;; Nothing under an open menu scrolls.
+            (ui:consume-wheel ui)))
+        (multiple-value-bind (float open) (ui:open-float ui :menu owner :menu spec)
+          ;; A press between the rows is the menu's, and not a press outside it.
+          (setf (box:box-interactive float) t)
+          (when (and (= (ui:ui-hot ui) (box:box-key float)) (ui:ui-pressed ui))
+            (ui:consume-press ui))
+          (loop :for item :in (nthcdr top items)
+                :for i :from top :below (+ top shown)
+                :do (let* ((row (ui:open-box ui :menu-item :id i))
+                           (key (box:box-key row)))
+                      (push row rows)
+                      (setf (box:box-text row) item
+                            (box:box-interactive row) t
+                            (box:box-moves row) t
+                            (box:box-n2 row) (if (eql i checked) 1f0 0f0))
+                      (when (= (ui:ui-hot ui) key)
+                        ;; The row the pointer moves onto; rows that the wheel or the keys move
+                        ;; under a pointer at rest do not take the highlight from the keys.
+                        (when (and (ui:ui-moved ui) (/= (menu-state-highlight state) i))
+                          (setf (menu-state-highlight state) i
+                                (ui:ui-consumed ui) t))
+                        (when (ui:ui-pressed ui)
+                          (ui:consume-press ui)
+                          (setf (ui:ui-active ui) key)))
+                      (when (and (= (ui:ui-active ui) key) (ui:ui-released ui))
+                        (ui:consume-release ui)
+                        (setf (ui:ui-active ui) 0)
+                        (when (= (ui:ui-hot ui) key)
+                          (setf chosen i)))
+                      (ui:close-box ui)))
+          ;; The wheel over the menu moves its rows (and nothing under it).
+          (when (or (= (ui:ui-hot ui) (box:box-key float))
+                    (find (ui:ui-hot ui) rows :key #'box:box-key))
+            (multiple-value-bind (dx dy) (ui:consume-wheel ui)
+              (declare (ignore dx))
+              (let ((whole (truncate (- dy))))
+                (unless (zerop whole)
+                  (setf (menu-state-top state) (+ top whole)
+                        (ui:ui-consumed ui) t)
+                  (clamp-top)))))
+          ;; For the painter: where the rows shown are among them all.
+          (setf (box:box-n3 float) count
+                (box:box-n1 float) (float top 1f0)
+                (box:box-n2 float) (float shown 1f0))
+          (ui:close-float ui open)))
+      (dolist (event (copy-list (ui:ui-keys ui)))
+        (let ((k (core:key-event-logical-key event))
+              (highlight (menu-state-highlight state)))
+          (cond ((eql k core:+key-down+)
+                 (ui:consume-key ui event)
+                 (setf (menu-state-highlight state)
+                       (if (< highlight 0) 0 (min (1- count) (1+ highlight)))))
+                ((eql k core:+key-up+)
+                 (ui:consume-key ui event)
+                 (setf (menu-state-highlight state)
+                       (if (< highlight 0) (1- count) (max 0 (1- highlight)))))
+                ((and (member k '(#\Return #\Space))
+                      (not (and typing (eql k #\Space))))
+                 (ui:consume-key ui event)
+                 (when (<= 0 highlight (1- count))
+                   (setf chosen highlight)))
+                ((eql k #\Escape)
+                 (ui:consume-key ui event)
+                 (setf closed t))
+                ;; Letters find the first row that begins with what was typed in the last second.
+                ((and (not typing) (characterp k) (graphic-char-p k) (not (eql k #\Space)))
+                 (ui:consume-key ui event)
+                 (let ((now (get-internal-real-time)))
+                   (when (> (- now (menu-state-typed-at state)) internal-time-units-per-second)
+                     (setf (menu-state-typed state) ""))
+                   (setf (menu-state-typed state)
+                         (concatenate 'string (menu-state-typed state) (string k))
+                         (menu-state-typed-at state) now))
+                 (let* ((typed (menu-state-typed state))
+                        (found (position-if (lambda (item)
+                                              (and (>= (length item) (length typed))
+                                                   (string-equal typed item :end2 (length typed))))
+                                            items)))
+                   (when found
+                     (setf (menu-state-highlight state) found)))))))
+      ;; A highlight the keys moved is kept in view, from the next frame.
+      (unless (= highlight-before (menu-state-highlight state))
+        (reveal (menu-state-highlight state))
+        (setf (ui:ui-consumed ui) t)))
+    (dolist (row rows)
+      (setf (box:box-n3 row) (if (= (box:box-id row) (menu-state-highlight state)) 1 0)))
+    (when chosen
+      (setf closed t))
+    (when closed
+      (setf (menu-state-open state) nil
+            (ui:ui-consumed ui) t))
+    (values chosen closed)))
+
+;;; --- a dropdown ---
+
+(defun dropdown (options selected
+                 &key (id (widgets:required-id 'dropdown)) tooltip labelled-by width (enabled t) (flex 0)
+                   max-rows font (style :button) key label test)
+  "A button showing the SELECTED one (an index, or a key value when :KEY is given) of OPTIONS
+(strings, or arbitrary items with :KEY / :LABEL), which a press opens into a menu of them all: a
+pop-up button. WIDTH is how wide it is (by default, as wide as the option it shows). Its menu shows
+as many options as fit in the window, or MAX-ROWS, and scrolls. Returns the index (or key when :KEY
+is given) now and whether the person changed it this frame. With the keyboard on it, the space bar,
+Return and the arrows open the menu. STYLE :FIELD draws it as a text field is drawn, its edge and
+its fill, with an arrow down at its right: a value among others in a form, where a button would stand
+out. STYLE :PLAIN draws only its option's words, underlined while the pointer is on it: a setting
+among words that say how things are (a status line)."
+  (check-type style (member :button :field :plain))
+  (let* ((ui ui:*ui*)
+         (box (ui:open-box ui :dropdown :id id :tooltip tooltip :labelled-by labelled-by))
+         (widgets:*face* (setf (box:box-font box) (widgets:widget-face font :body)))
+         (box-key (box:box-key box))
+         (state (ui:state-of ui box-key #'make-menu-state))
+         (labels (widgets:resolve-option-labels options label))
+         (selected-index (if key (position selected options :key key :test (or test #'equal)) selected))
+         (new selected-index))
+    (setf (box:box-text box) (or (and selected-index (nth selected-index labels)) "")
+          (box:box-enabled box) enabled
+          (box:box-interactive box) enabled
+          (box:box-focusable box) enabled
+          (box:box-pref-w box) (if width (float width 1f0) 0f0)
+          (box:box-data box) labels
+          (box:box-flex box) (float flex 1f0)
+          (box:box-n2 box) (case style (:field 1f0) (:plain 2f0) (t 0f0)))
+    (cond
+      ((not enabled) (setf (menu-state-open state) nil))
+      ((not (menu-state-open state))
+       ;; A press opens it (as a Mac pop-up button does, at once), and gives it the keyboard.
+       (let ((highlight (or selected-index 0)))
+         (popup-menu-trigger ui box-key state highlight highlight))))
+    (ui:close-box ui)
+    (when (menu-state-open state)
+      (let ((chosen (menu ui box-key state labels
+                          (ui:make-float-spec :anchor box :placement :below
+                                              :min-width (let ((rect (ui:rect-of ui box-key)))
+                                                           (if rect (ui:rect-w rect) 0f0)))
+                          :checked selected-index :max-rows max-rows)))
+        (when chosen
+          (setf new chosen))))
+    (setf (box:box-n3 box) (if (menu-state-open state) 1 0)
+          (box:box-look box) (widgets:look-of ui box-key enabled))
+    (let ((changed (not (eql new selected-index))))
+      (values (if key
+                  (if new (funcall key (nth new options)) selected)
+                  new)
+              changed))))
+
+;;; --- a button with a menu of commands ---
+
+(defun menu-button (text items &key (id (widgets:required-id 'menu-button)) tooltip (enabled t) (flex 0)
+                                     max-rows font)
+  "A button with TEXT that a press opens into a menu of ITEMS (strings): commands, of which none is
+chosen beforehand. Returns the item chosen, on the frame it is chosen, and otherwise NIL. With the
+keyboard on it, the space bar, Return and the arrows open the menu."
+  (let* ((ui ui:*ui*)
+         (box (ui:open-box ui :menu-button :id id :tooltip tooltip))
+         (widgets:*face* (setf (box:box-font box) (widgets:widget-face font :button)))
+         (key (box:box-key box))
+         (state (ui:state-of ui key #'make-menu-state))
+         (chosen nil))
+    (setf (box:box-text box) text
+          (box:box-enabled box) enabled
+          (box:box-interactive box) enabled
+          (box:box-focusable box) enabled
+          (box:box-flex box) (float flex 1f0))
+    (cond
+      ((not enabled) (setf (menu-state-open state) nil))
+      ((not (menu-state-open state))
+       (popup-menu-trigger ui key state -1 0)))
+    (ui:close-box ui)
+    (when (menu-state-open state)
+      (let ((index (menu ui key state items
+                         (ui:make-float-spec :anchor box :placement :below
+                                             :min-width (let ((rect (ui:rect-of ui key)))
+                                                          (if rect (ui:rect-w rect) 0f0)))
+                         :max-rows max-rows)))
+        (when index
+          (setf chosen (nth index items)))))
+    (setf (box:box-n3 box) (if (menu-state-open state) 1 0)
+          (box:box-look box) (widgets:look-of ui key enabled))
+    chosen))
+
+;;; --- a menu on a secondary press ---
+;;;
+;;; What CONTEXT-MENU wraps is laid out as a column; a press of the secondary button (or of the
+;;; primary with Control down) on any of it, or on what is in it, opens a menu where the pointer is.
+;;; A context menu inside another's area takes the press first.
+
+(defstruct (context-state (:include menu-state) (:constructor make-context-state ()))
+  ;; The index of the first box inside the area, this build.
+  (first-inside 0 :type fixnum))
+
+(defun begin-context-menu (id &optional (flex 0) width height min-width min-height max-width max-height)
+  (let* ((ui ui:*ui*)
+         (box (ui:open-box ui :context-area :id (or id (widgets:required-id 'context-menu))))
+         (state (ui:state-of ui (box:box-key box) #'make-context-state)))
+    (when (or width height min-width min-height max-width max-height)
+      (widgets:set-size-limits box width height min-width min-height max-width max-height))
+    ;; It takes the pointer where nothing inside it does, so that a press there is in the area.
+    (setf (box:box-interactive box) t
+          (box:box-data box) state
+          (context-state-first-inside state) (ui:ui-count ui))
+    (widgets:flexible box flex)
+    box))
+
+(defun in-area-p (ui box key)
+  "True if KEY is the key of BOX or of a box made inside it this build."
+  (or (= key (box:box-key box))
+      (let ((boxes (ui:ui-boxes ui)))
+        (loop :for index :from (context-state-first-inside (box:box-data box)) :below (ui:ui-count ui)
+              :for inside = (svref boxes index)
+                :thereis (and (= (box:box-key inside) key)
+                              (loop :for parent = (box:box-parent inside) :then (box:box-parent parent)
+                                    :while parent
+                                      :thereis (eq parent box)))))))
+
+(defun end-context-menu (box items)
+  (let* ((ui ui:*ui*)
+         (key (box:box-key box))
+         (state (box:box-data box))
+         (chosen nil))
+    (ui:close-box ui)
+    (when (and (ui:ui-secondary-pressed ui) (in-area-p ui box (ui:ui-hot ui)))
+      (ui:consume-secondary-press ui)
+      (open-menu state -1 (ui:ui-pointer-x ui) (ui:ui-pointer-y ui)))
+    (when (menu-state-open state)
+      (let ((index (menu ui key state items
+                         (ui:make-float-spec :placement :at :x (menu-state-x state)
+                                             :y (menu-state-y state)))))
+        (when index
+          (setf chosen (nth index items)))))
+    chosen))
+
+(defmacro context-menu ((&key id items (flex 0) width height min-width min-height max-width max-height)
+                        &body body)
+  "What BODY describes, one under another, with a menu of ITEMS (strings) that a press of the
+secondary button on any of it (or a Control-press) opens where the pointer is. Returns the item
+chosen, on the frame it is chosen, and otherwise NIL. FLEX is its share of the free room of the row
+or column it is in, which what is in it is made as wide as. The :id is required."
+  (let ((box (gensym "BOX")) (done (gensym "DONE")))
+    `(let ((,box (begin-context-menu ,id ,flex ,width ,height ,min-width ,min-height ,max-width ,max-height))
+           (,done nil))
+       (unwind-protect
+            (progn ,@body
+                   (setf ,done t)
+                   (end-context-menu ,box ,items))
+         (unless ,done
+           (ui:close-box ui:*ui*))))))
+
+;;; --- a text field with suggestions ---
+
+(defun combo-box (string suggestions
+                  &key (id (widgets:required-id 'combo-box)) tooltip labelled-by (width 180) (enabled t)
+                    (flex 0) font invalid plain placeholder focus max-rows)
+  "A text field showing STRING with a menu of SUGGESTIONS (strings) under it, which typing opens: the
+app gives the suggestions that fit what has been typed, each frame. Down and Up move into them, Return
+or a press takes one, Escape closes them. Returns four values: the text now, whether it changed this
+frame, whether it changed because a suggestion was taken, and whether Return was pressed in the field.
+INVALID, PLAIN, PLACEHOLDER and FOCUS behave as for TEXT-FIELD; MAX-ROWS caps the suggestion menu."
+  (let* ((ui ui:*ui*)
+         (owner (owner-key ui (or id (widgets:required-id 'combo-box))))
+         (state (ui:state-of ui owner #'make-menu-state))
+         (spec (ui:make-float-spec :placement :below))
+         (taken nil))
+    (when (or (not enabled) (null suggestions))
+      (setf (menu-state-open state) nil))
+    ;; The menu first, so that its keys (the arrows, Return on a row, Escape) are its own; it is put
+    ;; under the field, which is described after it, before layout.
+    (when (menu-state-open state)
+      (let ((chosen (menu ui owner state suggestions spec :typing t :max-rows max-rows)))
+        (when chosen
+          (setf taken (nth chosen suggestions)))))
+    (let ((index (ui:ui-count ui)))
+      (multiple-value-bind (text changed submitted)
+          (text-widgets:text-field (or taken string) :id id :tooltip tooltip :labelled-by labelled-by
+                                                     :width width :enabled enabled :flex flex :font font
+                                                     :invalid invalid :plain plain :placeholder placeholder
+                                                     :focus focus)
+        (let ((field (svref (ui:ui-boxes ui) index)))
+          (setf (box:box-kind field) :combo-box
+                (ui:float-spec-anchor spec) field
+                (ui:float-spec-min-width spec) (box:box-pref-w field))
+          (when (= (ui:ui-focus ui) (box:box-key field))
+            ;; Typing opens the suggestions (whatever the app gave for the text before: it gives those
+            ;; for the new text in the next build, which closes the menu if there are none); Down
+            ;; opens them too.
+            (when (and changed (not taken))
+              (open-menu state -1))
+            (unless (menu-state-open state)
+              (dolist (event (copy-list (ui:ui-keys ui)))
+                (when (and (eql (core:key-event-logical-key event) core:+key-down+) suggestions)
+                  (ui:consume-key ui event)
+                  (open-menu state 0))))))
+        (values text (or changed (and taken (string/= taken string))) (and taken t) submitted)))))
+
+;;; --- the system's file panels ---
+;;;
+;;; Called every frame, as a widget is. While SHOW is false they do nothing; on a frame it is true
+;;; (what a button returned), the host is asked for the system's panel, which it shows after the
+;;; frame; the path the person chose comes back later, and the call returns it on the frame after,
+;;; once. A context with no window (a test) answers through its FILE-CHOOSER at once.
+
+(defstruct (file-dialog-state (:constructor make-file-dialog-state ()))
+  (waiting nil)
+  (chosen nil))
+
+(defun file-dialog (kind widget id show types name)
+  (let* ((ui ui:*ui*)
+         (context (ui:ui-context ui))
+         (state (ui:state-of ui (owner-key ui (or id (widgets:required-id widget))) #'make-file-dialog-state)))
+    (when (and show (not (file-dialog-state-waiting state)))
+      (setf (file-dialog-state-waiting state) t)
+      (core:context-choose-file context kind types name
+                                (lambda (path)
+                                  (setf (file-dialog-state-chosen state) path
+                                        (file-dialog-state-waiting state) nil)
+                                  (core:request-frame context))))
+    (let ((path (file-dialog-state-chosen state)))
+      (when path
+        (setf (file-dialog-state-chosen state) nil
+              (ui:ui-consumed ui) t))
+      path)))
+
+(defun open-file-dialog (&key id show types)
+  "On a frame SHOW is true, ask the person for a file to open with the system's Open panel, which
+allows only the extensions in TYPES (strings without the dot; all if NIL). Returns the path chosen,
+on the frame it comes back, and otherwise NIL (as after Cancel). The :id is required."
+  (file-dialog :open 'open-file-dialog id show types nil))
+
+(defun save-file-dialog (&key id show types name)
+  "On a frame SHOW is true, ask the person where to save with the system's Save panel, offering NAME,
+with TYPES the extensions allowed. Returns the path chosen, on the frame it comes back, and otherwise
+NIL. The :id is required."
+  (file-dialog :save 'save-file-dialog id show types name))
+
+;;; --- a popover and a dialog ---
+;;;
+;;; Both float above the screen while the application says they are OPEN, and hold what their body
+;;; describes, one under another. A popover is put by a widget described before it in the same
+;;; container (its anchor, named by id), over a catcher as a menu is: a press outside it, or Escape,
+;;; dismisses it. A dialog is modal: in the middle of the window over a scrim, which a press does not
+;;; go through, with the keyboard kept inside it; Escape dismisses it. Each returns true on the frame
+;;; the person dismissed it, and the application then stops saying it is open (or does not).
+
+(define-condition missing-anchor (error)
+  ((anchor :initarg :anchor :reader missing-anchor-anchor))
+  (:report (lambda (condition stream)
+             (format stream "A popover is put by a widget described before it in the same ~
+                             container, and there is none with the id ~s."
+                     (missing-anchor-anchor condition)))))
+
+(defun owner-key (ui id)
+  "The key a thing with ID would have in the open container, for a thing that has no box there."
+  (let ((parent (ui:ui-parent ui)))
+    (let ((key (hash:mix (if parent (box:box-key parent) hash:+seed+) (hash:mix (hash:hash-of :floating) (hash:hash-of id)))))
+      (if (zerop key) 1 key))))
+
+(defun escape-pressed-p (ui)
+  "Take Escape from the frame's keys, if it is there."
+  (let ((event (find #\Escape (ui:ui-keys ui) :key #'core:key-event-logical-key)))
+    (when event
+      (ui:consume-key ui event)
+      t)))
+
+(defun begin-popover (id open anchor placement)
+  "Start the float of a popover if it is OPEN: returns its box, the box that was open, and true if a
+press outside dismissed it; or NIL."
+  (let ((id (or id (widgets:required-id 'popover))))
+    (check-type placement (member :below :right :above :left))
+    (when open
+      (let* ((ui ui:*ui*)
+             (owner (owner-key ui id))
+             (parent (ui:ui-parent ui))
+             (anchor-box (and parent
+                              (find anchor (box:box-children parent) :key #'box:box-id :test #'equal
+                                                                  :from-end t)))
+             (dismissed nil))
+        (unless anchor-box
+          (error 'missing-anchor :anchor anchor))
+        (multiple-value-bind (catcher open)
+            (ui:open-float ui :catcher owner :catcher (ui:make-float-spec :placement :fill))
+          (setf (box:box-interactive catcher) t)
+          (ui:close-float ui open)
+          (when (= (ui:ui-hot ui) (box:box-key catcher))
+            (when (ui:ui-pressed ui)
+              (ui:consume-press ui)
+              (setf dismissed t))
+            (ui:consume-wheel ui)))
+        (multiple-value-bind (float open)
+            (ui:open-float ui :popover owner id
+                           (ui:make-float-spec :anchor anchor-box :placement placement))
+          (setf (box:box-interactive float) t)
+          (when (and (= (ui:ui-hot ui) (box:box-key float)) (ui:ui-pressed ui))
+            (ui:consume-press ui))
+          (values float open dismissed))))))
+
+(defun end-popover (float open dismissed)
+  (let ((ui ui:*ui*))
+    (ui:close-float ui open)
+    (when (escape-pressed-p ui)
+      (setf dismissed t))
+    (when dismissed
+      (setf (ui:ui-consumed ui) t))
+    (and float dismissed)))
+
+(defmacro popover ((&key id open anchor (placement :below)
+                         width height min-width min-height max-width max-height) &body body)
+  "While OPEN, what BODY describes, one under another, in a float put by ANCHOR (the id of a widget
+described before this in the same container) :below, :right, :above or :left of it. Returns true on the frame
+the person dismissed it, by a press outside it or Escape. The :id is required."
+  (let ((float (gensym "FLOAT")) (open-box (gensym "OPEN")) (dismissed (gensym "DISMISSED"))
+        (done (gensym "DONE")))
+    `(multiple-value-bind (,float ,open-box ,dismissed) (begin-popover ,id ,open ,anchor ,placement)
+       (when ,float
+         (widgets:maybe-size-limits ,float ,width ,height ,min-width ,min-height ,max-width ,max-height)
+         (let ((,done nil))
+           (unwind-protect
+                (progn ,@body
+                       (setf ,done t)
+                       (end-popover ,float ,open-box ,dismissed))
+             (unless ,done
+               (ui:close-float ui:*ui* ,open-box))))))))
+
+(defun begin-dialog (id open title &optional font)
+  "Start the float of a dialog if it is OPEN: returns its box and the box that was open; or NIL."
+  (let ((id (or id (widgets:required-id 'dialog))))
+    (when open
+      (let* ((ui ui:*ui*)
+             (owner (owner-key ui id)))
+        (multiple-value-bind (scrim open)
+            (ui:open-float ui :scrim owner :scrim (ui:make-float-spec :placement :fill))
+          ;; It takes the pointer from all under it (being over it), and does nothing with it.
+          (setf (box:box-interactive scrim) t)
+          (ui:close-float ui open))
+        (multiple-value-bind (float open)
+            (ui:open-float ui :dialog owner id (ui:make-float-spec :placement :center :modal t))
+          (setf (box:box-interactive float) t
+                (box:box-font float) (widgets:widget-face font :body)
+                (box:box-text float) (or title ""))
+          (when (and (= (ui:ui-hot ui) (box:box-key float)) (ui:ui-pressed ui))
+            (ui:consume-press ui))
+          (when title
+            (widgets:label title :id '(%dialog-title) :size 18))
+          (values float open))))))
+
+(defun end-dialog (float open)
+  (declare (ignore float))
+  (let ((ui ui:*ui*))
+    (ui:close-float ui open)
+    (when (escape-pressed-p ui)
+      (setf (ui:ui-consumed ui) t)
+      t)))
+
+(defmacro dialog ((&key id open title font
+                        width height min-width min-height max-width max-height) &body body)
+  "While OPEN, a dialog in the middle of the window, over a scrim that keeps the pointer from what is
+under it, with TITLE (in FONT, see LABEL) over what BODY describes; the keyboard stays inside it. Returns true on the
+frame the person dismissed it with Escape (its buttons say what they do as any button does). The
+:id is required."
+  (let ((float (gensym "FLOAT")) (open-box (gensym "OPEN")) (done (gensym "DONE")))
+    `(multiple-value-bind (,float ,open-box) (begin-dialog ,id ,open ,title ,font)
+       (when ,float
+         (widgets:maybe-size-limits ,float ,width ,height ,min-width ,min-height ,max-width ,max-height)
+         (let ((,done nil))
+           (unwind-protect
+                (progn ,@body
+                       (setf ,done t)
+                       (end-dialog ,float ,open-box))
+             (unless ,done
+               (ui:close-float ui:*ui* ,open-box))))))))
+
+;;; --- a tooltip ---
+;;;
+;;; Any widget given :tooltip takes the pointer, and when the pointer has rested on it for
+;;; +TOOLTIP-DELAY-NS+ (with no press or key since it came), its words float under it, until the
+;;; pointer leaves or something is pressed. Until then the frames ask for the next, so that it comes
+;;; on time.
+
+(defconstant +tooltip-delay-ns+ 500000000 "How long the pointer rests on a widget before its tooltip.")
+
+(defun describe-tooltip (ui)
+  "Describe the tooltip of the widget the pointer is on, if it has one and its time has come. Called
+after the app's function, with the build's boxes made."
+  (let ((hot (ui:ui-hot ui)))
+    (unless (or (zerop hot) (ui:ui-tooltip-dismissed ui) (ui:ui-down ui))
+      (let ((box (loop :for index :below (ui:ui-count ui)
+                       :for box = (svref (ui:ui-boxes ui) index)
+                       :when (= (box:box-key box) hot) :return box)))
+        (when (and box (box:box-tooltip box))
+          (if (< (- (core:now-ns) (ui:ui-hot-since ui)) +tooltip-delay-ns+)
+              (core:request-frame (ui:ui-context ui))
+              (multiple-value-bind (float open)
+                  (ui:open-float ui :tooltip hot :tooltip
+                                 (ui:make-float-spec :anchor box :placement :below))
+                (setf (box:box-text float) (box:box-tooltip box))
+                (ui:close-float ui open))))))))
+
+;;; --- toasts ---
+;;;
+;;; A toast is a few words the app shows for a while when something happens (Saved, Sent), at the
+;;; bottom of the window in the middle, the newer under the older, and that go by themselves, or when
+;;; pressed. They are the ui's, not a widget's: TOAST can be called anywhere in the app's function,
+;;; and the ui describes them after it. While one shows, the frames ask for the next, so that it goes
+;;; on time; a screen reader reads each out as it comes.
+
+(defun toast (words &key (seconds 3))
+  "Show WORDS at the bottom of the window for SECONDS. Returns WORDS."
+  (let ((ui ui:*ui*))
+    (setf (ui:ui-toasts ui)
+          (append (ui:ui-toasts ui)
+                  (list (cons words (+ (core:now-ns) (round (* seconds 1000000000)))))))
+    words))
+
+(defun describe-toasts (ui)
+  "Describe the toasts whose time has not come, and forget the others. Called after the app's
+function."
+  (let ((now (core:now-ns)))
+    (setf (ui:ui-toasts ui) (remove-if (lambda (toast) (<= (cdr toast) now)) (ui:ui-toasts ui))))
+  (when (ui:ui-toasts ui)
+    (core:request-frame (ui:ui-context ui))
+    (multiple-value-bind (float open)
+        (ui:open-float ui :toasts hash:+seed+ :toasts (ui:make-float-spec :placement :bottom))
+      (let ((pressed nil))
+        (loop :for toast :in (ui:ui-toasts ui)
+              :for i :from 0
+              :do (let* ((box (ui:open-box ui :toast :id i))
+                         (key (box:box-key box)))
+                    (setf (box:box-text box) (car toast)
+                          (box:box-interactive box) t)
+                    (when (and (= (ui:ui-hot ui) key) (ui:ui-pressed ui))
+                      (ui:consume-press ui)
+                      (setf pressed toast))
+                    (ui:close-box ui)))
+        (ui:close-float ui open)
+        (when pressed
+          (setf (ui:ui-toasts ui) (remove pressed (ui:ui-toasts ui))))
+        float))))

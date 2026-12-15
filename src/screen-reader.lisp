@@ -114,7 +114,12 @@
   (drop-element (lambda (item) (declare (ignore item)) nil) :type function)
   ;; The items by their path, and the ones that are not inside another.
   (items (make-hash-table :test 'equal) :read-only t)
+  ;; Reused across REFRESH calls so updating items allocates no fresh hash table.
+  (scratch-items (make-hash-table :test 'equal) :read-only t)
   (roots '())
+  ;; Last frame stamp reflected in ITEMS, and stamp recorded on the most recent presented frame.
+  (last-stamp nil)
+  (pending-stamp nil)
   ;; True when a frame was presented since the items were made.
   (stale t)
   ;; True once the window is closed: there is nothing to read then.
@@ -427,7 +432,7 @@ items whose value changed, whether any came or went, the lists whose chosen row 
 that were already there and have moved and the ones that have a new size, the things that came and
 are read out as they come, and the things that opened or closed."
   (let* ((old (bridge-items bridge))
-         (new (make-hash-table :test 'equal))
+         (new (clrhash (bridge-scratch-items bridge)))
          (changed '())
          (chosen '())
          (moved '())
@@ -506,8 +511,10 @@ are read out as they come, and the things that opened or closed."
                  old)
         (clrhash old)
         (maphash (lambda (path item) (setf (gethash path old) item)) new)
+        (clrhash new)
         (setf (bridge-roots bridge) roots
-              (bridge-stale bridge) nil)
+              (bridge-stale bridge) nil
+              (bridge-last-stamp bridge) (bridge-pending-stamp bridge))
         (values (nreverse changed) structure (nreverse chosen)
                 (nreverse moved) (nreverse resized) (nreverse arrived) (nreverse opened))))))
 
@@ -576,11 +583,15 @@ changed on the thing that its cursor is on, so only the last is read out whereve
         (funcall (bridge-announcer bridge) (bridge-target bridge)
                  (text-of (item-value item)))))))
 
-(defun frame-presented (bridge)
-  "A frame was presented, so what the items say may be out of date. Nothing is worked out for it
-unless something has asked what the window shows or the system says that a screen reader is running;
-the items are made again when someone asks."
-  (setf (bridge-stale bridge) t)
+(defun frame-presented (bridge &optional stamp)
+  "A frame was presented, so what the items say may be out of date. When STAMP is non-nil and
+matches the frame last reflected in the items (and the bridge is not already stale), nothing changed
+and the rebuild is skipped. Otherwise nothing is worked out unless something has asked what the window
+shows or the system says that a screen reader is running; the items are made again when someone asks."
+  (when (and stamp (not (bridge-stale bridge)) (eql stamp (bridge-last-stamp bridge)))
+    (return-from frame-presented nil))
+  (setf (bridge-stale bridge) t
+        (bridge-pending-stamp bridge) stamp)
   (when (and (not (bridge-closed bridge))
              (or (bridge-watched bridge) (funcall (bridge-assistive bridge))))
     ;; What a screen reader is told must never stop the window from being drawn.
@@ -594,6 +605,9 @@ the items are made again when someone asks."
   (dolist (item (all-items bridge))
     (funcall (bridge-drop-element bridge) item))
   (clrhash (bridge-items bridge))
+  (clrhash (bridge-scratch-items bridge))
   (setf (bridge-roots bridge) '()
         (bridge-announced-focus bridge) nil
+        (bridge-last-stamp bridge) nil
+        (bridge-pending-stamp bridge) nil
         (bridge-closed bridge) t))
