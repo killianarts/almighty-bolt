@@ -5,8 +5,8 @@ cross-platform GUIs as simple as possible without sacrificing performance or
 memory efficiency. Building and understanding interfaces is far easier than in
 other frameworks like McClim, Flutter, GPUI, React, etc.
 
-**Status:** 0.2 is out, and 0.3 is under way. macOS (Apple silicon is what it is
-tested on) and, in 0.3, Windows 11 on ARM64 and x64; SBCL only. Dark and light
+**Status:** 0.3. macOS (Apple silicon is what it is tested on) and Windows 11
+on ARM64 and x64; SBCL only. Dark and light
 themes that follow the system, and themes of your own. Has an MCP interface.
 Linux support is planned.
 

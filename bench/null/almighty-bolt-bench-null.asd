@@ -1,5 +1,5 @@
 (defsystem "almighty-bolt-bench-null"
-  :version "0.2.0"
+  :version "0.3.0"
   :description "The null baseline app: replays a fixed display list, to measure the library's own cost"
   :author "Micah Killian"
   :maintainer "Micah Killian <micah@almightylisp.com>"

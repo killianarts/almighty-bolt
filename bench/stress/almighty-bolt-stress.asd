@@ -1,5 +1,5 @@
 (defsystem "almighty-bolt-stress"
-  :version "0.2.0"
+  :version "0.3.0"
   :description "The stress apps' data and painters"
   :author "Micah Killian"
   :maintainer "Micah Killian <micah@almightylisp.com>"

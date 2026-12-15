@@ -1,5 +1,5 @@
 (defsystem "almighty-bolt-studio"
-  :version "0.1.0"
+  :version "0.3.0"
   :description "The almighty-bolt studio: the GUI designer and the theme designer in one window"
   :author "Micah Killian"
   :maintainer "Micah Killian <micah@almightylisp.com>"
