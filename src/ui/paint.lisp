@@ -186,7 +186,7 @@ is when its selection shows."
              (inner (- w (* 2 side)))
              (shown (fit-text context font (subseq string start) inner))
              (end (+ start (length shown)))
-             (left (+ x side)))
+             (left (+ x side (text-widgets:field-text-offset context font field inner))))
         (flet ((x-at (index)
                  (+ left (core:context-caret-x context font shown
                                                (max 0 (min (length shown) (- index start)))))))
@@ -200,11 +200,17 @@ is when its selection shows."
           (core:context-push-text context list font shown left (+ y pad ascent)
                                   (if enabled (theme:theme-text theme:*theme*) (theme:theme-dim-text theme:*theme*)))
           ;; Empty, what it says to type there, dimmed.
+          ;; In the middle of a field aligned :CENTER, as its text would be.
           (when (and (zerop (length string)) (plusp (length (text-widgets:field-state-placeholder field)))
                      (null (text-widgets:marked-range field (text-widgets:field-state-state field))))
-            (core:context-push-text context list font
-                                    (fit-text context font (text-widgets:field-state-placeholder field) inner)
-                                    left (+ y pad ascent) (theme:theme-dim-text theme:*theme*)))
+            (let* ((placeholder (fit-text context font (text-widgets:field-state-placeholder field) inner))
+                   (indent (if (eq (text-widgets:field-state-align field) :center)
+                               (max 0f0 (/ (- inner (core:context-caret-x context font placeholder
+                                                                          (length placeholder)))
+                                           2f0))
+                               0f0)))
+              (core:context-push-text context list font placeholder (+ x side indent) (+ y pad ascent)
+                                      (theme:theme-dim-text theme:*theme*))))
           ;; What the input method is composing, underlined, and the part it has selected more so.
           (multiple-value-bind (from to chosen-from chosen-to)
               (text-widgets:marked-range field (text-widgets:field-state-state field))
@@ -640,13 +646,54 @@ behind it fading."
                (position (* travel (/ (float top 1f0) max-top))))
           (core:push-rounded-rect list (+ x w -8) (+ y 4 position) 4 bar 2 (theme:theme-field-border theme:*theme*)))))))
 
+(defconstant +most-divider-dashes+ 4096
+  "The most dashes a dashed divider is drawn in; one that would need more is drawn solid, as it
+would look.")
+
+(defun divider-dash (dash)
+  "The length of a dash of a divider whose dash is DASH, (dash . gap) in points, and how far apart
+the dashes start, as two values: each to the nearest quarter point, as a dashed stroke's are, the
+dash at least a quarter; or NIL if the gap comes to nothing, and the divider is solid."
+  (flet ((quarters (points) (/ (round (* 4 points)) 4f0)))
+    (let ((on (max 0.25f0 (quarters (car dash))))
+          (gap (quarters (cdr dash))))
+      (if (zerop gap)
+          nil
+          (values on (+ on gap))))))
+
+(defun draw-tick-box (context list x top focused enabled)
+  "A check box of the :TICK style that is checked, at X, TOP: filled with the theme's button colour
+(its accent) with a tick in the button's text colour, or, disabled, its disabled colour with the tick
+dim, as a disabled button's words are; with the theme's corners, as the box is when it is not checked,
+and ringed if FOCUSED."
+  (let* ((size widgets:+dot-size+)
+         (theme theme:*theme*)
+         (radius (theme:theme-radius theme))
+         (font (core:context-font context "System" 12 :bold))
+         (tick (string (code-char #x2713))))
+    (when focused
+      (draw-focus-ring list x top size size radius))
+    (core:push-rounded-rect list x top size size radius
+                            (if enabled (theme:theme-button theme) (theme:theme-button-disabled theme)))
+    (multiple-value-bind (width ascent descent) (core:context-measure context font tick)
+      (core:context-push-text context list font tick
+                              (+ x (/ (- size width) 2))
+                              (+ top (/ (- size (+ ascent descent)) 2) ascent)
+                              (if enabled (theme:theme-button-text theme) (theme:theme-dim-text theme))))))
+
 (defun draw-checkbox (box context list x y)
   (let ((top (+ y (/ (- (box:box-h box) widgets:+dot-size+) 2)))
         (focused (nth-value 1 (look-state box))))
-    (draw-outlined-box list x top widgets:+dot-size+ widgets:+dot-size+ (theme:theme-field-fill theme:*theme*) focused)
-    (when (eql (box:box-n3 box) 1)
-      (core:push-rounded-rect list (+ x 4) (+ top 4) (- widgets:+dot-size+ 8) (- widgets:+dot-size+ 8) 2f0
-                              (theme:theme-row-selected theme:*theme*)))
+    (cond ((and (eql (box:box-n3 box) 1) (= (box:box-n2 box) 1f0))
+           ;; :TICK, checked: the box filled with the accent, a tick in it.
+           (draw-tick-box context list x top focused (box:box-enabled box)))
+          (t
+           (draw-outlined-box list x top widgets:+dot-size+ widgets:+dot-size+
+                              (theme:theme-field-fill theme:*theme*) focused)
+           (when (eql (box:box-n3 box) 1)
+             (core:push-rounded-rect list (+ x 4) (+ top 4) (- widgets:+dot-size+ 8)
+                                     (- widgets:+dot-size+ 8) 2f0
+                                     (theme:theme-row-selected theme:*theme*)))))
     (multiple-value-bind (height ascent) (line-metrics context box)
       (declare (ignore height))
       (core:context-push-text context list (widgets:ui-font context box) (box:box-text box) (+ x widgets:+dot-size+ 6f0)
@@ -784,8 +831,24 @@ kept, and otherwise afresh, which is then kept."
         (:scrim
          (core:push-rect list x y (box:box-w box) (box:box-h box) (theme:theme-scrim theme:*theme*)))
         (:divider
-         (core:push-rect list x y (box:box-w box) (box:box-h box)
-                         (or (box:box-color box) (theme:theme-field-border theme:*theme*))))
+         (let ((color (or (box:box-color box) (theme:theme-field-border theme:*theme*)))
+               (dash (box:box-border-dash box))
+               (w (box:box-w box))
+               (h (box:box-h box)))
+           (multiple-value-bind (on step) (and dash (divider-dash dash))
+             (let* ((vertical (= (box:box-n3 box) 1))
+                    (length (if vertical h w)))
+               (if (or (null on) (> (/ length step) +most-divider-dashes+))
+                   (core:push-rect list x y w h color)
+                   ;; Dashes along its length, the first at its start, the last cut where it
+                   ;; ends; each placed from its number, so that none drifts along a long one.
+                   (loop :for i :from 0
+                         :for at := (* i step)
+                         :while (< at length)
+                         :do (let ((piece (min on (- length at))))
+                               (if vertical
+                                   (core:push-rect list x (+ y at) w piece color)
+                                   (core:push-rect list (+ x at) y piece h color)))))))))
         ((:catcher :spacer))
         (:toasts (paint-children ui box context list x y))
         ((:popover :dialog)

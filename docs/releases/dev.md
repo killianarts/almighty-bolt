@@ -42,11 +42,25 @@ Links to reference documentation: [`symbol`](../reference/page.md#symbol).
 
 #### Rendering
 
+- [`divider`](../reference.md#containers) takes `:dash`: `(bolt:divider :dash '(1 2))` is a
+  dotted rule, as a receipt's lines are.
+
 #### Text
+
+- [`text-field`](../reference.md#widgets) takes `:align :center`, which puts text shorter than the
+  field in its middle: a number between a stepper's buttons.
 
 #### Layout
 
+- What is stretched across a [`scroll`](../reference.md#containers) or a `lazy-list` no longer
+  goes under its bar: while not all of it shows, it is laid out 12 points narrower, and the bar is
+  beside it. Turning a scroll lays it out once, and does not break its text into lines again.
+
 #### Input
+
+- [`checkbox`](../reference.md#widgets) takes `:style :tick`: a checked box is filled with the
+  theme's accent and has a tick in it in the button's text colour, as a web page's or a Mac's
+  check box is. `:box`, the square inside the box, is still the default.
 
 #### Machine interface
 

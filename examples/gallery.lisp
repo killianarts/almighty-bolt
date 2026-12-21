@@ -162,7 +162,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                             (format nil "Hello, ~a." name))
                         :greeting)
                   (bolt:text-field "Not enabled" :id :locked :width 220 :enabled nil)
-                  (call "(bolt:text-field string &key id tooltip labelled-by (width 180) invalid (enabled t) (flex 0) font plain placeholder focus)"
+                  (call "(bolt:text-field string &key id tooltip labelled-by (width 180) invalid (enabled t) (flex 0) font plain placeholder focus (align :left))"
                         :text-field-call)
                   (bolt:label "Fruit, with suggestions" :id :fruit-search-label)
                   (multiple-value-bind (text changed)
@@ -192,7 +192,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                   (multiple-value-bind (checked changed)
                       (bolt:checkbox "Send me the newsletter" subscribed :id :subscribe)
                     (when changed (setf subscribed checked)))
-                  (call "(bolt:checkbox label checked &key id tooltip labelled-by (enabled t) (flex 0) font)"
+                  (call "(bolt:checkbox label checked &key id tooltip labelled-by (enabled t) (flex 0) font (style :box))"
                         :checkbox-call)
                   (bolt:label "Size" :id :size-label)
                   (multiple-value-bind (index changed)
@@ -402,7 +402,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                     (bolt:label "Right, pushed by a spacer" :id :right))
                   (call "(bolt:spacer &key (flex 1))" :spacer-call)
                   (bolt:divider)
-                  (call "(bolt:divider &key id (direction :horizontal) (thickness 1) (color :field-border) (flex 0))"
+                  (call "(bolt:divider &key id (direction :horizontal) (thickness 1) (color :field-border) dash (flex 0))"
                         :divider-call)))
 
               (bolt:row (:id :eighth :gap 20 :fill t)

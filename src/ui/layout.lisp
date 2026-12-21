@@ -191,6 +191,10 @@
                                 :main-size (if (box:box-fill box) :max :min)))
         (set-box box w h (children-overflow-p box w h))))))
 
+(defconstant +scroll-bar-room+ 12f0
+  "The room at the right of a scroll container that its bar is drawn in (8 points in from the edge,
+4 wide), with the gap before it: what is inside is kept out of it while not all of it shows.")
+
 (defun layout-scroll (box context min-w max-w min-h max-h)
   "Lay out a :scroll container: an unbounded vertical column viewed through a scrollable window."
   (declare (type single-float min-w max-w min-h max-h))
@@ -206,26 +210,60 @@
              (declare (ignore i))
              (values 0f0 t)))
       (declare (dynamic-extent #'measure #'place #'flex-of))
-      (multiple-value-bind (content-w content-h)
-          (core:layout-flex :vertical min-w max-w 0f0 core:+unbounded+ (length children)
-                            #'measure #'place :flex-of #'flex-of
-                            :gap (box:box-gap box) :cross-align (box:box-cross-align box)
-                            :main-size :min)
-        ;; As wide as it is allowed to be, as a lazy list is, so that the bar at its edge is
-        ;; beside what is inside and not over it; as wide as what is inside where nothing limits it.
-        (let* ((w (if (< max-w core:+unbounded+) max-w (core:constrain content-w min-w max-w)))
-               (h (core:constrain (if (plusp (box:box-pref-h box)) (box:box-pref-h box) content-h)
-                                  min-h max-h))
-               ;; At the end of what is inside, if it is following, else where it was.
-               (offset (if (widgets:scroll-state-following state)
-                           (max 0f0 (- content-h h))
-                           (max 0f0 (min (box:box-n1 box) (max 0f0 (- content-h h)))))))
-          (setf (widgets:scroll-state-offset state) (float offset 1d0)
-                (widgets:scroll-state-content-height state) (float content-h 1d0)
-                (widgets:scroll-state-viewport-height state) h)
-          (loop :for child :across children
-                :do (decf (box:box-y child) offset))
-          (set-box box w h))))))
+      (flet ((lay-out (low high)
+               (core:layout-flex :vertical low high 0f0 core:+unbounded+ (length children)
+                                 #'measure #'place :flex-of #'flex-of
+                                 :gap (box:box-gap box) :cross-align (box:box-cross-align box)
+                                 :main-size :min))
+             (height-for (content-h)
+               (core:constrain (if (plusp (box:box-pref-h box)) (box:box-pref-h box) content-h)
+                               min-h max-h))
+             (right-edge ()
+               ;; How far right what is inside reaches (LAYOUT-FLEX's width is never less than
+               ;; the least it was given, so it cannot say).
+               (let ((edge 0f0))
+                 (loop :for child :across children
+                       :do (setf edge (max edge (+ (box:box-x child) (box:box-w child)))))
+                 edge)))
+        (let* ((bounded (< max-w core:+unbounded+))
+               (narrower (max 0f0 (- max-w +scroll-bar-room+)))
+               ;; Laid out last at this width with room kept for the bar: start there.
+               (bar (and bounded
+                         (widgets:scroll-state-bar state)
+                         (= max-w (widgets:scroll-state-bar-width state)))))
+          (multiple-value-bind (content-w content-h)
+              (if bar (lay-out (min min-w narrower) narrower) (lay-out min-w max-w))
+            (let ((overflows (> content-h (height-for content-h))))
+              (cond ((and bar (not overflows))
+                     ;; All of it shows now: no bar, and what is inside has the whole width.
+                     (setf bar nil)
+                     (multiple-value-setq (content-w content-h) (lay-out min-w max-w)))
+                    ((and bounded (not bar) overflows (> (right-edge) narrower))
+                     ;; Not all of it shows, and what is inside reaches under the bar (stretched
+                     ;; across, or as wide as the window): laid out again narrower, so that the
+                     ;; bar is beside it and not over it.
+                     (setf bar t)
+                     (multiple-value-setq (content-w content-h) (lay-out (min min-w narrower) narrower)))))
+            (setf (widgets:scroll-state-bar state) bar
+                  (widgets:scroll-state-bar-width state) max-w)
+            ;; As wide as it is allowed to be, as a lazy list is, so that the bar at its edge is
+            ;; beside what is inside and not over it; where nothing limits it, as wide as what is
+            ;; inside, and the bar's room beside that while not all of it shows.
+            (let* ((h (height-for content-h))
+                   (w (if bounded
+                          max-w
+                          (core:constrain (if (> content-h h) (+ content-w +scroll-bar-room+) content-w)
+                                          min-w max-w)))
+                   ;; At the end of what is inside, if it is following, else where it was.
+                   (offset (if (widgets:scroll-state-following state)
+                               (max 0f0 (- content-h h))
+                               (max 0f0 (min (box:box-n1 box) (max 0f0 (- content-h h)))))))
+              (setf (widgets:scroll-state-offset state) (float offset 1d0)
+                    (widgets:scroll-state-content-height state) (float content-h 1d0)
+                    (widgets:scroll-state-viewport-height state) h)
+              (loop :for child :across children
+                    :do (decf (box:box-y child) offset))
+              (set-box box w h))))))))
 
 (defun layout-lazy-list (box context min-w max-w min-h max-h)
   "Lay out a :lazy-list container, positioning its visible rows in double precision."
@@ -236,6 +274,13 @@
          (row-height-d (float row-height 1d0))
          (content-h-d (* (box:box-n3 box) row-height-d))
          (content-h (float content-h-d 1f0))
+         (h (core:constrain (if (plusp (box:box-pref-h box))
+                                (box:box-pref-h box)
+                                (min content-h widgets:+lazy-list-height+))
+                            min-h max-h))
+         ;; Not all of it shows: the bar is drawn at the right edge, and the rows are kept out of
+         ;; its room.
+         (bar (> content-h h))
          (w (if (plusp (box:box-pref-w box))
                 (core:constrain (box:box-pref-w box) min-w max-w)
                 (if (< max-w core:+unbounded+)
@@ -244,11 +289,8 @@
                       (loop :for child :across children
                             :do (setf widest (max widest (layout-box child context 0f0 max-w
                                                                      row-height row-height))))
-                      widest))))
-         (h (core:constrain (if (plusp (box:box-pref-h box))
-                                (box:box-pref-h box)
-                                (min content-h widgets:+lazy-list-height+))
-                            min-h max-h))
+                      (core:constrain (if bar (+ widest +scroll-bar-room+) widest) min-w max-w)))))
+         (row-w (if bar (max 0f0 (- w +scroll-bar-room+)) w))
          (offset-d (if (widgets:scroll-state-following state)
                        (max 0d0 (- content-h-d (float h 1d0)))
                        (max 0d0 (min (widgets:scroll-state-offset state)
@@ -259,7 +301,7 @@
     ;; In doubles: a million rows are tens of millions of points, where a single float's step is
     ;; more than a point, and rows next to each other would overlap.
     (loop :for child :across children
-          :do (layout-box child context w w row-height row-height)
+          :do (layout-box child context row-w row-w row-height row-height)
               (setf (box:box-x child) 0f0
                     (box:box-y child) (float (- (* (box:box-n3 child) row-height-d) offset-d) 1f0)))
     ;; The rows were chosen for the window the build thought there would be; if the window is

@@ -14,6 +14,10 @@ are not listed.
 
 ### Added
 
+- `divider` takes `:dash`, a number or `(dash gap)` as a panel's `:border-dash`, for a dashed or dotted rule: to quarter points, as a dashed stroke's; a gap that comes to nothing, or more than 4096 dashes, is drawn solid.
+- `text-field` takes `:align :center`, which puts text shorter than the field, and its placeholder, in its middle.
+- `checkbox` takes `:style :tick`: checked, the box is filled with the theme's accent and has a tick in it, dim when it is disabled, with the theme's corners.
+
 ### Changed
 
 ### Deprecated
@@ -21,6 +25,8 @@ are not listed.
 ### Removed
 
 ### Fixed
+
+- What is stretched across a `scroll` or a `lazy-list` (or as wide as it) no longer goes under its bar while not all of it shows: it is laid out 12 points narrower, and the bar is beside it. A `scroll` that nothing limits the width of has the bar's room beside what is inside. A scroll that is turned lays out once, at the width it had, and the text in it is not broken into lines again.
 
 ### Security
 

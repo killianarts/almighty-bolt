@@ -7559,3 +7559,264 @@ the frames that follow: what the host's press does."
                             (remove "WORDS" (app-pane-changes *inner*)
                                     :key (lambda (change) (symbol-name (getf change :name)))
                                     :test-not #'string=))))))
+
+;;; A divider given :dash is drawn as dashes along it, a gap after each; one without, as one
+;;; rectangle.
+(define-test a-dashed-divider-is-dashes-along-it-and-a-plain-one-a-line ()
+  (let ((screen (show (lambda ()
+                        (lambda ()
+                          (column (:width 90 :cross-align :stretch)
+                            (divider :color "#ff0000" :dash '(1 2))
+                            (divider :color "#0000ff")))))))
+    (let ((dashes (rects-of-color screen (parse-color "#ff0000"))))
+      ;; Ninety points of one on and two off: thirty dashes, three points apart, each one long.
+      (assert-eql 30 (length dashes))
+      (assert-true (every (lambda (dash) (= (third dash) 1)) dashes))
+      (assert-true (= 3 (- (first (second dashes)) (first (first dashes))))))
+    (assert-eql 1 (length (rects-of-color screen (parse-color "#0000ff"))))))
+
+;;; A text field given :align :center draws its text in its middle, and a press finds the text
+;;; where it is drawn: a press just before the text puts the caret before it, where in a field that
+;;; starts its text at its left the same press is past the end.
+(define-test a-centred-field-draws-its-text-in-its-middle-and-a-press-finds-it-there ()
+  (flet ((typed-after-press (align)
+           (let* ((text "12")
+                  (screen (show (lambda ()
+                                  (lambda ()
+                                    (setf text (text-field text :id :n :width 120 :align align)))))))
+             (multiple-value-bind (left top width height) (core:lookup-target (screen-app screen) :n)
+               (declare (ignore width))
+               ;; 46 points in: before the centred text (from about 52 to 68), past the end of
+               ;; text that starts at the left (from about 8 to 24).
+               (let ((inset (- (place-of-character screen :n #\1) left))
+                     (x (+ left 46))
+                     (y (+ top (/ height 2))))
+                 (pointer screen :down x y :button 0 :buttons 1)
+                 (pointer screen :up x y :button 0)
+                 (type-text screen "x")
+                 (values text inset))))))
+    (multiple-value-bind (text inset) (typed-after-press :center)
+      (assert-equal "x12" text)
+      ;; Two characters of eight points in a field of 120: the text starts about 52 points in.
+      (assert-true (< 40 inset 70) inset))
+    (multiple-value-bind (text inset) (typed-after-press :left)
+      (declare (ignore inset))
+      (assert-equal "12x" text))))
+
+;;; A checked check box of the :tick style is drawn with a tick in it; one of the usual style, or
+;;; one that is not checked, has none.
+(define-test a-checked-tick-box-has-a-tick-and-the-others-none ()
+  (let ((screen (show (lambda ()
+                        (lambda ()
+                          (column (:gap 4)
+                            (checkbox "" t :id :tick :style :tick)
+                            (checkbox "" t :id :box)
+                            (checkbox "" nil :id :off :style :tick)))))))
+    (assert-equal (string (code-char #x2713)) (text-in screen :tick))
+    (assert-equal "" (text-in screen :box))
+    (assert-equal "" (text-in screen :off))))
+
+;;; What is stretched across a scroll container stops short of its bar while not all of it shows,
+;;; so that the bar is beside it and not over it; while all of it shows, there is no bar and it goes
+;;; to the edge.
+(define-test what-is-stretched-across-a-scroll-stops-short-of-its-bar ()
+  (flet ((width-of-first (rows)
+           (let ((screen (show (lambda ()
+                                 (lambda ()
+                                   (scroll (:id :sc :width 200 :height 100 :cross-align :stretch)
+                                     (dotimes (i rows)
+                                       (sized (:id i :height 30)
+                                         (spacer)))))))))
+             (multiple-value-bind (x y width) (core:lookup-target (screen-app screen) 0)
+               (declare (ignore x y))
+               width))))
+    (assert-true (= 188 (width-of-first 10)))
+    (assert-true (= 200 (width-of-first 2)))))
+
+;;; A paragraph in a scroll container whose bar shows is broken into lines once, at the width beside
+;;; the bar; turning the wheel moves it and breaks it no more, and it stays clear of the bar.
+(define-test a-paragraph-in-a-scroll-is-broken-once-beside-the-bar-and-the-wheel-breaks-it-no-more ()
+  (let* ((screen (show (lambda ()
+                         (lambda ()
+                           (scroll (:id :sc :width 200 :height 100 :cross-align :stretch)
+                             (paragraph (format nil "~{~a~^ ~}" (loop :repeat 40 :collect "word"))
+                                        :id :words)
+                             (dotimes (i 5)
+                               (sized (:id i :height 30)
+                                 (spacer))))))))
+         (session (screen-session screen)))
+    (flet ((generation ()
+             ;; The paragraph's state, from its box, just inside the window's top left, which
+             ;; it covers: ten lines of it, and the wheel turned only three.
+             (multiple-value-bind (x y) (core:lookup-target (screen-app screen) :sc)
+               (let ((box (almighty-bolt/ui/inspection:box-at
+                           (almighty-bolt/ui/immediate:immediate-app-ui (screen-app screen))
+                           (+ x 4) (+ y 4))))
+                 (assert-eq :paragraph (almighty-bolt/ui/box:box-kind box))
+                 (almighty-bolt/ui/widgets:paragraph-state-generation
+                  (almighty-bolt/ui/box:box-data box))))))
+      (multiple-value-bind (x y width) (core:lookup-target (screen-app screen) :words)
+        (declare (ignore x y))
+        (assert-true (<= width 188) width))
+      (let ((before (generation)))
+        (dotimes (i 3)
+          (m:scroll session :id :sc :dy -1))
+        (assert-true (plusp (offset-of screen :sc)))
+        (assert-eql before (generation))))))
+
+;;; A centred field's placeholder is in its middle too, where its caret is; text longer than the
+;;; field starts at its left and, scrolled to its end, ends at its right, as in any field.
+(define-test a-centred-fields-placeholder-is-in-its-middle-and-long-text-fills-it ()
+  (let* ((screen (show (lambda ()
+                         (lambda ()
+                           (column (:gap 4)
+                             (text-field "" :id :centred :width 120 :align :center :placeholder "ab")
+                             (text-field "" :id :left :width 120 :placeholder "ab")
+                             (text-field (make-string 30 :initial-element #\a) :id :long :width 120
+                                                                              :align :center))))))
+         (app (screen-app screen)))
+    (flet ((inset (id)
+             (- (place-of-character screen id #\a) (core:lookup-target app id))))
+      ;; Two characters of eight points: 52 points in, in a field of 120.
+      (assert-true (< 40 (inset :centred) 70) (inset :centred))
+      (assert-true (< (inset :left) 15) (inset :left))
+      ;; Thirty characters do not fit: the first is at the left, as in a field aligned :left.
+      (assert-true (< (inset :long) 15) (inset :long)))
+    ;; To the end of it: what shows reaches the right of the field, and no further.
+    (click screen :long)
+    (core:handle-event app (core:make-key-event :timestamp 0 :kind :down :logical-key +key-end+
+                                                :modifiers 0))
+    (draw screen)
+    (multiple-value-bind (left top width height) (core:lookup-target app :long)
+      (let* ((list (screen-list screen))
+             (right (loop :for index :below (core:display-list-count list)
+                          :when (and (= (core:display-list-kind list index) core:+command-glyph+)
+                                     (<= left (core:display-list-x list index) (+ left width))
+                                     (<= top (core:display-list-y list index) (+ top height)))
+                            :maximize (core:display-list-x list index))))
+        (assert-true (< (- (+ left width) 30) right (+ left width)) right)))))
+
+(defun radii-in (screen id)
+  "The radii of the rounded rectangles drawn about the control ID, its ring included."
+  (multiple-value-bind (left top width height) (core:lookup-target (screen-app screen) id)
+    (let ((list (screen-list screen)))
+      (loop :for index :below (core:display-list-count list)
+            :when (and (= (core:display-list-kind list index) core:+command-rounded-rect+)
+                       (<= (- left 3) (core:display-list-x list index) (+ left width))
+                       (<= (- top 3) (core:display-list-y list index) (+ top height)))
+              :collect (core:display-list-parameter list index)))))
+
+;;; A tick box that is disabled has its tick dim, as a disabled button's words are; checked or
+;;; not, it has the theme's corners, and its ring goes round them.
+(define-test a-tick-box-is-dim-when-disabled-and-has-the-themes-corners ()
+  (let* ((on nil)
+         (screen (show (lambda ()
+                         (lambda ()
+                           (column (:gap 4)
+                             (setf on (checkbox "" on :id :tick :style :tick))
+                             (checkbox "" t :id :enabled :style :tick)
+                             (checkbox "" t :id :disabled :style :tick :enabled nil))))))
+         (theme (theme:find-theme :dark))
+         (radius (theme:theme-radius theme))
+         (tick (code-char #x2713)))
+    (assert-eql (theme:theme-button-text theme) (color-of-character screen :enabled tick))
+    (assert-eql (theme:theme-dim-text theme) (color-of-character screen :disabled tick))
+    ;; Not checked, checked, and checked with the keyboard on it (its ring two points out).
+    (assert-true (member radius (radii-in screen :tick) :test #'=))
+    (click screen :tick)
+    (assert-true on)
+    (assert-true (every (lambda (each) (= each radius)) (radii-in screen :enabled)))
+    (core:handle-event (screen-app screen)
+                       (core:make-key-event :timestamp 0 :kind :down :logical-key #\Tab :modifiers 0))
+    (draw screen)
+    (let ((radii (or (radii-in screen :tick) '())))
+      (assert-true (member radius radii :test #'=) radii)
+      (assert-true (member (+ radius 2) radii :test #'=) radii)))
+  ;; A theme with square corners has a square tick box.
+  (define-theme :test-square () :radius 0)
+  (let ((screen (show (lambda ()
+                        (lambda ()
+                          (with-theme (:test-square)
+                            (checkbox "" t :id :square :style :tick)))))))
+    (assert-true (every #'zerop (radii-in screen :square)))))
+
+;;; A dashed divider across a row is dashed downwards; one with no gap, or whose dashes come to
+;;; nothing, is one line; and changing its dash draws it again.
+(define-test a-divider-is-dashed-down-a-row-solid-with-no-gap-and-drawn-again-when-its-dash-changes ()
+  (let* ((dash '(1 2))
+         (screen (show (lambda ()
+                         (lambda ()
+                           (column (:gap 4)
+                             (row (:height 90 :cross-align :stretch)
+                               (divider :direction :vertical :color "#ff0000" :dash '(1 2)))
+                             (row (:width 90 :cross-align :stretch)
+                               (column (:width 90 :cross-align :stretch)
+                                 (divider :color "#00ff00" :dash '(2 0))
+                                 (divider :color "#0000ff" :dash '(1e-6 1e-6))
+                                 ;; A gap of a tenth comes to nothing at quarter points.
+                                 (divider :color "#ff00ff" :dash '(0.1 0.1))
+                                 (divider :color "#ffff00" :dash dash)))
+                             ;; Three thousand points of dashes half a point apart would be six
+                             ;; thousand: more than are drawn, so it is drawn solid.
+                             (scroll (:id :long :height 50)
+                               (row (:height 3000 :cross-align :stretch)
+                                 (divider :direction :vertical :color "#00ffff"
+                                          :dash '(0.25 0.25))))))))))
+    (let ((dashes (rects-of-color screen (parse-color "#ff0000"))))
+      (assert-eql 30 (length dashes))
+      (assert-true (every (lambda (each) (= (fourth each) 1)) dashes)))
+    (assert-eql 1 (length (rects-of-color screen (parse-color "#00ff00"))))
+    (assert-eql 1 (length (rects-of-color screen (parse-color "#0000ff"))))
+    (assert-eql 1 (length (rects-of-color screen (parse-color "#ff00ff"))))
+    (assert-eql 1 (length (rects-of-color screen (parse-color "#00ffff"))))
+    (assert-eql 30 (length (rects-of-color screen (parse-color "#ffff00"))))
+    (setf dash '(1 1))
+    (draw screen)
+    (assert-eql 45 (length (rects-of-color screen (parse-color "#ffff00"))))))
+
+;;; The rows of a lazy list whose bar shows stop short of it, as what is inside a scroll container
+;;; does; and a scroll container that nothing limits the width of is as wide as what is inside and
+;;; the bar's room beside it, while the bar shows.
+(define-test lazy-list-rows-and-an-unlimited-scroll-keep-clear-of-the-bar ()
+  (flet ((row-width (count)
+           (let ((screen (show (lambda ()
+                                 (lambda ()
+                                   (lazy-list (item (loop :for i :below count :collect i)
+                                               :id :ll :row-height 30 :height 100 :width 200)
+                                     ;; As wide as the row lets it be.
+                                     (sized (:id item :width 1000 :height 30)
+                                       (spacer))))))))
+             (third (multiple-value-list (core:lookup-target (screen-app screen) 0)))))
+         (scroll-width (count)
+           (let ((screen (show (lambda ()
+                                 (lambda ()
+                                   (row ()
+                                     (scroll (:id :sc :height 100)
+                                       (dotimes (i count)
+                                         (sized (:id i :width 100 :height 30)
+                                           (spacer))))))))))
+             (third (multiple-value-list (core:lookup-target (screen-app screen) :sc))))))
+    (assert-true (= 188 (row-width 10)) (row-width 10))
+    (assert-true (= 200 (row-width 2)) (row-width 2))
+    (assert-true (= 112 (scroll-width 10)) (scroll-width 10))
+    (assert-true (= 100 (scroll-width 2)) (scroll-width 2))))
+
+;;; What is inside a scroll container and does not reach its bar is laid out once, its bar showing
+;;; or not: a short paragraph in one whose bar shows is broken into lines as often as in one whose
+;;; bar does not.
+(define-test what-does-not-reach-the-bar-of-a-scroll-is-laid-out-once ()
+  (flet ((breaks (rows)
+           (let ((screen (show (lambda ()
+                                 (lambda ()
+                                   (scroll (:id :sc :width 200 :height 100)
+                                     (paragraph "word" :id :word)
+                                     (dotimes (i rows)
+                                       (sized (:id i :width 100 :height 30)
+                                         (spacer)))))))))
+             (multiple-value-bind (x y) (core:lookup-target (screen-app screen) :word)
+               (almighty-bolt/ui/widgets:paragraph-state-generation
+                (almighty-bolt/ui/box:box-data
+                 (almighty-bolt/ui/inspection:box-at
+                  (almighty-bolt/ui/immediate:immediate-app-ui (screen-app screen))
+                  (+ x 1) (+ y 1))))))))
+    (assert-eql (breaks 1) (breaks 10))))

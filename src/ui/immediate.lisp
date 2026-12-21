@@ -150,7 +150,9 @@ counting its children."
       (let* ((layout (hash-numbers h (box:box-flex box) (box:box-id box)
                                    (box:box-n1 box) (box:box-n3 box)))
              (color (box:box-color box))
-             (paint (hash:mix layout (if color (1+ (the fixnum color)) 0))))
+             (dash (box:box-border-dash box))
+             (paint (hash:mix (hash:mix layout (if color (1+ (the fixnum color)) 0))
+                              (if dash (hash:mix (hash:hash-of (car dash)) (hash:hash-of (cdr dash))) 0))))
         (return-from own-hashes (values layout paint))))
     (when (or (eq kind :column) (eq kind :row))
       (let ((layout (hash-numbers h
@@ -225,7 +227,8 @@ counting its children."
                                (text-widgets:field-state-view-start state)
                                (text-widgets:editable-marked-selection state)
                                (text-widgets:editable-marked-selection-length state)
-                               (sxhash (text-widgets:field-state-placeholder state)))))
+                               (sxhash (text-widgets:field-state-placeholder state))
+                               (if (eq (text-widgets:field-state-align state) :center) 1 0))))
               (:text-area
                (let* ((area (box:box-data box))
                       (state (text-widgets:area-state-state area)))

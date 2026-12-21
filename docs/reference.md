@@ -126,6 +126,12 @@ default).
 of `:step` from `minimum`, and when `minimum`, `maximum`, and `step` are integers
 the returned value is an integer.
 
+`checkbox` takes `:style`: `:box` (the default) marks a checked box with a square
+inside it, and `:tick` fills a checked box with the theme's accent (its button
+colour) and puts a tick in it in the button's text colour, as a web page's or a
+Mac's check box is; disabled, the tick is dim, as a disabled button's words are.
+Checked or not, it has the theme's `:radius`.
+
 `switch` takes `:labelled-by` as `checkbox` does.
 
 `on-change` (`(bolt:on-change (place widget-form) body...)`) and `sync`
@@ -331,6 +337,11 @@ type there (`:placeholder "Search widgets"`). On a frame its `:focus` is true it
 takes the keyboard, as a press on it would: a field that has just appeared for
 typing, in place of a word that was pressed to edit it.
 
+A text field given `:align :center` puts its text, and its placeholder, in its
+middle while all of it fits, a number between a stepper's buttons; the caret, the pointer and the input
+method follow it there. Text too long for the field scrolls from its start, as
+in any field.
+
 A text field or a text area given `:plain t` is drawn as its text alone, with
 no box, until it has the keyboard (or, a text field, is `:invalid`): a value in
 a table of settings, edited where it is shown, or code to read and copy.
@@ -372,9 +383,14 @@ says, as a web page's title attribute names a field.
 
 ## Containers
 
-`divider` (`:id :direction :thickness :color :flex`) draws a thin rule separating
+`divider` (`:id :direction :thickness :color :dash :flex`) draws a thin rule separating
 items in a column (`:horizontal`) or row (`:vertical`); like `spacer`, it needs
-no `:id` and is omitted from the semantic tree.
+no `:id` and is omitted from the semantic tree. With `:dash`, a number (dashes
+and gaps that long) or `(dash gap)`, as a panel's `:border-dash`, it is dashed:
+`(bolt:divider :dash '(1 2))` is dotted, as the lines of a receipt are. The dash
+and the gap are taken to the nearest quarter point, as a dashed stroke's are; a
+gap that comes to nothing, or a divider that would need more than 4096 dashes, is
+drawn solid.
 
 `spacer` (`:flex`, 1 if not given) is empty room that takes its share of the
 free space of the row or column it is in: `(bolt:row (:fill t) (bolt:label
@@ -466,7 +482,12 @@ the GUI designer's canvas and the studio's App pane are on stages.
 
 `scroll` (`:id :height :width :min-width :min-height :max-width :max-height :gap :cross-align :flex :follow`) shows what is inside it, one under another, in a
 window that the wheel or a trackpad moves up and down, with a bar at the right
-edge when not all of it shows. Its `:id` is required, since the place the window
+edge when not all of it shows; what is inside is kept out of the 12 points the
+bar is drawn in while it shows, so that a child stretched across (`:cross-align
+:stretch`) is laid out that much narrower and the bar is beside it, not over it.
+Where nothing limits its width, it is that much wider than what is inside. The
+rows of a `lazy-list` keep out of its bar the same way.
+Its `:id` is required, since the place the window
 is at is kept by it. The window is `:height` points tall where nothing gives it
 a height (the window is as tall as what is inside if there is no `:height`), and
 `:flex` gives it a share of a column's free space instead. It is as wide as it

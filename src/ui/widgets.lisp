@@ -28,6 +28,8 @@
            #:with-theme
            #:paragraph-state-wrapped-at
            #:paragraph-state-generation
+           #:scroll-state-bar
+           #:scroll-state-bar-width
            #:set-paragraph-lines
            #:button
            #:slider
@@ -478,14 +480,20 @@ tree."
     (ui:close-box ui:*ui*)
     nil))
 
-(defun divider (&key id (direction :horizontal) (thickness 1) (color :field-border) (flex 0))
+(defun divider (&key id (direction :horizontal) (thickness 1) (color :field-border) dash (flex 0))
   "A thin line separating items in a column (:horizontal, stretching across) or row (:vertical,
-stretching vertically). Needs no id and is omitted from the semantic tree."
+stretching vertically), dashed if DASH is a number (dashes and gaps that long) or (DASH GAP), as a
+panel's :BORDER-DASH: 1 and 2 make it dotted, as a receipt's rules are. Needs no id and is omitted
+from the semantic tree."
   (check-type direction (member :horizontal :vertical))
-  (let ((box (ui:open-box ui:*ui* :divider :id id)))
+  ;; Checked before the box is opened, so that a wrong one leaves no box open.
+  (let* ((color (theme:theme-color color))
+         (dash (border-dash dash))
+         (box (ui:open-box ui:*ui* :divider :id id)))
     (setf (box:box-n1 box) (float thickness 1f0)
           (box:box-n3 box) (if (eq direction :vertical) 1 0)
-          (box:box-color box) (theme:theme-color color)
+          (box:box-color box) color
+          (box:box-border-dash box) dash
           (box:box-flex box) (float flex 1f0))
     (ui:close-box ui:*ui*)
     nil))
@@ -580,7 +588,12 @@ moves it toward 0, and a negative one toward MOST."
   ;; The key of what had the keyboard when the container was last described.
   (last-focus 0 :type fixnum)
   ;; True while it follows its end (SCROLL's :follow, and at the end): its layout keeps it there.
-  (following nil))
+  (following nil)
+  ;; Whether the last layout kept what is inside out of the room of the bar, and the width it was
+  ;; allowed then: while that width is the same, the next layout starts where this one ended, so
+  ;; that a scroll lays out once and what is inside keeps the width its text was broken at.
+  (bar nil)
+  (bar-width -1f0 :type single-float))
 
 (defun begin-scroll (id height flex &key (gap 0) (cross-align :start) width min-width min-height max-width max-height)
   (let* ((ui ui:*ui*)
@@ -1222,7 +1235,7 @@ NIL. Returns the index (or key when :KEY is given) now and whether the person ch
 
 ;;; --- a box or switch that is on or off, with a label ---
 
-(defun toggle-control (kind label checked id tooltip labelled-by enabled flex font)
+(defun toggle-control (kind label checked id tooltip labelled-by enabled flex font &optional (style 0f0))
   (let* ((ui ui:*ui*)
          (box (ui:open-box ui kind :id id :tooltip tooltip :labelled-by labelled-by))
          (*face* (setf (box:box-font box) (widget-face font :body)))
@@ -1242,17 +1255,22 @@ NIL. Returns the index (or key when :KEY is given) now and whether the person ch
             (ui:consume-key ui event)
             (setf new (not new))))))
     (setf (box:box-n3 box) (if new 1 0)
+          (box:box-n2 box) style
           (box:box-look box) (look-of ui key enabled))
     (ui:close-box ui)
     (values new (not (eq new (and checked t))))))
 
 (defun checkbox (label checked &key (id (required-id 'checkbox)) tooltip labelled-by (enabled t) (flex 0)
-                                    font)
+                                    font (style :box))
   "A box with LABEL beside it, CHECKED or not (what the application holds). Returns the state now
 and whether the person changed it this frame: the primary button went down and up over the box or
 the label, or the space bar was pressed with the keyboard on it. With LABEL \"\" and LABELLED-BY,
-the box alone, named by a label elsewhere (as in a table of settings)."
-  (toggle-control :checkbox label checked id tooltip labelled-by enabled flex font))
+the box alone, named by a label elsewhere (as in a table of settings). STYLE :BOX (the default)
+marks a checked box with a square inside it; :TICK fills a checked box with the theme's accent and
+puts a tick in it in the button's text colour, as a web page's or a Mac's check box is."
+  (check-type style (member :box :tick))
+  (toggle-control :checkbox label checked id tooltip labelled-by enabled flex font
+                  (if (eq style :tick) 1f0 0f0)))
 
 (defun switch (label on &key (id (required-id 'switch)) tooltip labelled-by (enabled t) (flex 0) font)
   "A switch with LABEL beside it, ON or off (what the application holds): a check box that looks

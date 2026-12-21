@@ -12,6 +12,8 @@
            #:field-state-state
            #:field-state-view-start
            #:field-state-placeholder
+           #:field-state-align
+           #:field-text-offset
            #:area-state
            #:area-state-state
            #:area-state-offset
@@ -261,7 +263,19 @@ that it can be undone."
   (last-inner -1f0 :type single-float)
   (last-font nil)
   ;; What it shows while it is empty (see TEXT-FIELD), as it was last described.
-  (placeholder "" :type string))
+  (placeholder "" :type string)
+  ;; Where its text is when it is shorter than the field: :LEFT or :CENTER (see TEXT-FIELD).
+  (align :left :type (member :left :center)))
+
+(defun field-text-offset (context font field inner)
+  "How far right of the field's padding its text starts, for a field whose state is FIELD, INNER
+points wide inside its padding, in FONT: 0, or, aligned :CENTER, half the room its text leaves while
+all of it shows. Drawing, the pointer and the input method's caret all start the text here."
+  (if (and (eq (field-state-align field) :center) (zerop (field-state-view-start field)))
+      (let* ((string (core:text-state-string (shown-text-state field (field-state-state field))))
+             (width (core:context-caret-x context font string (length string))))
+        (max 0f0 (/ (- inner width) 2f0)))
+      0f0))
 
 (defun field-index-at (ui key state x)
   "Two values: the index in the text of the field KEY that the pointer, at X, is nearest, and the
@@ -270,10 +284,13 @@ index of the character it is over."
         (context (ui:ui-context ui)))
     (if (and rect context)
         (let* ((string (core:text-state-string (field-state-state state)))
-               (start (field-state-view-start state)))
+               (start (field-state-view-start state))
+               (font (widgets:ui-font context))
+               (side (theme:theme-field-padding-x theme:*theme*))
+               (offset (field-text-offset context font state (- (ui:rect-w rect) (* 2 side)))))
           (multiple-value-bind (index character)
-              (widgets:index-at context (widgets:ui-font context) (subseq string start)
-                                (- x (ui:rect-x rect) (theme:theme-field-padding-x theme:*theme*)))
+              (widgets:index-at context font (subseq string start)
+                                (- x (ui:rect-x rect) side offset))
             (values (+ start index) (+ start character))))
         (let ((caret (core:text-state-caret (field-state-state state))))
           (values caret caret)))))
@@ -324,24 +341,30 @@ field was laid out last."
         (let* ((shown (shown-text-state field (field-state-state field)))
                (start (field-state-view-start field))
                (pad (theme:theme-field-padding-y theme:*theme*))
-               (x (core:context-caret-x context (widgets:ui-font context)
+               (side (theme:theme-field-padding-x theme:*theme*))
+               (font (widgets:ui-font context))
+               (x (core:context-caret-x context font
                                         (subseq (core:text-state-string shown) start)
-                                        (max 0 (- (core:text-state-caret shown) start)))))
-          (say-text-input-caret ui (+ (ui:rect-x rect) (theme:theme-field-padding-x theme:*theme*) x)
+                                        (max 0 (- (core:text-state-caret shown) start))))
+               (offset (field-text-offset context font field (- (ui:rect-w rect) (* 2 side)))))
+          (say-text-input-caret ui (+ (ui:rect-x rect) side offset x)
                                 (+ (ui:rect-y rect) pad -1)
                                 (max 0f0 (- (ui:rect-h rect) (* 2 (- pad 1)))))))))
 
 (defun text-field (string
                    &key (id (widgets:required-id 'text-field)) tooltip labelled-by
-                     (width 180) invalid (enabled t) (flex 0) font plain placeholder focus)
+                     (width 180) invalid (enabled t) (flex 0) font plain placeholder focus (align :left))
   "An editable line showing STRING, in FONT (see LABEL; the theme's body font if not given). Returns the text now, whether the person changed it this
-frame, and whether Return was pressed. A PLAIN field is drawn as its text alone, with no box, until it
+frame, and whether Return was pressed. ALIGN :CENTER puts text shorter than the field in its middle (a
+number in a stepper); :LEFT, the default, at its start. A PLAIN field is drawn as its text alone, with no box, until it
 has the keyboard (or is INVALID): a value in a table that is edited where it is shown. PLACEHOLDER
 is what an empty field shows, dimmed, until something is typed: what to type there. On a frame FOCUS
 is true the field takes the keyboard, as a press on it would: a field that has just appeared for
 typing (a word pressed to edit it). The shortcut key (Command on a Mac, Control elsewhere) with C,
 X and V copies, cuts and pastes (a line break that is pasted becomes a space). Pass what it returned back in the next frame; if the
 application passes something else, that is what is shown."
+  ;; Checked before the box is opened, so that a wrong one leaves no box open.
+  (check-type align (member :left :center))
   (let* ((ui ui:*ui*)
          (box (ui:open-box ui :text-field :id id :tooltip tooltip :labelled-by labelled-by))
          (key (box:box-key box))
@@ -360,6 +383,7 @@ application passes something else, that is what is shown."
           (box:box-n3 box) (if invalid 1 0)
           (box:box-n2 box) (if plain 1f0 0f0)
           (field-state-placeholder state) (or placeholder "")
+          (field-state-align state) align
           (box:box-data box) state
           (box:box-flex box) (float flex 1f0))
     (when (and enabled focus (/= (ui:ui-focus ui) key))

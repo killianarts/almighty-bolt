@@ -161,7 +161,7 @@ holds, and it gives you the new one:
 | `(paragraph text &key id size weight font color flex live selectable)`       | text broken into lines to the width it is given                             |
 | `(progress fraction &key id labelled-by width flex)`                         |                                                                             |
 | `(button text &key id enabled flex font style icon)`                         | true when clicked (`:style` `:primary`, `:secondary`, `:plain`; `:icon` an image) |
-| `(text-field string &key id labelled-by width invalid enabled flex plain placeholder focus)` | the text now, whether it was changed this frame, whether Return was pressed |
+| `(text-field string &key id labelled-by width invalid enabled flex plain placeholder focus align)` | the text now, whether it was changed this frame, whether Return was pressed |
 | `(combo-box string suggestions &key id labelled-by width invalid enabled flex plain placeholder focus max-rows)` | the text now, whether it changed, whether a suggestion was taken, whether Return was pressed |
 | `(text-area string &key id labelled-by width rows enabled flex font plain read-only placeholder focus)` | the text now (lines end in a line feed), whether it was changed this frame  |
 | `(slider value minimum maximum &key id labelled-by width enabled flex style step)` | the value now, whether it was changed                                       |
@@ -170,12 +170,12 @@ holds, and it gives you the new one:
 | `(tree roots &key id children label key selected labelled-by flex)`          | the key selected now, whether it was changed (items open and close)         |
 | `(menu-button text items &key id enabled flex max-rows)`                     | the item chosen from its menu, on the frame it is chosen                    |
 | `(dropdown options selected &key id labelled-by width enabled flex max-rows style key label test)` | the index (or key) now, whether it was changed (its menu floats above the screen) |
-| `(checkbox label checked &key id labelled-by enabled flex)`                  | the state now, whether it was changed                                       |
+| `(checkbox label checked &key id labelled-by enabled flex style)`            | the state now, whether it was changed                                       |
 | `(switch label on &key id labelled-by enabled flex)`                         | the state now, whether it was changed                                       |
 | `(spinner &key id labelled-by size flex)`                                    | (it goes round while it shows, and asks for the frames it needs)           |
 | `(list-box items selected &key id labelled-by rows width enabled flex key label test)` | the index (or key) now, whether it was changed                     |
 | `(canvas width height painter &key id labelled-by focusable autofocus cursor flex)` | the events for the canvas, oldest first (`width`/`height` may be `nil`)     |
-| `(divider &key id direction thickness color flex)`                           | (a thin line between items; needs no id)                                    |
+| `(divider &key id direction thickness color dash flex)`                      | (a thin line between items; needs no id)                                    |
 | `(scrim &key id)`                                                            | true when pressed: a translucent layer over what is before it in a `stack`  |
 | `(spacer &key flex)`                                                         | (empty room that takes the free space of its row or column; it needs no id) |
 
