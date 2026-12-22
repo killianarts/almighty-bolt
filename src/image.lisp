@@ -15,7 +15,16 @@
            #:image-too-large
            #:image-too-large-width
            #:image-too-large-height
-           #:image-too-large-size))
+           #:image-too-large-size
+           #:nine-slice
+           #:nine-slice-p
+           #:make-nine-slice
+           #:nine-slice-source
+           #:nine-slice-left
+           #:nine-slice-right
+           #:nine-slice-top
+           #:nine-slice-bottom
+           #:nine-slice-slices))
 
 (in-package #:almighty-bolt/image)
 
@@ -96,3 +105,68 @@ pixels a point (an \"@2x\" image) has 2, and is drawn half as many points across
                      (image-too-large-size condition))))
   (:documentation "An image is larger than the renderer can hold: WIDTH by HEIGHT pixels, where the
 renderer's image atlas is SIZE pixels a side."))
+
+(defstruct (nine-slice (:constructor %make-nine-slice (source left right top bottom slices))
+                       (:copier nil))
+  (source nil :type image :read-only t)
+  (left 0f0 :type single-float :read-only t)
+  (right 0f0 :type single-float :read-only t)
+  (top 0f0 :type single-float :read-only t)
+  (bottom 0f0 :type single-float :read-only t)
+  ;; Row-major 3x3 array of pre-cropped premultiplied sub-images (or NIL for empty bands):
+  ;; [TL T TR / L C R / BL B BR].
+  (slices nil :type (simple-vector 9) :read-only t))
+
+(defun crop-premultiplied-image (image px py pw ph)
+  "Return a new premultiplied IMAGE cropped from IMAGE at pixel rect PX, PY, PW by PH, or NIL if
+PW or PH is not positive."
+  (when (and (plusp pw) (plusp ph))
+    (let* ((src (image-pixels image))
+           (src-stride (* 4 (image-pixel-width image)))
+           (dst-stride (* 4 pw))
+           (dst (make-array (* dst-stride ph) :element-type '(unsigned-byte 8))))
+      (dotimes (row ph)
+        (let ((src-start (+ (* (+ py row) src-stride) (* 4 px)))
+              (dst-start (* row dst-stride)))
+          (replace dst src :start1 dst-start :end1 (+ dst-start dst-stride)
+                           :start2 src-start :end2 (+ src-start dst-stride))))
+      (make-premultiplied-image pw ph dst (image-scale image)))))
+
+(defun make-nine-slice (image &key (left 0) (right left) (top left) (bottom top))
+  "Pre-slice IMAGE into up to 9 sub-images with fixed corner insets LEFT, RIGHT, TOP, and BOTTOM
+(in logical points) for crisp, bleed-free scalable UI chrome drawn with PUSH-NINE-SLICE."
+  (check-type image image)
+  (check-type left (real 0))
+  (check-type right (real 0))
+  (check-type top (real 0))
+  (check-type bottom (real 0))
+  (let ((w (image-width image))
+        (h (image-height image)))
+    (unless (<= (+ left right) w)
+      (error "Nine-slice horizontal insets (~a + ~a) exceed image width (~a)." left right w))
+    (unless (<= (+ top bottom) h)
+      (error "Nine-slice vertical insets (~a + ~a) exceed image height (~a)." top bottom h))
+    (let* ((scale (image-scale image))
+           (pw (image-pixel-width image))
+           (ph (image-pixel-height image))
+           (pl (min pw (max 0 (round (* left scale)))))
+           (pr (min (- pw pl) (max 0 (round (* right scale)))))
+           (pt (min ph (max 0 (round (* top scale)))))
+           (pb (min (- ph pt) (max 0 (round (* bottom scale)))))
+           (pcw (- pw pl pr))
+           (pch (- ph pt pb))
+           (xs (vector 0 pl (+ pl pcw)))
+           (ws (vector pl pcw pr))
+           (ys (vector 0 pt (+ pt pch)))
+           (hs (vector pt pch pb))
+           (slices (make-array 9 :initial-element nil)))
+      (dotimes (row 3)
+        (dotimes (col 3)
+          (setf (svref slices (+ (* row 3) col))
+                (crop-premultiplied-image image
+                                          (svref xs col) (svref ys row)
+                                          (svref ws col) (svref hs row)))))
+      (%make-nine-slice image
+                        (float left 1f0) (float right 1f0)
+                        (float top 1f0) (float bottom 1f0)
+                        slices))))

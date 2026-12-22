@@ -3,6 +3,7 @@
   (:local-nicknames (#:kept #:almighty-bolt/kept)
                     (#:host #:almighty-bolt/host)
                     (#:theme #:almighty-bolt/ui/theme)
+                    (#:style #:almighty-bolt/ui/style)
                     (#:views #:almighty-bolt/ui/views)
                     (#:immediate #:almighty-bolt/ui/immediate)
                     (#:ui #:almighty-bolt/ui/ui)
@@ -32,6 +33,7 @@
 ;;; A theme defined again (DEFINE-THEME, compiled in the editor) is drawn at once in the open windows:
 ;;; its new id is in the hashes of the boxes drawn in them, so a frame is all that is needed.
 (setf theme:*theme-defined-hook* #'host:request-all-frames
+      style:*style-defined-hook* #'host:request-all-frames
       views:*view-defined-hook* #'host:request-all-frames)
 
 (defvar *development* nil

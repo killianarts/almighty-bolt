@@ -108,6 +108,7 @@ VertexOut rect_vertex(Instance inst, uint vertex_id : SV_VertexID) {
                "
 
 float4 rect_fragment(VertexOut i) : SV_Target {
+  float4 col = i.color;
   float coverage;
   if (i.kind == 0u) {
     float2 q = abs(i.local) - i.half_size;
@@ -137,10 +138,38 @@ float4 rect_fragment(VertexOut i) : SV_Target {
       float m = fmod(edge_position(i.local, i.half_size, i.radius), period);
       float inside = max(min(m, dash - m), m - period);
       coverage *= clamp(0.5 + inside * i.scale, 0.0, 1.0);
+    } else if (i.kind == 10u) {
+      float t = clamp((i.local.y + i.half_size.y) / max(i.half_size.y * 2.0, 0.0001), 0.0, 1.0);
+      col = lerp(col, unpack_extra_color(i.extra), t);
+    } else if (i.kind == 11u) {
+      float py = max(i.local.y + i.half_size.y, 0.0);
+      float m = fmod(py, 2.0);
+      float inside = max(min(m, 1.0 - m), m - 2.0);
+      float stripe = clamp(0.5 + inside * i.scale, 0.0, 1.0);
+      col = lerp(col, unpack_extra_color(i.extra), stripe);
+    } else if (i.kind == 12u) {
+      float diag = max(i.local.x + i.half_size.x + i.local.y + i.half_size.y, 0.0);
+      float wave = 0.5 + 0.5 * cos(diag * 0.45);
+      col = lerp(col, unpack_extra_color(i.extra), wave);
+    } else if (i.kind == 13u) {
+      float px = floor(max(i.local.x + i.half_size.x, 0.0));
+      float py = floor(max(i.local.y + i.half_size.y, 0.0));
+      float chk = fmod(px + py, 2.0);
+      col = lerp(col, unpack_extra_color(i.extra), chk);
+    } else if (i.kind == 14u) {
+      float px = floor(max(i.local.x + i.half_size.x, 0.0));
+      float py = floor(max(i.local.y + i.half_size.y, 0.0));
+      float dot = (fmod(px, 4.0) < 0.5 && fmod(py, 4.0) < 0.5) ? 1.0 : 0.0;
+      col = lerp(col, unpack_extra_color(i.extra), dot);
+    } else if (i.kind == 15u) {
+      float px = floor(max(i.local.x + i.half_size.x, 0.0));
+      float py = floor(max(i.local.y + i.half_size.y, 0.0));
+      float grid = (fmod(px, 8.0) < 0.5 || fmod(py, 8.0) < 0.5) ? 1.0 : 0.0;
+      col = lerp(col, unpack_extra_color(i.extra), grid);
     }
   }
-  float alpha = i.color.a * coverage;
-  return float4(i.color.rgb * alpha, alpha);
+  float alpha = col.a * coverage;
+  return float4(col.rgb * alpha, alpha);
 }
 ")
   "The HLSL source of the rectangle, glyph and image pipeline.")

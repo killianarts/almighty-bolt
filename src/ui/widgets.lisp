@@ -402,6 +402,17 @@ that 0 is none given."
   (cond (color (setf (aref (box:box-aux-doubles box) 0) (+ 1d0 (theme:theme-color color))))
         ((box:box-aux box) (setf (aref (box:box-aux box) 0) 0d0))))
 
+(defun foreground-on (box)
+  "The colour of the words in BOX, a pressable, that are given none: what reads on what it is drawn on,
+if that is the theme's selected row or a button's colour, and otherwise what it is outside BOX."
+  (let ((theme theme:*theme*)
+        (aux (box:box-aux box)))
+    (cond ((= (box:box-n3 box) 2)
+           (if (and aux (plusp (aref aux 0))) *foreground* (theme:theme-button-text theme)))
+          ((/= (box:box-n2 box) 1f0) *foreground*)
+          ((box:box-enabled box) (theme:theme-button-text theme))
+          (t (theme:theme-dim-text theme)))))
+
 (defun begin-pressable (id tooltip enabled selected look color radius left top right bottom flex)
   "Open the box of a pressable and take the pointer and the keys a button takes. Returns the box,
 and true if it was clicked this frame."
@@ -444,7 +455,7 @@ a background that answers the pointer. Returns true on the frame it is clicked (
 or Return with the keyboard on it). LOOK :BUTTON draws it in the theme's button colours, and what is in
 it in the button's text colour; :PLAIN (the default) on COLOR, or the theme's panel colour, a little
 darker or lighter under the pointer. SELECTED, if given, makes it a toggle that is on or off: on, it is
-drawn on SELECTED-COLOR, or the theme's selected row. NAME is
+drawn on SELECTED-COLOR, or the theme's selected row, with what is in it in the button's text colour. NAME is
 what a screen reader calls it; by default the words of what is in it. SHADOW is a soft shadow under it,
 or several, and BORDER-DASH dashes its edge, as a panel's."
   (let ((box (gensym "BOX")) (clicked (gensym "CLICKED")) (looks (gensym "LOOK")) (a (gensym "ALL")))
@@ -463,9 +474,7 @@ or several, and BORDER-DASH dashes its edge, as a panel's."
                       (box:box-border-width ,box) (float ,border-width 1f0)
                       (box:box-border-dash ,box) (border-dash ,border-dash)
                       (box:box-shadows ,box) (shadows ,shadow))
-                (let ((*foreground* (cond ((not (eq ,looks :button)) *foreground*)
-                                          ((box:box-enabled ,box) (theme:theme-button-text theme:*theme*))
-                                          (t (theme:theme-dim-text theme:*theme*)))))
+                (let ((*foreground* (foreground-on ,box)))
                   (column (:gap ,gap :cross-align :stretch)
                     ,@body))
                 ,clicked)

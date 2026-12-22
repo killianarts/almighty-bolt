@@ -287,8 +287,10 @@ a bar of three parts, the latest on the right, and the last in words."
                                                        "The zoom the app is shown at"))
                                    (separator 2)
                                    (word :canvas-theme-word "THEME")
-                                   (setf look (setting :canvas-theme '(":SYSTEM" ":LIGHT" ":DARK")
-                                                       '(nil :light :dark) look
+                                   (setf look (setting :canvas-theme '(":SYSTEM" ":LIGHT" ":DARK" ":AQUA" ":SYSTEM-6" ":GENERA"
+                                                                       ":STUDIO" ":STUDIO-PAPER")
+                                                       '(nil :light :dark :aqua :system-6 :genera
+                                                         :studio :studio-paper) look
                                                        "The theme the app is drawn in"))
                                    (separator 3)
                                    (setf data (setting :canvas-data '("LIVE DATA" "SAMPLE DATA")

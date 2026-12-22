@@ -178,6 +178,23 @@ that can be changed has. What went wrong is shown when ACT says so."
 font as Lisp writes it (\"Mohave\", or (\"Mohave\" :weight 500 :size 16), read and not evaluated), or a
 number. Signals an error that says what is wrong."
   (cond ((or (member key theme:+theme-colors+) (eq key :font-name)) words)
+        ((eq key :style)
+         (let* ((name (string-left-trim ":" (string-trim " " words)))
+                (style (find name theme:+widget-styles+ :key #'symbol-name :test #'string-equal)))
+           (unless style
+             (error "~s is not a widget style; the styles are ~{~s~^, ~}." words theme:+widget-styles+))
+           style))
+        ((member key '(:shadow-style :focus-style :caret-style :surface-pattern))
+         (let* ((allowed (ecase key
+                           (:shadow-style theme:+shadow-styles+)
+                           (:focus-style theme:+focus-styles+)
+                           (:caret-style theme:+caret-styles+)
+                           (:surface-pattern theme:+surface-patterns+)))
+                (name (string-left-trim ":" (string-trim " " words)))
+                (found (find name allowed :key #'symbol-name :test #'string-equal)))
+           (unless found
+             (error "~s is not a valid ~a; expected one of ~{~s~^, ~}." words (shown key) allowed))
+           found))
         ((member key '(:body-font :label-font :heading-font :code-font :button-font))
          (let ((value (handler-case (with-standard-io-syntax
                                       (let ((*read-eval* nil)) (read-from-string words)))
@@ -188,7 +205,7 @@ number. Signals an error that says what is wrong."
         (t (let ((number (number-in words)))
              (unless number
                (error "~a takes a number, and ~s is not one." (shown key) words))
-             (if (member key '(:font-size :radius)) (round number) number)))))
+             (if (member key '(:font-size :radius :border-width)) (round number) number)))))
 
 (defun theme-source (theme)
   "THEME's DEFINE-THEME form as it would be written in an app: by the library's name, a setting to a

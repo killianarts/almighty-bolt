@@ -14,7 +14,14 @@
                 #:pack-color
                 #:push-rect
                 #:push-rounded-rect
+                #:push-rounded-gradient
+                #:+fill-patterns+
+                #:push-pattern
                 #:push-rounded-stroke
+                #:nine-slice
+                #:nine-slice-p
+                #:make-nine-slice
+                #:context-push-nine-slice
                 #:push-shadow
                 #:push-clip
                 #:push-unclip
@@ -209,6 +216,7 @@
                 #:theme-names
                 #:theme-name
                 #:theme-setting
+                #:theme-style
                 #:theme-color
                 #:theme-extra
                 #:theme-form
@@ -219,15 +227,73 @@
                 #:+theme-seeds+
                 #:+theme-colors+
                 #:+theme-sizes+
+                #:+widget-styles+
+                #:+shadow-styles+
+                #:+focus-styles+
+                #:+caret-styles+
+                #:+surface-patterns+
                 #:parse-color
                 #:unpack-color
                 #:color-hex
                 #:mix-colors
+                #:with-alpha
                 #:contrast-ratio)
+  (:import-from #:almighty-bolt/ui/style
+                #:widget-style
+                #:style-name
+                #:default-style
+                #:define-style
+                #:register-style
+                #:find-style
+                #:style-names
+                #:invalidate-styles
+                #:style-metric
+                #:style-scrollbar-inset
+                #:paint-box-shadows
+                #:paint-box-border
+                #:paint-background
+                #:paint-focus
+                #:paint-caret
+                #:paint-button-chrome
+                #:paint-field-chrome
+                #:paint-gutter-chrome
+                #:paint-slider
+                #:paint-progress
+                #:paint-checkbox-indicator
+                #:paint-radio-indicator
+                #:paint-switch-control
+                #:paint-segments-chrome
+                #:paint-tabs-chrome
+                #:paint-dropdown-chrome
+                #:paint-menu-chrome
+                #:paint-menu-item-chrome
+                #:paint-scrollbar
+                #:paint-list-row-chrome
+                #:paint-tooltip-chrome
+                #:paint-toast-chrome
+                #:paint-spinner
+                #:paint-splitter
+                #:paint-panel-chrome
+                #:paint-pressable-chrome
+                #:paint-popover-chrome
+                #:paint-dialog-chrome
+                #:paint-scrim
+                #:paint-divider
+                #:paint-tree-focus
+                #:paint-tree-row)
+  (:import-from #:almighty-bolt/ui/aqua
+                #:aqua-style)
+  (:import-from #:almighty-bolt/ui/system-6
+                #:system-6-style)
+  (:import-from #:almighty-bolt/ui/genera
+                #:genera-style)
+  (:import-from #:almighty-bolt/ui/studio
+                #:studio-style)
   (:import-from #:almighty-bolt/ui/immediate
                 #:now
                 #:ask-for-frame
                 #:current-context
+                #:push-nine-slice
                 #:this-window)
   (:export #:run-app #:open-app #:close-app #:open-window #:close-window #:state #:reset-state
            #:session-let #:session-let*
@@ -249,13 +315,32 @@
            #:typeface #:+font-roles+ #:load-font-file
            #:image #:image-p #:make-image #:load-image #:image-width #:image-height
            #:image-pixel-width #:image-pixel-height #:image-scale
+           #:nine-slice #:nine-slice-p #:make-nine-slice #:push-nine-slice #:context-push-nine-slice
            #:image-too-large #:image-too-large-width #:image-too-large-height #:image-too-large-size
            #:theme #:make-theme #:define-theme #:find-theme #:current-theme #:change-theme-setting
-           #:with-theme #:theme-names #:theme-name #:theme-setting #:theme-color #:theme-extra
-           #:theme-form #:spaced #:+theme-settings+ #:+theme-seeds+ #:+theme-colors+ #:+theme-sizes+
-           #:parse-color #:unpack-color #:color-hex #:mix-colors #:contrast-ratio
+           #:with-theme #:theme-names #:theme-name #:theme-setting #:theme-style #:theme-color #:theme-extra
+           #:theme-form #:spaced #:+theme-settings+ #:+theme-seeds+ #:+theme-colors+ #:+theme-sizes+ #:+widget-styles+
+           #:+shadow-styles+ #:+focus-styles+ #:+caret-styles+ #:+surface-patterns+
+           #:parse-color #:unpack-color #:color-hex #:mix-colors #:with-alpha #:contrast-ratio
+           #:widget-style #:style-name #:default-style #:aqua-style #:system-6-style #:genera-style #:studio-style
+           #:define-style #:register-style
+           #:find-style #:style-names #:invalidate-styles #:style-metric #:style-scrollbar-inset
+           #:paint-box-shadows #:paint-box-border
+           #:paint-background #:paint-focus #:paint-caret
+           #:paint-button-chrome #:paint-field-chrome #:paint-gutter-chrome
+           #:paint-slider #:paint-progress
+           #:paint-checkbox-indicator #:paint-radio-indicator #:paint-switch-control
+           #:paint-segments-chrome #:paint-tabs-chrome #:paint-dropdown-chrome
+           #:paint-menu-chrome #:paint-menu-item-chrome #:paint-scrollbar
+           #:paint-list-row-chrome #:paint-tooltip-chrome #:paint-toast-chrome
+           #:paint-spinner #:paint-splitter
+           #:paint-panel-chrome #:paint-pressable-chrome
+           #:paint-popover-chrome #:paint-dialog-chrome
+           #:paint-scrim #:paint-divider #:paint-tree-focus #:paint-tree-row
            #:now #:ask-for-frame #:current-context #:this-window #:+cursors+
-           #:pack-color #:push-rect #:push-rounded-rect #:push-rounded-stroke #:push-shadow
+           #:pack-color #:push-rect #:push-rounded-rect #:push-rounded-gradient
+           #:+fill-patterns+ #:push-pattern
+           #:push-rounded-stroke #:push-shadow
            #:push-clip #:push-unclip
            #:context-font #:context-measure #:context-break-lines #:context-push-text
            #:context-push-image #:context-caret-x #:context-index-at-x #:context-caret-rect

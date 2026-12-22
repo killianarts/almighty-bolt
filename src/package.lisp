@@ -176,7 +176,19 @@
                 #:+command-image+
                 #:+command-image-tinted+
                 #:image-kind-p
+                #:+command-rounded-gradient+
+                #:+command-pinstripe+
+                #:+command-diagonal-stripe+
+                #:+command-checkerboard+
+                #:+command-dots+
+                #:+command-crosshatch+
+                #:+fill-patterns+
                 #:push-image
+                #:push-rounded-gradient
+                #:push-pinstripe
+                #:push-diagonal-stripe
+                #:push-checkerboard
+                #:push-pattern
                 #:stroke-width-of
                 #:stroke-dash-of
                 #:push-clip
@@ -204,7 +216,16 @@
                 #:image-height
                 #:image-pixel-width
                 #:image-pixel-height
-                #:image-scale)
+                #:image-scale
+                #:nine-slice
+                #:nine-slice-p
+                #:make-nine-slice
+                #:nine-slice-source
+                #:nine-slice-left
+                #:nine-slice-right
+                #:nine-slice-top
+                #:nine-slice-bottom
+                #:nine-slice-slices)
   (:import-from #:almighty-bolt/app-instance
                 #:app-instance
                 #:handle-event
@@ -265,6 +286,7 @@
                 #:context-caret-rect
                 #:context-push-text
                 #:context-push-image
+           #:context-push-nine-slice
                 #:context-clipboard-text
                 #:context-set-clipboard-text
                 #:context-choose-file
@@ -512,7 +534,19 @@
            #:+command-image+
            #:+command-image-tinted+
            #:image-kind-p
+           #:+command-rounded-gradient+
+           #:+command-pinstripe+
+           #:+command-diagonal-stripe+
+           #:+command-checkerboard+
+           #:+command-dots+
+           #:+command-crosshatch+
+           #:+fill-patterns+
            #:push-image
+           #:push-rounded-gradient
+           #:push-pinstripe
+           #:push-diagonal-stripe
+           #:push-checkerboard
+           #:push-pattern
            #:stroke-width-of
            #:stroke-dash-of
            #:push-clip
@@ -590,6 +624,7 @@
            #:context-caret-rect
            #:context-push-text
            #:context-push-image
+           #:context-push-nine-slice
            #:image
            #:image-p
            #:make-image
@@ -599,6 +634,15 @@
            #:image-pixel-width
            #:image-pixel-height
            #:image-scale
+           #:nine-slice
+           #:nine-slice-p
+           #:make-nine-slice
+           #:nine-slice-source
+           #:nine-slice-left
+           #:nine-slice-right
+           #:nine-slice-top
+           #:nine-slice-bottom
+           #:nine-slice-slices
            #:context-clipboard-text
            #:context-set-clipboard-text
            #:context-choose-file

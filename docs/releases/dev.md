@@ -42,6 +42,38 @@ Links to reference documentation: [`symbol`](../reference/page.md#symbol).
 
 #### Rendering
 
+- Themes support a new `:style` setting (`+widget-styles+`: `:default`, `:aqua`, `:system-6`,
+  `:genera`, or `:studio`, read with `theme-style`), including built-in `:aqua`, `:system-6`,
+  `:genera`, `:studio`, and `:studio-paper` themes. `:aqua` renders every built-in widget in a
+  classic Mac OS X Aqua look (pinstripes, glossy gel capsules, pearl buttons, blue-capped pop-up buttons, sunken wells with blue focus
+  halos, diagonal-band progress bars, zebra-striped list boxes, and Aqua scrollbars). `:system-6`
+  renders them in classic Macintosh System 6 1-bit QuickDraw style (checkerboard stipples, hard
+  offset shadows, double-ringed default buttons, X checkboxes, inverted selections, folder tabs,
+  double-bordered modal dialogs, arrow-capped scrollbars, and Geneva/Monaco typography).
+  `:genera` renders them in Symbolics Genera Dynamic Windows style (orthogonal double-hairline
+  frames, 50% checkerboard stipple shadows, corner L-bracket focus indicators, inverted command
+  bars, diamond radio buttons, inset-square checkboxes, hollow block cursors, arrow-free margin
+  scrollbars, and Times/Courier typography). `:studio` draws them as the studio draws its own
+  (hairline edges, small corners, inverted selections, line sliders, underlined tabs, and
+  red-edged invalid fields), dark in the `:studio` theme and light in `:studio-paper`.
+  [`push-rounded-gradient`](../reference.md#canvas) draws vertical rounded-rectangle gradients on
+  both Metal and Direct3D 11.
+- A pure-CLOS Look-and-Feel Styling Protocol (`define-style`, `register-style`, `find-style`,
+  `style-names`, `invalidate-styles`, `style-metric`, `with-alpha`, built-in classes
+  `default-style` / `aqua-style` / `system-6-style` / `genera-style` / `studio-style`, and the
+  `paint-*` chrome generic functions taking `canvas`) separates invariant widget mechanics in
+  `paint.lisp` from visual chrome methods. `:default`, `:aqua`, `:system-6`, `:genera`, and
+  `:studio` all run on it, and every hook uses `style-generic-function`, so plain `defmethod`
+  edits invalidate cached frames and repaint open windows automatically.
+- Unified procedural fill pattern primitive `push-pattern` (`+fill-patterns+`: `:pinstripe`,
+  `:diagonal-stripe`, `:checkerboard`, `:dots`, and `:crosshatch`) on both Metal and Direct3D 11,
+  9-slice scalable image chrome (`make-nine-slice`, `nine-slice-p`, `push-nine-slice`,
+  `context-push-nine-slice`), and declarative chrome tokens in `define-theme` (`:border-width`,
+  `:shadow-style`, `:focus-style`, `:caret-style`, `:surface-pattern`) editable in Theme Designer.
+- The words of a [`tree`](../reference.md#widgets)'s selected row are in the theme's button text
+  colour, as a list box's are, so they can be read where the row is as dark (or as light) as the
+  text. A tree with `:row` still draws its own. So are the words given no `:color` in a
+  [`pressable`](../reference.md#containers) that is `:selected` and has no `:selected-color`.
 - [`divider`](../reference.md#containers) takes `:dash`: `(bolt:divider :dash '(1 2))` is a
   dotted rule, as a receipt's lines are.
 

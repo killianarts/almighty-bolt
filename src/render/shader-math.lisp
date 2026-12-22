@@ -76,5 +76,14 @@ is prepended to the 4-step shadow loop (e.g. \"[unroll] \" for HLSL)."
   if (p.x > 0.0) return 2.0 * cx + arc + 2.0 * cy + radius * atan2(v.y, v.x);
   if (p.y > 0.0) return 4.0 * cx + 2.0 * arc + 2.0 * cy + radius * atan2(-v.x, v.y);
   return 4.0 * cx + 3.0 * arc + 4.0 * cy + radius * atan2(-v.y, -v.x);
+}
+
+// Unpack a secondary RGBA colour stored as a 24-bit integer (6 bits per channel) in extra.
+~afloat4 unpack_extra_color(float extra) {
+  uint packed = uint(extra);
+  return float4(float((packed >> 18u) & 63u),
+                float((packed >> 12u) & 63u),
+                float((packed >> 6u) & 63u),
+                float(packed & 63u)) / 63.0;
 }"
-          qualifier qualifier qualifier qualifier unroll qualifier))
+          qualifier qualifier qualifier qualifier unroll qualifier qualifier))

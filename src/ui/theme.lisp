@@ -14,7 +14,20 @@
            #:+theme-seeds+
            #:+theme-colors+
            #:+theme-sizes+
+           #:+widget-styles+
+           #:+shadow-styles+
+           #:+focus-styles+
+           #:+caret-styles+
+           #:+surface-patterns+
+           #:register-widget-style
+           #:unregister-widget-style
            #:theme-setting
+           #:theme-style
+           #:theme-border-width
+           #:theme-shadow-style
+           #:theme-focus-style
+           #:theme-caret-style
+           #:theme-surface-pattern
            #:theme-color
            #:theme-extra
            #:theme-form
@@ -82,6 +95,7 @@
            #:unpack-color
            #:color-hex
            #:mix-colors
+           #:with-alpha
            #:contrast-ratio
            #:*theme-defined-hook*
            #:*theme*))
@@ -133,7 +147,8 @@
         (core:pack-color (between r1 r2) (between g1 g2) (between b1 b2) (between a1 a2))))))
 
 (defun with-alpha (color alpha)
-  (dpb alpha (byte 8 0) color))
+  "COLOR with its alpha channel replaced by ALPHA (clamped to 0..255)."
+  (dpb (max 0 (min 255 (round alpha))) (byte 8 0) color))
 
 (defun luminance (color)
   "The relative luminance of COLOR, as WCAG defines it: 0 for black, 1 for white."
@@ -192,6 +207,11 @@ is easy to read at 4.5 and above, and large text at 3."
                (push default defaults)
                (push `(,slot ,default :type ,type :read-only t) struct-slots)))
             (:integer
+             (destructuring-bind (default type) rest
+               (push key defaults)
+               (push default defaults)
+               (push `(,slot ,default :type ,type :read-only t) struct-slots)))
+            (:keyword
              (destructuring-bind (default type) rest
                (push key defaults)
                (push default defaults)
@@ -320,6 +340,12 @@ the theme is dark, which some depend on, is from the background and the text.)"
   (:role-font :code-font)
   (:role-font :button-font)
   (:integer :radius 6 (integer 0 100))
+  (:keyword :style :default keyword)
+  (:integer :border-width 1 (integer 0 8))
+  (:keyword :shadow-style :none keyword)
+  (:keyword :focus-style :ring keyword)
+  (:keyword :caret-style :bar keyword)
+  (:keyword :surface-pattern :solid keyword)
   ;; The seed of the sizes, and the sizes worked out from it (+THEME-SIZES+), in points.
   (:spacing :spacing 1)
   (:size :button-padding-x 14)
@@ -337,6 +363,35 @@ the theme is dark, which some depend on, is from the background and the text.)"
   (:size :control-height 22)
   (:size :slider-height 24)
   (:size :progress-height 14))
+
+(defparameter +widget-styles+ (list :default :aqua :system-6 :genera :studio)
+  "The visual styles built-in widgets can be drawn in: :default (flat), :aqua (Mac OS X Aqua),
+:system-6 (classic 1-bit Macintosh System 6), :genera (Symbolics Genera Dynamic Windows), :studio
+(the look of the library's own studio), or any custom style registered with DEFINE-STYLE.")
+
+(defparameter +shadow-styles+ '(:none :soft :hard :stipple)
+  "Elevation shadow styles for the default widget style.")
+
+(defparameter +focus-styles+ '(:ring :glow :marquee :brackets)
+  "Keyboard focus indicator styles for the default widget style.")
+
+(defparameter +caret-styles+ '(:bar :thick :block)
+  "Text caret styles for the default widget style.")
+
+(defparameter +surface-patterns+ '(:solid :pinstripe :checkerboard :dots :crosshatch)
+  "Window background surface patterns for the default widget style.")
+
+(defun register-widget-style (name)
+  "Ensure the keyword style NAME is listed in +WIDGET-STYLES+."
+  (check-type name keyword)
+  (unless (member name +widget-styles+)
+    (setf +widget-styles+ (append +widget-styles+ (list name))))
+  name)
+
+(defun unregister-widget-style (name)
+  "Remove NAME from +WIDGET-STYLES+ (for cleaning up temporary styles in tests)."
+  (setf +widget-styles+ (remove name +widget-styles+))
+  name)
 
 (defparameter +font-roles+ '(:body :label :heading :code :button)
   "What a theme gives a font for: the body of the text, labels (the small words over things),
@@ -452,6 +507,41 @@ are BASE's."
                                          (check-font value key)
                                          value))
                                       ((member key '(:font-size :radius)) (plain key))
+                                      ((eq key :border-width)
+                                       (let ((value (plain key)))
+                                         (unless (and (integerp value) (<= 0 value 8))
+                                           (error ":border-width must be an integer from 0 to 8, not ~s." value))
+                                         value))
+                                      ((eq key :style)
+                                       (let ((value (plain key)))
+                                         (unless (member value +widget-styles+)
+                                           (error "~s is not a widget style; the styles are ~{~s~^, ~}."
+                                                  value +widget-styles+))
+                                         value))
+                                      ((eq key :shadow-style)
+                                       (let ((value (plain key)))
+                                         (unless (member value +shadow-styles+)
+                                           (error "~s is not a shadow style; the styles are ~{~s~^, ~}."
+                                                  value +shadow-styles+))
+                                         value))
+                                      ((eq key :focus-style)
+                                       (let ((value (plain key)))
+                                         (unless (member value +focus-styles+)
+                                           (error "~s is not a focus style; the styles are ~{~s~^, ~}."
+                                                  value +focus-styles+))
+                                         value))
+                                      ((eq key :caret-style)
+                                       (let ((value (plain key)))
+                                         (unless (member value +caret-styles+)
+                                           (error "~s is not a caret style; the styles are ~{~s~^, ~}."
+                                                  value +caret-styles+))
+                                         value))
+                                      ((eq key :surface-pattern)
+                                       (let ((value (plain key)))
+                                         (unless (member value +surface-patterns+)
+                                           (error "~s is not a surface pattern; the patterns are ~{~s~^, ~}."
+                                                  value +surface-patterns+))
+                                         value))
                                       ((eq key :spacing) spacing)
                                       ((assoc key +theme-sizes+)
                                        (cond (value (size-value key value))
@@ -742,6 +832,207 @@ arguments, made once."
   :background (core:pack-color 240 241 245)
   :text (core:pack-color 28 30 38)
   :accent (core:pack-color 40 96 210))
+
+;;; The classic Mac OS X Aqua theme: pinstripe backdrops, glossy gel capsules, pearl buttons,
+;;; sunken white wells, soft blue focus halos, and Lucida Grande typography.
+(define-theme :aqua (:base :light)
+  :style :aqua
+  :background (core:pack-color 232 232 232)
+  :text (core:pack-color 26 26 26)
+  :accent (core:pack-color 34 112 222)
+  :panel (core:pack-color 245 245 247)
+  :dim-text (core:pack-color 92 95 102)
+  :button-text (core:pack-color 255 255 255)
+  :ring (core:pack-color 74 152 247)
+  :field-border (core:pack-color 155 159 166)
+  :field-fill (core:pack-color 255 255 255)
+  :field-invalid (core:pack-color 253 232 232)
+  :field-disabled (core:pack-color 234 236 239)
+  :selection (core:pack-color 181 213 255 215)
+  :caret (core:pack-color 17 17 17)
+  :track (core:pack-color 207 211 218)
+  :thumb (core:pack-color 58 139 242)
+  :row-selected (core:pack-color 39 112 217)
+  :row-hover (core:pack-color 220 235 255)
+  :scrim (core:pack-color 0 0 0 75)
+  :tooltip (core:pack-color 255 252 209)
+  :tooltip-text (core:pack-color 26 26 26)
+  :button (core:pack-color 34 112 222)
+  :button-hover (core:pack-color 53 132 240)
+  :button-pressed (core:pack-color 21 84 181)
+  :button-disabled (core:pack-color 213 216 222)
+  :font-name "Lucida Grande"
+  :font-size 13
+  :heading-font '("Lucida Grande" :weight :bold :size 18)
+  :button-font '("Lucida Grande" :weight :medium :size 13)
+  :code-font '("Menlo" :size 12)
+  :radius 5
+  :button-padding-x 16
+  :button-padding-y 5
+  :field-padding-x 7
+  :field-padding-y 5
+  :row-height 22
+  :control-height 22
+  :slider-height 24
+  :progress-height 14)
+
+;;; Classic Macintosh System 6 (1988-1991): crisp 1-bit black-on-white QuickDraw frames,
+;;; checkerboard stipples, hard offset drop shadows, double-ringed default buttons, and Geneva/Monaco.
+(define-theme :system-6 (:base :light)
+  :style :system-6
+  :background (core:pack-color 255 255 255)
+  :text (core:pack-color 0 0 0)
+  :accent (core:pack-color 0 0 0)
+  :panel (core:pack-color 255 255 255)
+  :dim-text (core:pack-color 85 85 85)
+  :button-text (core:pack-color 255 255 255)
+  :ring (core:pack-color 0 0 0)
+  :field-border (core:pack-color 0 0 0)
+  :field-fill (core:pack-color 255 255 255)
+  :field-invalid (core:pack-color 232 232 232)
+  :field-disabled (core:pack-color 240 240 240)
+  :selection (core:pack-color 198 198 198)
+  :caret (core:pack-color 0 0 0)
+  :track (core:pack-color 255 255 255)
+  :thumb (core:pack-color 0 0 0)
+  :row-selected (core:pack-color 0 0 0)
+  :row-hover (core:pack-color 228 228 228)
+  :scrim (core:pack-color 0 0 0 128)
+  :tooltip (core:pack-color 255 255 255)
+  :tooltip-text (core:pack-color 0 0 0)
+  :button (core:pack-color 0 0 0)
+  :button-hover (core:pack-color 34 34 34)
+  :button-pressed (core:pack-color 0 0 0)
+  :button-disabled (core:pack-color 153 153 153)
+  :font-name "Geneva"
+  :font-size 13
+  :heading-font '("Geneva" :weight :bold :size 18)
+  :button-font '("Geneva" :weight :bold :size 13)
+  :code-font '("Monaco" :size 12)
+  :radius 6
+  :button-padding-x 16
+  :button-padding-y 6
+  :field-padding-x 6
+  :field-padding-y 5
+  :row-height 21
+  :control-height 22
+  :slider-height 24
+  :progress-height 14)
+
+;;; Symbolics Genera (1985-1993): Dynamic Windows monochrome Lisp Machine aesthetic with sharp
+;;; orthogonal double-hairline frames, 50% checkerboard stipple shadows, inverted command bars,
+;;; diamond radio buttons, hollow block cursors, margin scrollbars, and Times/Courier typography.
+(define-theme :genera (:base :light)
+  :style :genera
+  :background (core:pack-color 242 242 238)
+  :text (core:pack-color 0 0 0)
+  :accent (core:pack-color 0 0 0)
+  :panel (core:pack-color 255 255 255)
+  :dim-text (core:pack-color 82 82 78)
+  :button-text (core:pack-color 255 255 255)
+  :ring (core:pack-color 0 0 0)
+  :field-border (core:pack-color 0 0 0)
+  :field-fill (core:pack-color 255 255 255)
+  :field-invalid (core:pack-color 230 230 224)
+  :field-disabled (core:pack-color 236 236 232)
+  :selection (core:pack-color 200 200 194)
+  :caret (core:pack-color 0 0 0)
+  :track (core:pack-color 255 255 255)
+  :thumb (core:pack-color 0 0 0)
+  :row-selected (core:pack-color 0 0 0)
+  :row-hover (core:pack-color 226 226 220)
+  :scrim (core:pack-color 0 0 0 112)
+  :tooltip (core:pack-color 255 255 255)
+  :tooltip-text (core:pack-color 0 0 0)
+  :button (core:pack-color 0 0 0)
+  :button-hover (core:pack-color 38 38 36)
+  :button-pressed (core:pack-color 0 0 0)
+  :button-disabled (core:pack-color 158 158 152)
+  :font-name "Times"
+  :font-size 14
+  :heading-font '("Times" :weight :bold :size 19)
+  :button-font '("Times" :weight :bold :size 13)
+  :code-font '("Courier" :size 13)
+  :radius 0
+  :button-padding-x 14
+  :button-padding-y 5
+  :field-padding-x 6
+  :field-padding-y 5
+  :row-height 21
+  :control-height 22
+  :slider-height 24
+  :progress-height 14)
+
+;;; The look of the studio's own widgets: grey, black and white, hairlines and small corners, what is
+;;; chosen turned the other way round, and the system's fonts. :studio is the dark, :studio-paper the
+;;; light. They are for apps: the studio's own themes are in apps/studio/theme.lisp.
+(define-theme :studio (:base :dark)
+  :style :studio
+  :background "#000000"
+  :text "#ffffff"
+  :accent "#ffffff"
+  :panel "#1e1e1e"
+  :dim-text "#8f8f8f"
+  :button-text "#000000"
+  :ring "#ffffff"
+  :field-border "#565656"
+  :field-fill "#131313"
+  :field-invalid "#e5484d"
+  :field-disabled "#1e1e1e"
+  :selection "#565656"
+  :caret "#ffffff"
+  :track "#2b2b2b"
+  :thumb "#ffffff"
+  :row-selected "#ffffff"
+  :row-hover "#2b2b2b"
+  :scrim "#00000082"
+  :tooltip "#ffffff"
+  :tooltip-text "#000000"
+  :button "#ffffff"
+  :button-hover "#e4e4e4"
+  :button-pressed "#c3c3c3"
+  :button-disabled "#3a3a3a"
+  :font-name "System"
+  :font-size 15
+  :label-font '("System Mono" :size 11 :tracking 0.5 :line-height 14)
+  :heading-font '("System" :weight :medium :size 20 :tracking -0.1 :line-height 24)
+  :code-font '("System Mono" :size 13 :line-height 20)
+  :button-font '("System" :weight :medium :size 13 :tracking 0.65)
+  :radius 4)
+
+(define-theme :studio-paper (:base :light)
+  :style :studio
+  :background "#ffffff"
+  :text "#000000"
+  :accent "#000000"
+  :panel "#f2f2f2"
+  :dim-text "#6c6c6c"
+  :button-text "#ffffff"
+  :ring "#000000"
+  :field-border "#c3c3c3"
+  :field-fill "#ffffff"
+  :field-invalid "#e5484d"
+  :field-disabled "#f2f2f2"
+  :selection "#d2d2d2"
+  :caret "#000000"
+  :track "#e4e4e4"
+  :thumb "#000000"
+  :row-selected "#000000"
+  :row-hover "#e4e4e4"
+  :scrim "#0000005a"
+  :tooltip "#000000"
+  :tooltip-text "#ffffff"
+  :button "#000000"
+  :button-hover "#3a3a3a"
+  :button-pressed "#565656"
+  :button-disabled "#d2d2d2"
+  :font-name "System"
+  :font-size 15
+  :label-font '("System Mono" :size 11 :tracking 0.5 :line-height 14)
+  :heading-font '("System" :weight :medium :size 20 :tracking -0.1 :line-height 24)
+  :code-font '("System Mono" :size 13 :line-height 20)
+  :button-font '("System" :weight :medium :size 13 :tracking 0.65)
+  :radius 4)
 
 (defvar *theme* (find-theme :dark)
   "The theme that what is described, laid out or drawn now is in: bound around a frame's

@@ -426,7 +426,8 @@ with the keyboard on it. `:look :button` draws it in the theme's button colours
 and what is in it in the button's text colour; `:look :plain` (the default)
 draws it on `:color` (the theme's panel colour if none), a little darker or
 lighter under the pointer. Given `:selected`, it is a toggle, drawn on
-`:selected-color` when on, or the theme's selected-row colour if none is given
+`:selected-color` when on, or the theme's selected-row colour if none is given,
+with the words in it that have no `:color` in the button's text colour
 (a toggle that shows it is on by what is in it gives its `:color` again). What is in it that takes presses of its own
 (a button, a field, selectable text) takes them first. To a screen reader it is
 one button (a `:toggle-button` with `:selected` in its state, if it is a toggle)
@@ -780,6 +781,52 @@ The settings (`+theme-settings+`):
   :size 30)`. What it does not give is the role's own, from `:font-name` and
   `:font-size`. The inspector takes one typed as Lisp, read and not evaluated.
 - `:radius`.
+- `:style`, the visual style built-in widgets are drawn in (`+widget-styles+`:
+  `:default`, the flat style; `:aqua`, classic Mac OS X Aqua with pinstripe
+  backdrops, glossy gel capsules, pearl buttons, blue-capped pop-up buttons,
+  sunken wells with soft blue focus halos, diagonal-band progress bars, zebra
+  list boxes, and Aqua scrollbars; `:system-6`, classic 1-bit Macintosh
+  System 6 with checkerboard stipples, hard offset shadows, double-ringed
+  default buttons, X checkboxes, inverted selections, folder tabs,
+  double-bordered dialogs, and arrow-capped scrollbars; `:genera`,
+  Symbolics Genera Dynamic Windows with sharp orthogonal double-hairline frames,
+  checkerboard stipple shadows, corner L-bracket focus indicators, inverted
+  command bars, diamond radio buttons, inset-square checkboxes, hollow block
+  cursors, and arrow-free margin scrollbars; or `:studio`, the look of the
+  library's own studio, with hairline edges, small corners, what is chosen
+  turned the other way round, sliders that are a line with an upright bar,
+  tabs that are words over a line, chevrons, an edge in `:field-invalid` round
+  what is wrong, and soft shadows only under what floats). Read with
+  `(theme-style theme)`. The library ships built-in `:aqua`, `:system-6`,
+  `:genera`, `:studio` (dark) and `:studio-paper` (light) themes alongside
+  `:dark` and `:light`. Declarative chrome tokens let `:default` vary with
+  zero code: `:border-width` (`0` to `8`, default `1`), `:shadow-style`
+  (`+shadow-styles+`: `:none`, `:soft`, `:hard`, or `:stipple`), `:focus-style`
+  (`+focus-styles+`: `:ring`, `:glow`, `:marquee`, or `:brackets`),
+  `:caret-style` (`+caret-styles+`: `:bar`, `:thick`, or `:block`), and
+  `:surface-pattern` (`+surface-patterns+`: `:solid`, `:pinstripe`,
+  `:checkerboard`, `:dots`, or `:crosshatch`).
+- Custom styles are plain CLOS classes inheriting from `default-style`,
+  `aqua-style`, `system-6-style`, `genera-style`, or `studio-style`. Declare
+  one with `(define-style my-look (genera-style))` and customize any chrome
+  hook with a normal `(defmethod paint-... ((style my-look) canvas ...) ...)`;
+  every hook is a `style-generic-function`, so adding or redefining a method
+  automatically invalidates cached frames and repaints open windows. Available
+  hooks: `paint-background`, `paint-focus`, `paint-caret`,
+  `paint-button-chrome`, `paint-field-chrome`, `paint-gutter-chrome`,
+  `paint-slider`, `paint-progress`, `paint-checkbox-indicator`,
+  `paint-radio-indicator`, `paint-switch-control`, `paint-segments-chrome`,
+  `paint-tabs-chrome`, `paint-dropdown-chrome`, `paint-menu-chrome`,
+  `paint-menu-item-chrome`, `paint-scrollbar`, `paint-list-row-chrome`,
+  `paint-tooltip-chrome`, `paint-toast-chrome`, `paint-spinner`,
+  `paint-splitter`, `paint-panel-chrome`, `paint-pressable-chrome`,
+  `paint-popover-chrome`, `paint-dialog-chrome`, `paint-scrim`,
+  `paint-divider`, `paint-tree-focus`, `paint-tree-row`, `style-metric`, and
+  `style-scrollbar-inset`. Style helpers `register-style`, `find-style`,
+  `style-names`, `invalidate-styles`, `with-alpha`, `paint-box-shadows`,
+  `paint-box-border`, `push-pattern` (`+fill-patterns+`), `make-nine-slice`,
+  `nine-slice-p`, `push-nine-slice`, and `context-push-nine-slice` are exported
+  from `almighty-bolt`.
 - `:spacing`, the seed of the sizes: 1 is the sizes the widgets have in `:dark`
   and `:light`, 1.25 a quarter more. A theme that gives it works out the sizes
   again, except those it gives too, each its size at 1 times the spacing, to the
@@ -808,7 +855,8 @@ support custom `:extra` keyword colour plists (accessed with `theme-extra` and
 resolved by `theme-color`), `(spaced size)` scales points by the theme's spacing,
 `(change-theme-setting name key value)` updates a named theme setting,
 `(find-theme name)` is the theme, `(theme-names)` the names there are,
-`(theme-setting theme setting)` one of its values, and `(theme-form theme)` the
+`(theme-setting theme setting)` one of its values, `(theme-style theme)` its widget
+style, and `(theme-form theme)` the
 `define-theme` form that defines it again.
 The theme designer (`apps/theme-designer`,
 `(almighty-bolt-theme-designer:open-designer)`) makes a theme by eye, starting
@@ -853,7 +901,10 @@ that cuts what is in it at its edges cuts it there too. A translucent panel
 shows its shadow through it. In a canvas, `(push-shadow list x y width height
 radius blur color)` draws one, before what casts it, and `(context-push-image
 context list image x y width height &key tint (opacity 1))` draws an image to
-fill the rectangle, tinted as the widget's `:tint` is.
+fill the rectangle, tinted as the widget's `:tint` is. `(push-rounded-gradient
+list x y width height radius top-color bottom-color)` fills a rounded rectangle
+with a vertical linear gradient (the bottom colour quantized to 6 bits per RGBA
+channel).
 
 A `canvas` (`width` and `height` may be `nil` when sized by `:flex` or a container) is an area that you draw in and handle input for. `painter` is called
 with the display list, the context, and the width and height, and draws from the

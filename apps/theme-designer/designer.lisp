@@ -65,8 +65,8 @@
   (remove-if (lambda (setting) (member setting bolt:+theme-seeds+)) bolt:+theme-colors+)
   "The colours a theme works out from its seeds, which can be given instead.")
 
-(defparameter +typed-settings+ '(:font-name :font-size :radius :spacing)
-  "The settings of a design other than its seeds and the colours it gives: its type and size.")
+(defparameter +typed-settings+ '(:font-name :font-size :radius :style :spacing)
+  "The settings of a design other than its seeds and the colours it gives: its type, style and size.")
 
 (defparameter +readability+
   '(("Text on the background" :text :background 4.5)
@@ -111,10 +111,10 @@ so that a grey does not lose its hue), and what its field says, which can be a c
                                                (string-downcase name)))))
     (intern (string-upcase (if (string= clean "") "my-theme" clean)) :keyword)))
 
-(defun design-theme (name base editors changed font-name font-size radius spacing overrides)
-  "The theme the design describes: BASE, with the seeds in CHANGED, the font, its size, the radius
-and the SPACING (a percentage) where they are not BASE's, and the OVERRIDES (a property list of
-settings given)."
+(defun design-theme (name base editors changed font-name font-size radius style spacing overrides)
+  "The theme the design describes: BASE, with the seeds in CHANGED, the font, its size, the radius,
+the widget style and the SPACING (a percentage) where they are not BASE's, and the OVERRIDES (a
+property list of settings given)."
   (let ((base-theme (bolt:find-theme base)))
     (apply #'bolt:make-theme
            :name (theme-keyword name) :base base
@@ -128,6 +128,8 @@ settings given)."
                      (list :font-size font-size))
                    (unless (= radius (bolt:theme-setting base-theme :radius))
                      (list :radius radius))
+                   (unless (eq style (bolt:theme-setting base-theme :style))
+                     (list :style style))
                    (unless (= spacing (spacing-percent base-theme))
                      (list :spacing (/ spacing 100f0)))
                    overrides))))
@@ -135,13 +137,13 @@ settings given)."
 ;;; A design is changed in place (the editors are structures the sliders move), so undo keeps a copy
 ;;; of the whole of it as it was before each step: a list of the design's parts, editors copied.
 
-(defun design-copy (name base editors changed font-name font-size radius spacing overrides)
+(defun design-copy (name base editors changed font-name font-size radius style spacing overrides)
   (list name base (mapcar #'copy-seed-editor editors) (copy-list changed) font-name font-size radius
-        spacing (copy-list overrides)))
+        style spacing (copy-list overrides)))
 
 (defun design-of (theme-name)
   "The design of the theme THEME-NAME, as DESIGN-COPY makes one, with the name NIL: its base (the
-dark or the light theme), its seeds, its type and size, and the other settings it gives."
+dark or the light theme), its seeds, its type, style and size, and the other settings it gives."
   (let* ((theme (bolt:find-theme theme-name))
          (form (bolt:theme-form theme))
          (base (if (member theme-name +bases+)
@@ -154,7 +156,8 @@ dark or the light theme), its seeds, its type and size, and the other settings i
                                        (bolt:theme-setting base-theme seed)))
                      bolt:+theme-seeds+)
           (bolt:theme-setting theme :font-name) (bolt:theme-setting theme :font-size)
-          (bolt:theme-setting theme :radius) (spacing-percent theme)
+          (bolt:theme-setting theme :radius) (bolt:theme-setting theme :style)
+          (spacing-percent theme)
           (unless (member theme-name +bases+)
             (loop :for (key value) :on (cdddr form) :by #'cddr
                   :unless (or (member key bolt:+theme-seeds+) (member key +typed-settings+))
@@ -349,6 +352,7 @@ MAKE-DESIGNER puts them in a window; the studio puts them in panes."
                        (font-name (bolt:theme-setting dark :font-name))
                        (font-size (bolt:theme-setting dark :font-size))
                        (radius (bolt:theme-setting dark :radius))
+                       (style (bolt:theme-setting dark :style))
                        (spacing (spacing-percent dark))
                        (overrides '())
                        ;; What is typed in a row's field, by its setting, while it is not a value.
@@ -371,10 +375,10 @@ MAKE-DESIGNER puts them in a window; the studio puts them in panes."
         (labels ((ensure ()
                    (unless theme
                      (setf theme (design-theme name base editors changed font-name font-size
-                                               radius spacing overrides)))
+                                               radius style spacing overrides)))
                    (unless now
                      (setf now (design-copy name base editors changed font-name font-size radius
-                                            spacing overrides))))
+                                            style spacing overrides))))
                  (changed-by (what)
                    ;; A step that Undo takes back, unless it goes on changing what the last one did;
                    ;; the theme is worked out again for what is drawn after it.
@@ -382,16 +386,17 @@ MAKE-DESIGNER puts them in a window; the studio puts them in panes."
                      (push now undo))
                    (setf redo '()
                          last-edit what
-                         now (design-copy name base editors changed font-name font-size radius spacing
-                                          overrides)
+                         now (design-copy name base editors changed font-name font-size radius style
+                                          spacing overrides)
                          theme nil)
                    (ensure)
                    (bolt:ask-for-frame))
                  (go-to (design)
                    ;; Show DESIGN, a copy from the history, keeping it as it is.
-                   (destructuring-bind (n b e c fn fs r sp o) design
+                   (destructuring-bind (n b e c fn fs r st sp o) design
                      (setf name n base b editors (mapcar #'copy-seed-editor e) changed (copy-list c)
-                           font-name fn font-size fs radius r spacing sp overrides (copy-list o)
+                           font-name fn font-size fs radius r style st spacing sp
+                           overrides (copy-list o)
                            now design last-edit nil theme nil))
                    (clrhash drafts)
                    (ensure)
@@ -406,12 +411,12 @@ MAKE-DESIGNER puts them in a window; the studio puts them in panes."
                      (go-to (pop redo))))
                  (start-from (theme-name)
                    ;; The design of THEME-NAME; one of the bases keeps the name the design has.
-                   (destructuring-bind (n b e c fn fs r sp o) (design-of theme-name)
+                   (destructuring-bind (n b e c fn fs r st sp o) (design-of theme-name)
                      (setf name (or n (if (member theme-name +bases+)
                                           name
                                           (string-downcase (symbol-name theme-name))))
-                           base b editors e changed c font-name fn font-size fs radius r spacing sp
-                           overrides o))
+                           base b editors e changed c font-name fn font-size fs radius r style st
+                           spacing sp overrides o))
                    (clrhash drafts)
                    (changed-by (list :start-from theme-name)))
                  (source-word (key given clear &optional (otherwise "DEFAULT"))
@@ -457,7 +462,7 @@ MAKE-DESIGNER puts them in a window; the studio puts them in panes."
                  (type-part ()
                    (ensure)
                    (bolt:column (:id :type-part :gap 0 :fill t :cross-align :stretch)
-                     (funcall *heading* :type-heading "Type and size" 5)
+                     (funcall *heading* :type-heading "Type and size" 11)
                      (typed-row :font-name "FONT-NAME" font-name (string/= font-name (base-setting :font-name))
                                 (lambda (text) (and (plusp (length (string-trim " " text))) text))
                                 (lambda (text) (setf font-name text))
@@ -471,6 +476,42 @@ MAKE-DESIGNER puts them in a window; the studio puts them in panes."
                                 (lambda (text) (whole-number text 0 40))
                                 (lambda (size) (setf radius size))
                                 (lambda () (setf radius (base-setting :radius))))
+                     (funcall *row* '(:row :style) "STYLE"
+                              (lambda ()
+                                (multiple-value-bind (picked changed)
+                                    (bolt:dropdown bolt:+widget-styles+ style :id :style :style :field
+                                                   :key #'identity
+                                                   :label (lambda (s) (string-upcase (format nil "~s" s)))
+                                                   :labelled-by :key :flex 1)
+                                  (when changed
+                                    (setf style picked)
+                                    (changed-by :style)))
+                                (source-word :style (not (eq style (base-setting :style)))
+                                             (lambda () (setf style (base-setting :style))))))
+                     (typed-row :border-width "BORDER-WIDTH"
+                                (princ-to-string (bolt:theme-setting theme :border-width))
+                                (getf overrides :border-width)
+                                (lambda (text) (whole-number text 0 8))
+                                (lambda (width) (setf (getf overrides :border-width) width))
+                                (lambda () (remf overrides :border-width)))
+                     (dolist (spec `((:shadow-style "SHADOW-STYLE" ,bolt:+shadow-styles+)
+                                     (:focus-style "FOCUS-STYLE" ,bolt:+focus-styles+)
+                                     (:caret-style "CARET-STYLE" ,bolt:+caret-styles+)
+                                     (:surface-pattern "SURFACE-PATTERN" ,bolt:+surface-patterns+)))
+                       (destructuring-bind (key label allowed) spec
+                         (funcall *row* (list :row key) label
+                                  (lambda ()
+                                    (let ((current (bolt:theme-setting theme key)))
+                                      (multiple-value-bind (picked changed)
+                                          (bolt:dropdown allowed current :id key :style :field
+                                                         :key #'identity
+                                                         :label (lambda (s) (string-upcase (format nil "~s" s)))
+                                                         :labelled-by :key :flex 1)
+                                        (when changed
+                                          (setf (getf overrides key) picked)
+                                          (changed-by key)))
+                                      (source-word key (not (null (getf overrides key)))
+                                                   (lambda () (remf overrides key))))))))
                      ;; How much room there is in and round the controls.
                      (typed-row :spacing "SPACING" (format nil "~d%" spacing)
                                 (/= spacing (spacing-percent (bolt:find-theme base)))

@@ -72,7 +72,9 @@ described; NIL, its label's words.")
            ;; Drawn by the app, and called by its label's words.
            (setf (box:box-text row) text)
            (funcall *row-face* item selected))
-          (t (widgets:label text :id :text :font *row-font*)))
+          (t (widgets:label text :id :text :font *row-font*
+                                   ;; On the selected row's colour, as a list box's words are.
+                                   :color (and selected :button-text))))
     (ui:close-box ui)
     pressed))
 

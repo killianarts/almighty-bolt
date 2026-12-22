@@ -147,7 +147,7 @@ has.")
   `(("Helvetica" "Arial") ("Helvetica Neue" "Arial") ("Arial" "Helvetica")
     ("Menlo" ,@*monospaced-families*) ("Monaco" ,@*monospaced-families*)
     ("SF Mono" ,@*monospaced-families*) ("Courier" "Courier New") ("Times" "Times New Roman")
-    ("Lucida Grande" "Segoe UI"))
+    ("Lucida Grande" "Segoe UI") ("Geneva" "Verdana" "Segoe UI"))
   "For a family Windows does not have that macOS does, the families to use instead, the first the
 system has: those whose letters have the same widths (Arial is Helvetica's), or at least the same
 kind (a monospaced one for Menlo). The library's own theme and many apps name macOS's fonts, and a

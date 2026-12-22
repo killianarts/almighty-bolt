@@ -1,6 +1,7 @@
 (defpackage #:almighty-bolt/app-instance
   (:use #:cl)
-  (:local-nicknames (#:clock #:almighty-bolt/clock))
+  (:local-nicknames (#:clock #:almighty-bolt/clock)
+                    (#:image #:almighty-bolt/image))
   (:export #:app-instance
            #:handle-event
            #:*show-frame-errors*
@@ -63,6 +64,7 @@
            #:context-caret-rect
            #:context-push-text
            #:context-push-image
+           #:context-push-nine-slice
            #:context-clipboard-text
            #:context-set-clipboard-text
            #:context-choose-file
@@ -463,6 +465,43 @@ it is drawn as it is, OPACITY (0 to 1) opaque. Returns the command's index.")
   (:method ((context context) display-list image x y width height &key tint opacity)
     (declare (ignore display-list image x y width height tint opacity))
     (error "This context draws no images, which ~s needs." 'context-push-image)))
+
+(defun context-push-nine-slice (context display-list nine-slice x y width height &key tint (opacity 1))
+  "Draw NINE-SLICE (from MAKE-NINE-SLICE) to fill X, Y, WIDTH by HEIGHT by keeping corners unscaled
+and stretching edges and centre. When the box is smaller than the sum of opposite insets, corners
+scale down proportionally so they never overlap."
+  (check-type nine-slice image:nine-slice)
+  (let* ((w (float width 1f0))
+         (h (float height 1f0))
+         (x (float x 1f0))
+         (y (float y 1f0))
+         (l (image:nine-slice-left nine-slice))
+         (r (image:nine-slice-right nine-slice))
+         (top (image:nine-slice-top nine-slice))
+         (b (image:nine-slice-bottom nine-slice))
+         (sx (if (plusp (+ l r)) (min 1f0 (/ (max 0f0 w) (+ l r))) 1f0))
+         (sy (if (plusp (+ top b)) (min 1f0 (/ (max 0f0 h) (+ top b))) 1f0))
+         (dl (* l sx))
+         (dr (* r sx))
+         (dt (* top sy))
+         (db (* b sy))
+         (dcw (max 0f0 (- w dl dr)))
+         (dch (max 0f0 (- h dt db)))
+         (xs (vector x (+ x dl) (+ x dl dcw)))
+         (ws (vector dl dcw dr))
+         (ys (vector y (+ y dt) (+ y dt dch)))
+         (hs (vector dt dch db))
+         (slices (image:nine-slice-slices nine-slice)))
+    (dotimes (row 3)
+      (let ((ry (svref ys row))
+            (rh (svref hs row)))
+        (when (plusp rh)
+          (dotimes (col 3)
+            (let ((rw (svref ws col))
+                  (slice (svref slices (+ (* row 3) col))))
+              (when (and slice (plusp rw))
+                (context-push-image context display-list slice (svref xs col) ry rw rh
+                                    :tint tint :opacity opacity)))))))))
 
 ;;; --- the clipboard, which the host supplies ---
 ;;;

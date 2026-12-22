@@ -29,9 +29,12 @@ struct Instance {
   float parameter;  // the corner radius in points, or a glyph's index in the atlas
   uint color;       // red, green, blue, alpha: a byte each, red in the high byte
   uint kind;        // 0 rectangle, 1 rounded rectangle, 2 glyph, 5 and 6 a glyph turned up or
-                    // down, 7 a shadow, 8 an image, 9 an image tinted, 16 + quarter points a stroke
+                    // down, 7 a shadow, 8 an image, 9 an image tinted, 10 vertical gradient,
+                    // 11 horizontal pinstripe, 12 diagonal wave stripe, 13 checkerboard stipple,
+                    // 16 + quarter points a stroke
   float extra;      // a shadow's blur in points; a dashed stroke's dash and gap in quarter
-                    // points, twelve bits each, the dash low; 0 for the rest
+                    // points, twelve bits each, the dash low; a packed 24-bit RGBA6 colour for
+                    // kinds 10, 11, 12 and 13; 0 for the rest
 };
 
 struct Frame {
@@ -153,6 +156,34 @@ fragment float4 rect_fragment(VertexOut in [[stage_in]],
       float m = fmod(edge_position(in.local, in.half_size, in.radius), period);
       float inside = max(min(m, dash - m), m - period);
       coverage *= clamp(0.5 + inside * in.scale, 0.0, 1.0);
+    } else if (in.kind == 10u) {
+      float t = clamp((in.local.y + in.half_size.y) / max(in.half_size.y * 2.0, 0.0001), 0.0, 1.0);
+      col = mix(col, unpack_extra_color(in.extra), t);
+    } else if (in.kind == 11u) {
+      float py = max(in.local.y + in.half_size.y, 0.0);
+      float m = fmod(py, 2.0);
+      float inside = max(min(m, 1.0 - m), m - 2.0);
+      float stripe = clamp(0.5 + inside * in.scale, 0.0, 1.0);
+      col = mix(col, unpack_extra_color(in.extra), stripe);
+    } else if (in.kind == 12u) {
+      float diag = max(in.local.x + in.half_size.x + in.local.y + in.half_size.y, 0.0);
+      float wave = 0.5 + 0.5 * cos(diag * 0.45);
+      col = mix(col, unpack_extra_color(in.extra), wave);
+    } else if (in.kind == 13u) {
+      float px = floor(max(in.local.x + in.half_size.x, 0.0));
+      float py = floor(max(in.local.y + in.half_size.y, 0.0));
+      float chk = fmod(px + py, 2.0);
+      col = mix(col, unpack_extra_color(in.extra), chk);
+    } else if (in.kind == 14u) {
+      float px = floor(max(in.local.x + in.half_size.x, 0.0));
+      float py = floor(max(in.local.y + in.half_size.y, 0.0));
+      float dot = (fmod(px, 4.0) < 0.5 && fmod(py, 4.0) < 0.5) ? 1.0 : 0.0;
+      col = mix(col, unpack_extra_color(in.extra), dot);
+    } else if (in.kind == 15u) {
+      float px = floor(max(in.local.x + in.half_size.x, 0.0));
+      float py = floor(max(in.local.y + in.half_size.y, 0.0));
+      float grid = (fmod(px, 8.0) < 0.5 || fmod(py, 8.0) < 0.5) ? 1.0 : 0.0;
+      col = mix(col, unpack_extra_color(in.extra), grid);
     }
   }
   float alpha = col.a * coverage;

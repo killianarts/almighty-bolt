@@ -24,9 +24,21 @@
            #:+command-image+
            #:+command-image-tinted+
            #:image-kind-p
+           #:+command-rounded-gradient+
+           #:+command-pinstripe+
+           #:+command-diagonal-stripe+
+           #:+command-checkerboard+
+           #:+command-dots+
+           #:+command-crosshatch+
+           #:+fill-patterns+
            #:push-image
            #:push-rounded-stroke
            #:push-shadow
+           #:push-rounded-gradient
+           #:push-pinstripe
+           #:push-diagonal-stripe
+           #:push-checkerboard
+           #:push-pattern
            #:stroke-width-of
            #:stroke-dash-of
            #:push-clip
@@ -99,6 +111,28 @@ the colour's alpha is how opaque it is drawn (its red, green and blue are not us
 (defconstant +command-image-tinted+ 9
   "An image tinted, as an icon is: its alpha is the coverage of the colour, and its own red, green
 and blue are not used.")
+
+(defconstant +command-rounded-gradient+ 10
+  "A filled rounded rectangle with a vertical linear gradient from its colour (at the top) to the
+secondary colour packed in its extra (6 bits per RGBA channel, exact in a 24-bit float integer).")
+(defconstant +command-pinstripe+ 11
+  "A filled rounded rectangle with alternating 1-point horizontal pinstripes between its colour and
+the secondary colour packed in its extra.")
+(defconstant +command-diagonal-stripe+ 12
+  "A filled rounded rectangle with smooth diagonal wave shading between its colour and the
+secondary colour packed in its extra, as an Aqua progress bar's gel bands have.")
+(defconstant +command-checkerboard+ 13
+  "A filled rounded rectangle with a 1-point alternating checkerboard stipple between its colour and
+the secondary colour packed in its extra, as classic Macintosh System 6 fills use.")
+(defconstant +command-dots+ 14
+  "A filled rounded rectangle with a subtle 4-point dot grid between its colour and the secondary
+colour packed in its extra.")
+(defconstant +command-crosshatch+ 15
+  "A filled rounded rectangle with an 8-point blueprint crosshatch grid between its colour and the
+secondary colour packed in its extra.")
+
+(defparameter +fill-patterns+ '(:pinstripe :diagonal-stripe :checkerboard :dots :crosshatch)
+  "The procedural fill patterns supported by PUSH-PATTERN.")
 
 (declaim (inline image-kind-p))
 (defun image-kind-p (kind)
@@ -245,6 +279,54 @@ clockwise from the left end of its top side, to the nearest quarter point. Retur
 BLUR points (as a design tool's blur: it reaches about BLUR and a half past the rectangle, and 0 is
 the rectangle's sharp edge), in COLOR. Draw it before what casts it. Returns its index."
   (push-command display-list +command-shadow+ x y width height (max 0 radius) color (max 0 blur)))
+
+(defun pack-extra-color (color)
+  "Pack COLOR (32-bit RGBA) into a 24-bit integer (6 bits per channel) stored exactly as a
+single-float for a display-list command's extra field."
+  (declare (type color color))
+  (flet ((to6 (shift)
+           (round (* (ldb (byte 8 shift) color) 63) 255)))
+    (float (logior (ash (to6 24) 18)
+                   (ash (to6 16) 12)
+                   (ash (to6 8) 6)
+                   (to6 0))
+           1f0)))
+
+(defun push-rounded-gradient (display-list x y width height radius top-color bottom-color)
+  "Append a rounded rectangle filled with a vertical linear gradient from TOP-COLOR at its top edge
+to BOTTOM-COLOR at its bottom edge (quantized to 6 bits per channel in extra). Returns its index."
+  (push-command display-list +command-rounded-gradient+ x y width height (max 0 radius)
+                top-color (pack-extra-color bottom-color)))
+
+(defun push-pinstripe (display-list x y width height radius color-a color-b)
+  "Append a rounded rectangle filled with alternating 1-point horizontal pinstripes between COLOR-A
+and COLOR-B (COLOR-B quantized to 6 bits per channel in extra). Returns its index."
+  (push-command display-list +command-pinstripe+ x y width height (max 0 radius)
+                color-a (pack-extra-color color-b)))
+
+(defun push-diagonal-stripe (display-list x y width height radius color-a color-b)
+  "Append a rounded rectangle filled with smooth diagonal wave shading between COLOR-A and COLOR-B
+(COLOR-B quantized to 6 bits per channel in extra). Returns its index."
+  (push-command display-list +command-diagonal-stripe+ x y width height (max 0 radius)
+                color-a (pack-extra-color color-b)))
+
+(defun push-checkerboard (display-list x y width height radius color-a color-b)
+  "Append a rounded rectangle filled with a 1-point checkerboard stipple between COLOR-A and
+COLOR-B (COLOR-B quantized to 6 bits per channel in extra). Returns its index."
+  (push-command display-list +command-checkerboard+ x y width height (max 0 radius)
+                color-a (pack-extra-color color-b)))
+
+(defun push-pattern (display-list pattern x y width height radius color-a color-b)
+  "Append a rounded rectangle filled with procedural PATTERN (one of +FILL-PATTERNS+) blending
+COLOR-A and COLOR-B (COLOR-B quantized to 6 bits per channel in extra). Returns its index."
+  (ecase pattern
+    (:pinstripe (push-pinstripe display-list x y width height radius color-a color-b))
+    (:diagonal-stripe (push-diagonal-stripe display-list x y width height radius color-a color-b))
+    (:checkerboard (push-checkerboard display-list x y width height radius color-a color-b))
+    (:dots (push-command display-list +command-dots+ x y width height (max 0 radius)
+                         color-a (pack-extra-color color-b)))
+    (:crosshatch (push-command display-list +command-crosshatch+ x y width height (max 0 radius)
+                               color-a (pack-extra-color color-b)))))
 
 (defun stroke-width-of (kind)
   "The width in points of the stroke that a command of KIND is, or NIL if it is not one."
@@ -404,6 +486,14 @@ has not room for them."
               (aref ws i) (* (aref ws i) zoom)
               (aref hs i) (* (aref hs i) zoom))
         (cond ((or (glyph-kind-p kind) (image-kind-p kind)))
+              ((or (= kind +command-rounded-gradient+)
+                   (= kind +command-pinstripe+)
+                   (= kind +command-diagonal-stripe+)
+                   (= kind +command-checkerboard+)
+                   (= kind +command-dots+)
+                   (= kind +command-crosshatch+))
+               ;; Extra holds a packed secondary colour, not a size.
+               (setf (aref ps i) (* (aref ps i) zoom)))
               ((> kind +command-rounded-stroke+)
                (multiple-value-bind (dash gap) (stroke-dash-of (aref es i))
                  (when dash

@@ -11,6 +11,7 @@
                     (#:overlays #:almighty-bolt/ui/overlays)
                     (#:inspection #:almighty-bolt/ui/inspection)
                     (#:layout #:almighty-bolt/ui/layout)
+                    (#:style #:almighty-bolt/ui/style)
                     (#:paint #:almighty-bolt/ui/paint))
   (:export #:immediate-app
            #:make-immediate-app
@@ -21,6 +22,7 @@
            #:immediate-app-tree-frame
            #:now
            #:current-context
+           #:push-nine-slice
            #:this-window
            #:ask-for-frame))
 
@@ -66,6 +68,11 @@
   "The context of the frame being built, which measures text: for the code that handles what a
 canvas returned, to turn a point into a place in text."
   (ui:ui-context ui:*ui*))
+
+(defun push-nine-slice (canvas nine-slice x y width height &key tint (opacity 1))
+  "Draw NINE-SLICE into CANVAS at X, Y, WIDTH by HEIGHT using the active frame's context."
+  (core:context-push-nine-slice (current-context) canvas nine-slice x y width height
+                                :tint tint :opacity opacity))
 
 (defun this-window ()
   "The window whose frame is being built, as OPEN-WINDOW returns it: for CLOSE-WINDOW, or for
@@ -132,7 +139,7 @@ counting its children."
   (declare (type box:box box) (optimize (speed 3) (safety 0)))
   (let* ((kind (box:box-kind box))
          (theme-id (the fixnum (theme:theme-id (box:box-theme box))))
-         (h (hash:mix hash:+seed+ theme-id)))
+         (h (hash:mix (hash:mix hash:+seed+ theme-id) (the fixnum (style:style-revision)))))
     (declare (type (unsigned-byte 62) h))
     (setf h (hash:mix h (kind-tag kind)))
     ;; Fast path for pure compositional layout wrappers (zero text/font/border/shadow hashing).
@@ -499,7 +506,9 @@ menu), turned to the other side or moved in where it would go out of the window.
     (cond
       ((null root)
        (incf (immediate-app-accessibility-stamp instance))
-       (core:push-rect list 0 0 width height (theme:theme-background (window-theme context))))
+       (let ((bg-theme (window-theme context)))
+         (style:paint-background (style:find-style (theme:theme-style bg-theme))
+                                 list width height bg-theme)))
       (t
        (let ((same-layout (and (= (ui:ui-last-width ui) width)
                                (= (ui:ui-last-height ui) height)
@@ -521,7 +530,9 @@ menu), turned to the other side or moved in where it would go out of the window.
                (same-paint
                 (core:replace-display-list list (ui:ui-last-list ui)))
                (t
-                (core:push-rect list 0 0 width height (theme:theme-background (box:box-theme root)))
+                (let ((bg-theme (box:box-theme root)))
+                  (style:paint-background (style:find-style (theme:theme-style bg-theme))
+                                          list width height bg-theme))
                 (paint:paint-box ui root context list 0f0 0f0)
                 (loop :for float :across (ui:ui-floats ui)
                       :do (paint:paint-box ui float context list 0f0 0f0))
@@ -634,7 +645,8 @@ error over it (SHOW-FAILURE), and the window goes on: the next frame is made as 
         (t
          (core:with-phase (context core:+phase-update+)
            (compute-hashes ui))
-         (lay-out-and-paint instance context list)
+         (let ((ui:*ui* ui))
+           (lay-out-and-paint instance context list))
          ;; A frame laid out and painted: what failed before is mended. (A build that took input
          ;; and builds again has not got this far.)
          (setf (immediate-app-failure instance) nil)

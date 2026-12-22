@@ -1,7 +1,11 @@
 (defpackage #:almighty-bolt-examples/gallery
   (:use #:cl)
   (:local-nicknames (#:bolt #:almighty-bolt))
-  (:export #:make-gallery))
+  (:export #:make-gallery
+           #:make-aqua-gallery
+           #:make-system-6-gallery
+           #:make-genera-gallery
+           #:make-studio-gallery))
 
 (in-package #:almighty-bolt-examples/gallery)
 
@@ -74,13 +78,15 @@ given by PIXEL, a function of its x and y from 0 to 1."
        (bolt:label ,title :id :title :size 18)
        ,@body)))
 
+(defparameter +gallery-themes+ '("System" "Dark" "Light" "Aqua" "System 6" "Genera" "Studio" "Studio paper"))
+
 (defun note (text id &key live)
   "A line in a dimmer colour, for what a widget returned. LIVE is as for a label."
-  (bolt:label text :id id :size 13 :color +note-color+ :live live))
+  (bolt:label text :id id :size 13 :color :dim-text :live live))
 
 (defun call (text id)
   "How the widget above it is called, TEXT, in a fixed-width face. It can be selected and copied."
-  (bolt:paragraph text :id id :size 12 :font "Menlo" :color +call-color+ :selectable t))
+  (bolt:paragraph text :id id :size 12 :font "Menlo" :color '(:mix :accent :text 0.45) :selectable t))
 
 (defun make-tasks (count)
   (let ((tasks (make-array count)))
@@ -91,8 +97,9 @@ given by PIXEL, a function of its x and y from 0 to 1."
   (format nil "(defun greet (name)~%  \"Say hello to NAME.\"~%  (format t \"Hello, ~~a!~~%\" nam))~%~%(greet \"Ada\")")
   "The code the gallery's code view starts with, whose third line has a mistake in it.")
 
-(defun make-gallery ()
-  (bolt:session-let ((presses 0)
+(defun %make-gallery (initial-theme)
+  (bolt:session-let ((theme-choice initial-theme)
+                   (presses 0)
                    (name "Ada")
                    (fruit-search "")
                    (notes (format nil "Several lines of text.~%Return starts another, and a long line goes on in the next."))
@@ -116,13 +123,28 @@ given by PIXEL, a function of its x and y from 0 to 1."
                    (asking nil)
                    (answer "Not asked yet."))
     (lambda ()
-      (bolt:stack (:id :gallery)
-        (bolt:scroll (:id :page)
-          (bolt:padding (:all 24)
-            (bolt:column (:gap 20)
-              (bolt:label "Widget gallery" :id :heading :size 28)
-              (bolt:paragraph "Every widget and container of almighty-bolt, each with what it gives back under it, and how it is called: its arguments and options, with their defaults. Every widget needs its :id. The calls can be selected and copied. The page is a scroll container; turn the wheel to see the rest."
-                              :id :intro :color +note-color+)
+      (let ((active-theme (case theme-choice
+                            (1 :dark)
+                            (2 :light)
+                            (3 :aqua)
+                            (4 :system-6)
+                            (5 :genera)
+                            (6 :studio)
+                            (7 :studio-paper)
+                            (t (bolt:appearance)))))
+        (bolt:with-theme (active-theme)
+          (bolt:stack (:id :gallery)
+            (bolt:scroll (:id :page)
+              (bolt:padding (:all 24)
+                (bolt:column (:gap 20)
+                  (bolt:row (:id :gallery-header :gap 16 :cross-align :center :fill t)
+                    (bolt:label "Widget gallery" :id :heading :size 28)
+                    (bolt:spacer)
+                    (multiple-value-bind (index changed)
+                        (bolt:choice +gallery-themes+ theme-choice :id :gallery-theme :style :segmented)
+                      (when changed (setf theme-choice index))))
+                  (bolt:paragraph "Every widget and container of almighty-bolt, each with what it gives back under it, and how it is called: its arguments and options, with their defaults. Every widget needs its :id. The calls can be selected and copied. The page is a scroll container; turn the wheel to see the rest."
+                                  :id :intro :color :dim-text)
 
               (bolt:row (:id :first :gap 20 :fill t)
                 (section ("Text" :text)
@@ -269,16 +291,18 @@ given by PIXEL, a function of its x and y from 0 to 1."
                   (call "(bolt:spinner &key id tooltip labelled-by (size 18) (flex 0))" :spinner-call))
                 (section ("Canvas" :drawing)
                   (bolt:label "Click to put a dot" :id :canvas-label)
-                  (let ((shown dots))
+                  (let ((shown dots)
+                        (canvas-bg (bolt:theme-color :field-fill))
+                        (canvas-dot (bolt:theme-color :accent)))
                     (dolist (event (bolt:canvas 280 120
                                                 (lambda (list context width height)
                                                   (declare (ignore context))
                                                   (bolt:push-rounded-rect list 0 0 width height 8
-                                                                          +canvas-color+)
+                                                                          canvas-bg)
                                                   (dolist (dot shown)
                                                     (bolt:push-rounded-rect list (- (car dot) 6)
                                                                             (- (cdr dot) 6) 12 12 6
-                                                                            +dot-color+)))
+                                                                            canvas-dot)))
                                                 :id :canvas :labelled-by :canvas-label))
                       (when (eq (first event) :press)
                         (push (cons (second event) (third event)) dots))))
@@ -292,7 +316,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
               (bolt:row (:id :fifth :gap 20 :fill t)
                 (section ("Lazy list" :lazy)
                   (bolt:paragraph "Ten thousand rows, of which only the ones in the window are built."
-                                  :id :lazy-about :size 13 :color +note-color+)
+                                  :id :lazy-about :size 13 :color :dim-text)
                   (bolt:lazy-list (task tasks :id :tasks :key #'task-id :row-height 28 :height 168)
                     (multiple-value-bind (checked changed)
                         (bolt:checkbox (task-text task) (task-done task) :id :done)
@@ -302,7 +326,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                         :lazy-list-call))
                 (section ("Scroll container" :scrolling)
                   (bolt:paragraph "Anything at all in a window that the wheel moves. This one is inside the page, which scrolls too."
-                                  :id :scroll-about :size 13 :color +note-color+)
+                                  :id :scroll-about :size 13 :color :dim-text)
                   (bolt:scroll (:id :inner :height 150)
                     (bolt:column (:gap 6)
                       (dotimes (i 20)
@@ -312,9 +336,9 @@ given by PIXEL, a function of its x and y from 0 to 1."
               (bolt:row (:id :sixth :gap 20 :fill t)
                 (section ("Containers" :containers)
                   (bolt:paragraph "Rows, columns, padding, panels and center lay things out; a stack puts them on top of each other."
-                                  :id :containers-about :size 13 :color +note-color+)
+                                  :id :containers-about :size 13 :color :dim-text)
                   (bolt:stack (:id :stacked)
-                    (bolt:panel (:id :under :all 0 :color +block-color+)
+                    (bolt:panel (:id :under :all 0 :color :row-hover)
                       (bolt:padding (:left 220 :top 60)))
                     (bolt:padding (:id :over :left 16 :top 20)
                       (bolt:label "On top of the panel" :id :on-top)))
@@ -343,7 +367,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                         :center-call))
                 (section ("Overlays" :overlays)
                   (bolt:paragraph "A popover floats by the widget it belongs to; a dialog keeps the pointer and the keyboard until it is answered; a scrim covers what is under it; a toast says something for a while; and the system's own panels choose files."
-                                  :id :overlay-about :size 13 :color +note-color+)
+                                  :id :overlay-about :size 13 :color :dim-text)
                   (bolt:column (:id :overlay-buttons :gap 8)
                     (when (bolt:button "Show a popover" :id :show-popover)
                       (setf popover t))
@@ -380,10 +404,10 @@ given by PIXEL, a function of its x and y from 0 to 1."
               (bolt:row (:id :seventh :gap 20 :fill t)
                 (section ("Grid" :grids)
                   (bolt:paragraph "Children in columns, filling each row before the next."
-                                  :id :grid-about :size 13 :color +note-color+)
+                                  :id :grid-about :size 13 :color :dim-text)
                   (bolt:grid (:id :cells :columns 3 :gap 6)
                     (dotimes (i 6)
-                      (bolt:panel (:id i :all 8 :color +block-color+)
+                      (bolt:panel (:id i :all 8 :color :row-hover)
                         (bolt:label (format nil "Cell ~d" (1+ i)) :id :cell))))
                   (call "(bolt:grid (&key id (columns 1) (gap 0) row-gap (column-widths :equal) (row-heights :auto) (flex 0) width height min-width min-height max-width max-height) &body body)"
                         :grid-call))
@@ -408,7 +432,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
               (bolt:row (:id :eighth :gap 20 :fill t)
                 (section ("Images and icons" :images)
                   (bolt:paragraph "An image at its own size, and larger; icons are images tinted, so that they follow the theme's colours. One without a :label is decoration, and a screen reader passes over it."
-                                  :id :images-about :size 13 :color +note-color+)
+                                  :id :images-about :size 13 :color :dim-text)
                   (bolt:row (:id :pictures :gap 12 :cross-align :end)
                     (bolt:image +sunset+ :id :sunset :label "A sky from orange to blue")
                     (bolt:image +sunset+ :id :sunset-large :width 180)
@@ -424,7 +448,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
                         :image-call))
                 (section ("Code" :code-section)
                   (bolt:paragraph "Code in the theme's code font, its lines numbered and some of them marked: an error, and the line a press called. A screen reader reads what each mark says."
-                                  :id :code-about :size 13 :color +note-color+)
+                                  :id :code-about :size 13 :color :dim-text)
                   (multiple-value-bind (text changed line)
                       (bolt:code-view code :id :code :width 360 :rows 6
                                            :marks '((3 :field-invalid "NAM is not bound")
@@ -451,4 +475,24 @@ given by PIXEL, a function of its x and y from 0 to 1."
                 (bolt:label "An overlay" :id :dialog-title :size 18)
                 (bolt:paragraph "Press Close, or anywhere outside this panel." :id :dialog-text)
                 (when (bolt:button "Close" :id :close)
-                  (setf overlay nil))))))))))
+                  (setf overlay nil))))))))))))
+
+(defun make-gallery ()
+  "The widget gallery, following the system's appearance (with a switcher at the top)."
+  (%make-gallery 0))
+
+(defun make-aqua-gallery ()
+  "The widget gallery starting in the classic Mac OS X Aqua theme."
+  (%make-gallery 3))
+
+(defun make-system-6-gallery ()
+  "The widget gallery starting in the classic Macintosh System 6 theme."
+  (%make-gallery 4))
+
+(defun make-genera-gallery ()
+  "The widget gallery starting in the Symbolics Genera theme."
+  (%make-gallery 5))
+
+(defun make-studio-gallery ()
+  "The widget gallery starting in the studio's own look."
+  (%make-gallery 6))
