@@ -18,7 +18,7 @@ A GUI library for Common Lisp, on macOS (AppKit and Metal) and Windows (Win32, D
 
 ## Working here
 - ASDF looks only in this tree (see the `REGISTRY` in the `Makefile`), never in `~/common-lisp/`.
-- `make deps` fetches `vendored/` with `vend`, and links `../almighty-bolt-almighty` there. Never delete through a symlink into `vendored/`.
+- `make deps` fetches `vendored/` with `vend`, and links `../almighty-bolt-almighty` there (`.vend-registry` says where `vend` gets it if there is no such checkout). Never delete through a symlink into `vendored/`.
 - The library has no style and no theme. Each design system is a repository of its own beside this one (`almighty-bolt-almighty`, `-aqua`, `-system-6`, `-genera`, `-prototype`) that uses only the public package `almighty-bolt`; the examples, the designers, the benchmarks and the tests here use Almighty. `src/` depends on none, which `scripts/alone.lisp` (part of `make test`) checks by loading the library alone. A change to the styling protocol (`src/ui/style.lisp`) or to `t/support/style-checks.lisp` is tested in all of them.
 - Run one SBCL job at a time. macOS tools are BSD (`sed -i ''`).
 - ASDF takes a compiled file for current unless the source is newer by a whole second, so a source restored from a copy can be loaded as its own mutant. Delete the compiled files (through `asdf:output-files`) before and after a mutation run.

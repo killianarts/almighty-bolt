@@ -78,12 +78,49 @@ below lists them bare.
 ## Getting it
 
 You need a Mac with a GPU that runs Metal, SBCL (2.6 is what this is developed
-on) and `vend`, the tool that fetches the Lisp dependencies into `vendored/`.
+on) and [`vend`](https://github.com/fosskers/vend) (0.4 or later), the tool that
+fetches Lisp dependencies into a project's `vendored/`.
+
+### For your app
+
+`vend` does not know this library, so say where it is, and where the
+[design system](#design-systems) is that your app is drawn in, in a file called
+`.vend-registry` at the root of your project:
+
+```
+almighty-bolt https://github.com/killianarts/almighty-bolt.git
+almighty-bolt-almighty https://github.com/killianarts/almighty-bolt-almighty.git
+```
+
+Name both in your system, and fetch them, with what they need, into `vendored/`
+with `vend get`:
+
+```lisp
+(defsystem "my-app"
+  :depends-on ("almighty-bolt" "almighty-bolt-almighty")
+  ...)
+```
+
+The same lines in `~/.config/vend/registry` are for every project that has no
+`.vend-registry` of its own; `vend` reads one file or the other, never both. It
+fetches the newest version of each, and leaves alone what is in `vendored/`
+already.
+
+Then point ASDF at your project and load it:
+
+```lisp
+(require :asdf)
+(asdf:initialize-source-registry
+ '(:source-registry (:tree "/path/to/my-app/") :ignore-inherited-configuration))
+(asdf:load-system "my-app")
+```
+
+### To try it, or work on it
 
 ```sh
 git clone git@github.com:killianarts/almighty-bolt.git
 cd almighty-bolt
-make deps       # the Almighty design system beside it, and vend get
+make deps       # vend get, with the checkout of Almighty beside this one if there is one
 make test       # compile without warnings, then the integration and end-to-end tests
 make smoke      # opens windows: the REPL check, the hot reload check, run-app, more than one window
 ```
@@ -112,9 +149,6 @@ To use it from a Lisp, point ASDF at the repository (so that it finds
  '(:source-registry (:tree "/path/to/almighty-bolt/") :ignore-inherited-configuration))
 (asdf:load-system "almighty-bolt-examples")
 ```
-
-In your own app's system, depend on the library and on a design system:
-`:depends-on ("almighty-bolt" "almighty-bolt-almighty")`.
 
 [docs/getting-started.md](docs/getting-started.md) takes you from here to a
 to-do list, with Emacs and Sly.
@@ -219,12 +253,13 @@ options of each, `:flex` and `:labelled-by` are in
 ## Design systems
 
 A design system has a style, which draws every widget, and themes in it. Each is
-a project of its own; put it where ASDF finds it, and load it with your app:
+a project of its own; add it to your app's [`.vend-registry`](#for-your-app) and
+to what your system depends on:
 
 - [`almighty-bolt-almighty`](https://github.com/killianarts/almighty-bolt-almighty): glossy, square faces
   on whatever can be pressed, in a light theme, a dark one, and Almighty Lisp's
   blue and yellow. It is the one the library's own examples and tools use, and
-  `make deps` puts it in `vendored/`.
+  its `make deps` fetches it.
 - [`almighty-bolt-aqua`](https://github.com/killianarts/almighty-bolt-aqua): Mac OS X's first look,
   pinstripes and gel.
 - [`almighty-bolt-system-6`](https://github.com/killianarts/almighty-bolt-system-6): the Macintosh in
@@ -319,7 +354,8 @@ Anything on your machine that can connect to the port can work the app, so leave
 it off in an app whose buttons you would not let any program press. The
 [reference](docs/reference.md#the-machine-interface) has the calls, and the nine
 tools and how to point an MCP client at the server
-([MCP server](docs/reference.md#the-mcp-server)).
+([MCP server](docs/reference.md#the-mcp-server)). In an app
+of your own, `vend get com.inuoe.jzon` fetches what it needs.
 
 ## Roadmap
 

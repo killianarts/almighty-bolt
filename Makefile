@@ -9,28 +9,27 @@ REGISTRY = --eval '(require :asdf)' \
 HEAP =
 SBCL_APP = sbcl $(HEAP) --noinform --disable-debugger --no-sysinit --no-userinit
 
-# What the library needs, and the design system that its examples, its designers and its tests are drawn
-# in, almighty-bolt-almighty: the checkout beside this one, if there is one, so that a change to it is
-# seen here at once, or else a clone. The design system comes first, as vend looks for every system that
-# is named here.
-deps:
-	mkdir -p vendored
-	@[ -e vendored/almighty-bolt-almighty ] || if [ -d ../almighty-bolt-almighty ]; \
-	then ln -s ../../almighty-bolt-almighty vendored/almighty-bolt-almighty; \
-	else git clone https://github.com/killianarts/almighty-bolt-almighty.git vendored/almighty-bolt-almighty; fi
-	$(MAKE) third-party
-
-# Only what others wrote. A design system's own make deps runs this, in the library it has fetched.
 # vend stops on float-features naming a system only DotCL needs (dotcl-float).
 # The converter guide's remedy is to take it out of the vendored .asd and go on.
-# vend also stops on a system it does not know, and here the examples and the tests name
-# almighty-bolt-almighty. Where that is not in vendored/, as in a design system's clone of the library, an
-# empty system stands in for it while vend runs.
+VEND_GET = vend get || { sed -i '' 's/ (:feature :dotcl (:require :dotcl-float))//' vendored/float-features/float-features.asd && vend get; }
+
+# What the library needs, and the design system that its examples, its designers and its tests are drawn
+# in, almighty-bolt-almighty: the checkout beside this one, if there is one, so that a change to it is
+# seen here at once. If there is none, vend clones it, from where .vend-registry says (vend 0.4 or later).
+deps:
+	mkdir -p vendored
+	@[ -e vendored/almighty-bolt-almighty ] || [ ! -d ../almighty-bolt-almighty ] || \
+	  ln -s ../../almighty-bolt-almighty vendored/almighty-bolt-almighty
+	$(VEND_GET)
+
+# Only what others wrote. The make deps of a design system and of the studio runs this, in the library it
+# has fetched. An empty system stands in for almighty-bolt-almighty while vend runs, as a clone of it here
+# would be a second one in the tree of the studio, and in that of Almighty itself.
 third-party:
 	@stand=; if [ ! -e vendored/almighty-bolt-almighty ]; then \
 	  stand=vendored/almighty-bolt-almighty; mkdir -p $$stand && \
 	  echo '(defsystem "almighty-bolt-almighty")' > $$stand/almighty-bolt-almighty.asd || exit 1; fi; \
-	vend get || { sed -i '' 's/ (:feature :dotcl (:require :dotcl-float))//' vendored/float-features/float-features.asd && vend get; }; \
+	$(VEND_GET); \
 	status=$$?; \
 	[ -z "$$stand" ] || { rm $$stand/almighty-bolt-almighty.asd && rmdir $$stand; }; \
 	exit $$status

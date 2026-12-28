@@ -137,6 +137,8 @@ After:
 (bolt:with-theme (:almighty-dark) ...)
 ```
 
+- To fetch the library and a design system with `vend get`, say where they are in a `.vend-registry`:
+  see [For your app](../../README.md#for-your-app).
 - The first design system loaded gives windows their themes, light and dark as the system is.
   [`set-window-themes`](../reference.md#themes) says otherwise, and `window-theme` says which they are.
 - `define-theme` and `make-theme` start from nothing unless they are given a `:base`. Such a theme has

@@ -20,7 +20,7 @@ In the REPL, point ASDF at the repository and load the examples:
 (asdf:load-system "almighty-bolt-examples")
 ```
 
-The examples load a design system too, `almighty-bolt-almighty`, which `make deps` put in `vendored/`: the library has no look of its own. The system of your own app depends on both, `:depends-on ("almighty-bolt" "almighty-bolt-almighty")`, or on the library and [another](../README.md#design-systems).
+The examples load a design system too, `almighty-bolt-almighty`, which `make deps` put in `vendored/`: the library has no look of its own. The system of your own app depends on both, `:depends-on ("almighty-bolt" "almighty-bolt-almighty")`, or on the library and [another](../README.md#design-systems). [For your app](../README.md#for-your-app) says how to fetch both into a project of your own with `vend`.
 
 ## 2. Open a window
 

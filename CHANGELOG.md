@@ -38,7 +38,7 @@ are not listed.
 - **Breaking:** `define-theme` and `make-theme` have no base unless they are given one (it was `:dark`). A theme with none has to give `:background`, `:text`, `:accent` and `:style`.
 - **Breaking:** `app-pane`'s `:appearance` is `:light` or `:dark`, and no longer the name of a theme: that is `:theme`. The canvas of the GUI designer's parts takes `:theme` for `:appearance`.
 - The widget gallery's dropdown has every theme that is loaded, and the theme designer starts from any of them.
-- `make deps` also puts `almighty-bolt-almighty` in `vendored/`, for the examples, the designers and the tests.
+- `make deps` also puts `almighty-bolt-almighty` in `vendored/`, for the examples, the designers and the tests, and needs `vend` 0.4 or later. The README says how to fetch the library and a design system into an app with `vend get`.
 
 ### Deprecated
 
