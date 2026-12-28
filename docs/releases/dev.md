@@ -65,7 +65,12 @@ Links to reference documentation: [`symbol`](../reference/page.md#symbol).
   under the pointer, held or has the keyboard. It has colors that cannot be worked out from a theme's
   `:text` and `:panel`, and names them in its `:extra`; your own themes in this style
   [can too](../reference.md#the-extra-colors-of-almighty). They are not worked out from the seeds, so a theme
-  based on `:almighty-lisp` that changes `:accent` must also change the face colors. `:studio` draws them as the studio draws its own
+  based on `:almighty-lisp` that changes `:accent` must also change the face colors. `:almighty-dark` is the
+  style in the dark: a page that is nearly black, glossy gray faces with light words, and pale faces with dark
+  words for what is primary or chosen. It is a theme to choose, not what the system's dark appearance
+  gives, which is still `:dark`. A theme of your own can do the same with a light `:face-text`: its faces then
+  have less light on them, and the words on primary and chosen faces are its `:button-text`. New `:face-small`
+  colors are for handles a few points wide. `:studio` draws them as the studio draws its own
   (hairline edges, small corners, inverted selections, line sliders, underlined tabs, and
   red-edged invalid fields), dark in the `:studio` theme and light in `:studio-paper`.
   [`push-rounded-gradient`](../reference.md#canvas) draws vertical rounded-rectangle gradients on

@@ -29,19 +29,34 @@
   "True if THEME has words of another color on faces than on the page."
   (and (genera:extra-color :face-text nil theme) t))
 
-(defun other-words (&optional (theme theme:*theme*))
-  "The color for words on what WORDS-ON-FACES cannot be read on."
-  (if (faces-apart-p theme) (genera:ink theme) (genera:paper theme)))
+(defun words-on-chosen (&optional (theme theme:*theme*))
+  "The color of words and marks on the faces of what is primary or chosen, in a theme with a :FACE-TEXT:
+the theme's own for words on its buttons."
+  (theme:theme-button-text theme))
 
 (defun words-on (color &optional (theme theme:*theme*))
-  "What reads better on COLOR, one of the application's own: WORDS-ON-FACES or OTHER-WORDS."
-  (let ((words (words-on-faces theme)) (other (other-words theme)))
-    (if (> (theme:contrast-ratio color other) (theme:contrast-ratio color words)) other words)))
+  "What reads best on COLOR, one of the application's own: WORDS-ON-FACES or, if it is not enough, what the
+theme has for words on something else."
+  (let ((best (words-on-faces theme)))
+    (dolist (other (if (faces-apart-p theme)
+                       (list (genera:ink theme) (words-on-chosen theme))
+                       (list (genera:paper theme)))
+                   best)
+      (when (> (theme:contrast-ratio color other) (theme:contrast-ratio color best))
+        (setf best other)))))
+
+(defun dark-p (words)
+  "True if WORDS, a color, reads better on white than on black."
+  (> (theme:contrast-ratio words +white+) (theme:contrast-ratio words #x000000FF)))
 
 (defun dark-words-p ()
-  "True if the words on the theme's faces read better on white than on black."
-  (let ((words (words-on-faces)))
-    (> (theme:contrast-ratio words +white+) (theme:contrast-ratio words #x000000FF))))
+  "True if the words on the theme's faces are dark."
+  (dark-p (words-on-faces)))
+
+(defun dark-faces-p ()
+  "True if the theme has dark faces with light words, and pale ones with dark words for what is primary or
+chosen: its :FACE-TEXT is light."
+  (and (faces-apart-p) (not (dark-words-p))))
 
 (defun light-color (&optional (enabled t))
   "The light on a face: white, or where the words on it are light, the theme's paper, so that they can be
@@ -70,12 +85,12 @@ leaves what has it light, or as dark as the theme's words; a color is drawn as i
         color))))
 
 (defun words-on-button (&optional (theme theme:*theme*))
-  "The color of words on the button color of THEME: that of its words on any face, if it has one, or else
-its color for them, or if that cannot be read there, its ink or its paper, whichever is easier to read."
+  "The color of words on the button color of THEME: its color for them, or if that cannot be read there and
+the theme does not say what colors its faces have, its ink or its paper, whichever is easier to read."
   (let ((color (or (button-color theme) (genera:ink theme)))
         (words (theme:theme-button-text theme)))
     (flet ((contrast (words) (theme:contrast-ratio words color)))
-      (cond ((faces-apart-p theme) (words-on-faces theme))
+      (cond ((faces-apart-p theme) (words-on-chosen theme))
             ((>= (contrast words) 3) words)
             ((> (contrast (genera:ink theme)) (contrast (genera:paper theme))) (genera:ink theme))
             (t (genera:paper theme))))))
@@ -113,10 +128,38 @@ its color for them, or if that cannot be read there, its ink or its paper, which
 255 for paper, and how much of the light there is in the gloss and in the lip, and of the shade in the
 foot (or, pressed, along the head and the side).")
 
-(defun tone-row (tone state)
-  "What +TONES+ has for TONE in STATE, or for TONE at rest if it has none."
-  (let ((rows (rest (assoc tone +tones+))))
+(defparameter +dark-lights+
+  '((:light
+     (:normal   0.10 0.24 0.35 0.15 0.06)
+     (:hover    0.08 0.32 0.35 0.15 0.06)
+     (:pressed  0.08 0.16 0.45)
+     (:disabled 0.03 0.06 0.15 0.03 0.03))
+    (:held
+     (:normal   0.07 0.16 0.35 0.15 0.06))
+    (:small
+     (:normal   0.10 0.24 0.35 0.15 0)
+     (:hover    0.14 0.32 0.35 0.15 0)
+     (:disabled 0.03 0.06 0.15 0.03 0))
+    (:primary
+     (:normal   0.30 0.30 0.20 0.50 0.20)
+     (:hover    0.50 0.60 0.20 0.50 0.20)
+     (:pressed  0.30 0.30 0.25)
+     (:disabled 0.03 0.06 0.15 0.03 0.03))
+    (:ink
+     (:normal   0.20 0.20 0.20 0.50 0)
+     (:pressed  0.14 0.14 0.25)
+     (:disabled 0.03 0.06 0.15 0.03 0)))
+  "The light on the faces of a theme with dark ones, where as much as +TONES+ has would leave them gray and
+their words hard to read: how much there is of the light in the gloss and in the lip, of the shade, and of
+the light in the glints at the left and at the right, which a pressed face has not.")
+
+(defun row-of (table tone state)
+  "What TABLE has for TONE in STATE, or for TONE at rest if it has none."
+  (let ((rows (rest (assoc tone table))))
     (rest (or (assoc state rows) (assoc :normal rows)))))
+
+(defun tone-row (tone state)
+  (row-of +tones+ tone state))
 
 (defparameter +face-colors+
   (let ((light '((:normal   :face-light-top :face-light-foot)
@@ -124,7 +167,11 @@ foot (or, pressed, along the head and the side).")
                  (:pressed  :face-light-pressed-top :face-light-pressed-foot)
                  (:disabled :face-light-disabled-top :face-light-disabled-foot))))
     `((:light ,@light)
-      (:small ,@light)
+      ;; Something so small can be of a gray of its own, where it would be lost in that of a button.
+      (:small
+       (:normal   (:face-small-top :face-light-top) (:face-small-foot :face-light-foot))
+       (:hover    (:face-small-hover-top :face-light-hover-top) (:face-small-hover-foot :face-light-hover-foot))
+       (:disabled :face-light-disabled-top :face-light-disabled-foot))
       (:primary
        (:normal   :face-primary-top :face-primary-foot)
        (:hover    :face-primary-hover-top :face-primary-hover-foot)
@@ -137,14 +184,15 @@ foot (or, pressed, along the head and the side).")
        (:pressed  :face-ink-pressed-top :face-ink-pressed-foot)
        (:disabled :face-ink-disabled-top :face-ink-disabled-foot))))
   "The names in a theme's :EXTRA of the colors of the top and the foot of a face, by tone and state, for a
-theme whose faces are not between its ink and its paper.")
+theme whose faces are not between its ink and its paper. Of a list of names, the first that it has.")
 
 (defun face-colors (tone state)
   "What the theme's :EXTRA has for the top and the foot of a face of TONE in STATE, or as TONE-ROW does, of
 TONE at rest: two colors, either NIL if it has none."
-  (let ((rows (rest (assoc tone +face-colors+))))
-    (destructuring-bind (top foot) (rest (or (assoc state rows) (assoc :normal rows)))
-      (values (genera:extra-color top) (genera:extra-color foot)))))
+  (flet ((own (names)
+           (some #'genera:extra-color (if (listp names) names (list names)))))
+    (destructuring-bind (top foot) (row-of +face-colors+ tone state)
+      (values (own top) (own foot)))))
 
 (defun tone-colors (tone state top foot)
   "The colors of the top and the foot of a face: the theme's own, or worked out from how light they are."
@@ -167,7 +215,8 @@ the theme says itself what colors a face of TONE has."
 
 (defun own-colors (color state)
   "The colors of the top and the foot of a face of the application's own COLOR."
-  (let ((ink (words-on-faces)))
+  ;; What darkens it is the color of words, unless that is light.
+  (let ((ink (if (dark-faces-p) (shade 1) (words-on-faces))))
     (ecase state
       (:normal (values color (theme:mix-colors color ink 0.05)))
       (:hover (let ((lit (theme:mix-colors color (shine 1) 0.15)))
@@ -175,7 +224,8 @@ the theme says itself what colors a face of TONE has."
       (:pressed (values (theme:mix-colors color ink 0.14) (theme:mix-colors color ink 0.07)))
       ;; Words that are not enabled are dim, for the page: they could not be read on the color itself.
       (:disabled (let ((faded (if (faces-apart-p)
-                                  (theme:mix-colors color (theme:theme-button-disabled theme:*theme*) 0.75)
+                                  (theme:mix-colors color (theme:theme-button-disabled theme:*theme*)
+                                                    (if (dark-faces-p) 0.85 0.75))
                                   color)))
                    (values faded faded))))))
 
@@ -218,38 +268,53 @@ glints."
         (core:push-rect canvas left (- bottom 2f0) across 2f0 (shine lip light))))
     (shade-inside canvas x y w h head :dark dark)))
 
+(defun face-light (tone state color)
+  "The light on a face of TONE in STATE, or of COLOR lit as TONE is: how much of it there is in the gloss
+and in the lip, how much of the shade, how much of the light in the glint at the left and in that at the
+right, and the color of the shade."
+  (if (dark-faces-p)
+      (destructuring-bind (gloss lip shade &optional (glint 0) (far-glint 0)) (row-of +dark-lights+ tone state)
+        ;; On a dark color there is little as it is.
+        (values (if (and color (eq tone :primary)) (* gloss 0.4) gloss) lip shade glint far-glint (shade 1)))
+      (destructuring-bind (gloss lip shade) (cddr (tone-row tone state))
+        ;; Navy in the shade of yellow is a dirty green, so a face like that can have a brown of its own.
+        (let ((warm (and (null color) (not (eq state :disabled)) (member tone '(:primary :ink))
+                         (genera:extra-color :shade-warm)))
+              (own (and (null color) (face-colors tone state))))
+          ;; White shows more on a color than on a gray that is nearly white itself: with all of the gloss,
+          ;; the upper part of the face would look like another color.
+          (values (if color (* gloss 0.4) gloss)
+                  lip
+                  (cond ((null warm) shade) ((eq state :pressed) 0.40) (t 0.35))
+                  ;; Little shows of it on ink.
+                  (if (and (eq tone :ink) (not own)) 0.15 0.5)
+                  (if (member tone '(:ink :small)) 0 0.2)
+                  (or warm (shade 1)))))))
+
 (defun draw-face (canvas x y w h tone state &key color)
   "A face of TONE in STATE (:normal, :hover, :pressed or :disabled), or of COLOR lit as TONE is."
-  (destructuring-bind (top foot gloss lip shade) (tone-row tone state)
+  (destructuring-bind (top foot &rest light) (tone-row tone state)
+    (declare (ignore light))
     (multiple-value-bind (top foot)
         (if color (own-colors color state) (tone-colors tone state top foot))
-      (core:push-rounded-gradient canvas x y w h 0f0 top foot))
-    ;; White shows more on a color than on a gray that is nearly white itself: with all of the gloss, the
-    ;; upper part of the face would look like another color.
-    (when color
-      (setf gloss (* gloss 0.4)))
+      (core:push-rounded-gradient canvas x y w h 0f0 top foot)))
+  (multiple-value-bind (gloss lip shade glint far-glint dark) (face-light tone state color)
     (let* ((enabled (not (eq state :disabled)))
-           (own (and (null color) (face-colors tone state)))
-           (light (light-color enabled))
-           ;; Navy in the shade of yellow is a dirty green, so a face like that can have a brown of its own.
-           (warm (and (null color) enabled (member tone '(:primary :ink))
-                      (genera:extra-color :shade-warm)))
-           (dark (or warm (shade 1))))
-      (when warm
-        (setf shade (if (eq state :pressed) 0.40 0.35)))
+           (light (light-color enabled)))
       (core:push-rounded-stroke canvas x y w h 0f0 1f0 (outline-color enabled))
       (if (eq state :pressed)
           (light-sunken canvas x y w h :gloss gloss :lip lip :head shade :light light :dark dark)
           (light-raised canvas x y w h :gloss gloss :lip lip :foot shade :light light :dark dark
-                                       ;; Little shows of it on ink.
-                                       :glint (if (and (eq tone :ink) (not own)) 0.15 0.5)
-                                       :far-glint (if (member tone '(:ink :small)) 0 0.2)
+                                       :glint glint :far-glint far-glint
                                        :thick (if (eq tone :small) 1f0 2f0))))))
 
 (defun tone-for (color)
-  "The tone that lights COLOR: that of what is dark, if OTHER-WORDS show on it better than what is on
-faces does."
-  (if (= (words-on color) (words-on-faces)) :light :ink))
+  "The tone that lights COLOR: that of what is dark, if other words show on it better than those on faces
+do. Where faces are dark, that is as what is primary is lit, if the words on it are dark."
+  (let ((words (words-on color)))
+    (cond ((dark-faces-p) (if (dark-p words) :primary :light))
+          ((= words (words-on-faces)) :light)
+          (t :ink))))
 
 (defun draw-primary-face (canvas x y w h state)
   "The face of a primary button in STATE: in the theme's button color, if that is a color."
@@ -341,12 +406,14 @@ that is pressed has its shade at the top, so its words are lower."
 
 (defun mark-color (enabled)
   "The color of what says that something is on: the mark in a box, the track of a switch."
-  (or (and enabled (not (faces-apart-p)) (button-color)) (face-words-color enabled)))
+  (cond ((not enabled) (words-color nil))
+        ((faces-apart-p) (words-on-chosen))
+        (t (or (button-color) (words-on-faces)))))
 
 (defmethod style:style-button-text ((style almighty-style) theme)
-  (cond ((faces-apart-p theme) (words-on-faces theme))
-        ((button-color theme) (words-on-button theme))
-        (t (call-next-method))))
+  (if (or (faces-apart-p theme) (button-color theme))
+      (words-on-button theme)
+      (call-next-method)))
 
 (defmethod style:style-pressable-text ((style almighty-style) theme outside &key color selected (enabled t))
   "What reads on the face that PAINT-PRESSABLE-CHROME draws, in a theme whose words on faces are not those
@@ -470,7 +537,10 @@ on its page. A toggle that is on keeps its color when it is not enabled, so its 
     (when focused
       (style:paint-focus style canvas x y size size :radius 0f0))
     (if ticked
-        (values t (if enabled (words-on-button) (words-color nil)))
+        ;; Among dark faces that of a ticked box is pale when it is not enabled too.
+        (values t (cond (enabled (words-on-button))
+                        ((dark-faces-p) (words-on-chosen))
+                        (t (words-color nil))))
         (values nil nil))))
 
 (defun draw-diamond-face (canvas cx cy radius levels keys)
@@ -562,7 +632,9 @@ if the theme's :EXTRA has those that KEYS name."
                (top (ffloor (- middle 7.5f0))))
            (core:push-rect canvas x (- middle 0.5f0) w 1f0 color)
            (core:push-rect canvas x (- middle 1f0) (max 0f0 (- at x)) 2f0
-                           (if enabled (genera:extra-color :secondary (mark-color t)) color))
+                           (cond ((not enabled) color)
+                                 ((faces-apart-p) (genera:extra-color :secondary color))
+                                 (t (genera:extra-color :secondary (mark-color t)))))
            ;; It has no darker face to be held by.
            (draw-face canvas left top 5f0 15f0 :small (if (eq state :pressed) :normal state))
            (when focused
@@ -621,7 +693,9 @@ if the theme's :EXTRA has those that KEYS name."
   (core:push-rounded-gradient canvas x y w h 0f0 (genera:extra-color :menu-top (gray #xF6))
                               (genera:extra-color :menu-foot (gray #xEC)))
   (core:push-rounded-stroke canvas x y w h 0f0 1f0 (genera:outline))
-  (light-raised canvas x y w h :lip 0.8 :foot 0.2))
+  (if (dark-faces-p)
+      (light-raised canvas x y w h :lip 0.32 :foot 0.35 :glint 0.15 :far-glint 0.06)
+      (light-raised canvas x y w h :lip 0.8 :foot 0.2)))
 
 (defmethod style:paint-menu-item-chrome ((style almighty-style) canvas x y w h &key highlighted)
   (when highlighted

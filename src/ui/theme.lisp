@@ -1034,6 +1034,71 @@ arguments, made once."
            :slider-stipple "#182d6b" :progress-stipple "#1a3279"
            :field-invalid-stipple "#4a2e55" :field-invalid-border "#ff6468"))
 
+;;; The Almighty style in the dark, in grays that lean a little to blue: a page that is nearly black,
+;;; gray faces with light words on what can be pressed, and pale faces with dark words on what is primary or
+;;; chosen. The words on faces (:face-text) are light, which is what makes the style light them as dark ones.
+(define-theme :almighty-dark (:base :almighty)
+  :background "#191b21"
+  :text "#f7fafe"
+  :accent "#f7fafe"
+  :panel "#22252c"
+  :dim-text "#afb4be"
+  :button-text "#0c0d11"
+  :ring "#ffffff"
+  :field-border "#000000"
+  :field-fill "#0c0d11"
+  :field-invalid "#3b3f49"
+  :field-disabled "#1e2026"
+  :selection "#515660"
+  :caret "#ffffff"
+  :track "#0c0d11"
+  :thumb "#f7fafe"
+  :row-selected "#f7fafe"
+  :row-hover "#3b3f49"
+  :scrim "#00000099"
+  :tooltip "#0c0d11"
+  :tooltip-text "#f7fafe"
+  :button "#f7fafe"
+  :button-hover "#ffffff"
+  :button-pressed "#c7ccd6"
+  :button-disabled "#3b3f49"
+  :extra '(;; Lines and words.
+           :line "#000000" :rule "#d7dce6" :secondary "#f7fafe" :face-text "#f7fafe"
+           ;; Light and shade.
+           :light "#ffffff" :shade "#000000" :well-shade "#000000"
+           :groove "#000000ab" :groove-lit "#ffffff33"
+           :track-shade "#0000008c" :track-shade-soft "#00000040"
+           :diamond-shade "#00000052" :diamond-shade-soft "#00000014"
+           ;; Faces: the top of each and its foot.
+           :face-light-top "#474c56" :face-light-foot "#363a44"
+           :face-light-hover-top "#575c66" :face-light-hover-foot "#474c56"
+           :face-light-pressed-top "#1b1d23" :face-light-pressed-foot "#272a32"
+           :face-light-disabled-top "#272a32" :face-light-disabled-foot "#21232a"
+           :face-primary-top "#dde2ec" :face-primary-foot "#c6cbd5"
+           :face-primary-hover-top "#f0f5fb" :face-primary-hover-foot "#dbe0ea"
+           :face-primary-pressed-top "#adb2bc" :face-primary-pressed-foot "#c0c5cf"
+           :face-primary-disabled-top "#2b2e36" :face-primary-disabled-foot "#24272e"
+           :face-held-top "#8b909a" :face-held-foot "#70757f"
+           :face-ink-top "#ebf0f7" :face-ink-foot "#d3d8e2"
+           :face-ink-pressed-top "#b6bbc5" :face-ink-pressed-foot "#c7ccd6"
+           :face-ink-disabled-top "#757a84" :face-ink-disabled-foot "#676c76"
+           ;; Handles a few points wide, lighter than a button to stand out from the page.
+           :face-small-top "#757a84" :face-small-foot "#5e636d"
+           :face-small-hover-top "#999ea8" :face-small-hover-foot "#7f848e"
+           :menu-top "#3f444e" :menu-foot "#2f323b"
+           ;; The diamonds of radio buttons: top, above the middle, below it, and foot.
+           :diamond-top "#818690" :diamond-upper "#6e737d" :diamond-lower "#555a64" :diamond-foot "#494e58"
+           :diamond-chosen-top "#fafdff" :diamond-chosen-upper "#f0f5fb"
+           :diamond-chosen-lower "#d9dee8" :diamond-chosen-foot "#c7ccd6"
+           :diamond-pressed-top "#adb2bc" :diamond-pressed-upper "#b6bbc5"
+           :diamond-pressed-lower "#cbd0da" :diamond-pressed-foot "#d3d8e2"
+           :diamond-disabled-top "#292c34" :diamond-disabled-upper "#272a32"
+           :diamond-disabled-lower "#22252c" :diamond-disabled-foot "#21232a"
+           ;; Checkerboards: what is stippled over the page, :panel or :field-invalid; a track has both.
+           :page-stipple "#16181d" :track-fill "#191b21" :track-stipple "#07070a"
+           :slider-stipple "#0e0f13" :progress-stipple "#111217"
+           :field-invalid-stipple "#16181d" :field-invalid-border "#afb4be"))
+
 ;;; The look of the studio's own widgets: grey, black and white, hairlines and small corners, what is
 ;;; chosen turned the other way round, and the system's fonts. :studio is the dark, :studio-paper the
 ;;; light. They are for apps: the studio's own themes are in apps/studio/theme.lisp.

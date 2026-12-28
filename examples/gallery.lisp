@@ -7,7 +7,8 @@
            #:make-genera-gallery
            #:make-studio-gallery
            #:make-almighty-gallery
-           #:make-almighty-lisp-gallery))
+           #:make-almighty-lisp-gallery
+           #:make-almighty-dark-gallery))
 
 (in-package #:almighty-bolt-examples/gallery)
 
@@ -81,7 +82,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
        ,@body)))
 
 (defparameter +gallery-themes+ '("System" "Dark" "Light" "Aqua" "System 6" "Genera" "Studio" "Studio paper"
-                                   "Almighty" "Almighty Lisp"))
+                                   "Almighty" "Almighty Lisp" "Almighty Dark"))
 
 (defun note (text id &key live)
   "A line in a dimmer colour, for what a widget returned. LIVE is as for a label."
@@ -136,17 +137,21 @@ given by PIXEL, a function of its x and y from 0 to 1."
                             (7 :studio-paper)
                             (8 :almighty)
                             (9 :almighty-lisp)
+                            (10 :almighty-dark)
                             (t (bolt:appearance)))))
         (bolt:with-theme (active-theme)
           (bolt:stack (:id :gallery)
             (bolt:scroll (:id :page)
               (bolt:padding (:all 24)
                 (bolt:column (:gap 20)
-                  ;; The themes have a row of their own: beside the heading there is no room for them all.
                   (bolt:label "Widget gallery" :id :heading :size 28)
-                  (multiple-value-bind (index changed)
-                      (bolt:choice +gallery-themes+ theme-choice :id :gallery-theme :style :segmented)
-                    (when changed (setf theme-choice index)))
+                  (bolt:row (:id :gallery-header :gap 8 :cross-align :center)
+                    (bolt:label "Theme" :id :gallery-theme-label)
+                    ;; A dropdown, for there are more of them than there is room for side by side.
+                    (multiple-value-bind (index changed)
+                        (bolt:dropdown +gallery-themes+ theme-choice :id :gallery-theme
+                                                                     :labelled-by :gallery-theme-label)
+                      (when changed (setf theme-choice index))))
                   (bolt:paragraph "Every widget and container of almighty-bolt, each with what it gives back under it, and how it is called: its arguments and options, with their defaults. Every widget needs its :id. The calls can be selected and copied. The page is a scroll container; turn the wheel to see the rest."
                                   :id :intro :color :dim-text)
 
@@ -508,3 +513,7 @@ given by PIXEL, a function of its x and y from 0 to 1."
 (defun make-almighty-lisp-gallery ()
   "The widget gallery starting in the glossy Almighty theme in the colors of almighty-lisp."
   (%make-gallery 9))
+
+(defun make-almighty-dark-gallery ()
+  "The widget gallery starting in the glossy Almighty theme in the dark."
+  (%make-gallery 10))

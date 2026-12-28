@@ -805,13 +805,15 @@ The settings (`+theme-settings+`):
   gray (`:accent` sets it) is drawn as it is on primary buttons, the chosen row of a menu, ticks, the marks
   in check boxes and radio buttons, and switches that are on; the theme `:almighty-lisp` is this style on
   a blue page, with navy fields and pale blue faces, yellow for what is primary or chosen and cyan for
-  what is live, see [the extra colors](#the-extra-colors-of-almighty); or `:studio`,
+  what is live, and `:almighty-dark` is it on a page that is nearly black, with gray faces and light words, and
+  pale ones with dark words for what is primary or chosen, see
+  [the extra colors](#the-extra-colors-of-almighty); or `:studio`,
   the look of the library's own studio, with hairline edges, small corners, what is chosen
   turned the other way round, sliders that are a line with an upright bar,
   tabs that are words over a line, chevrons, an edge in `:field-invalid` round
   what is wrong, and soft shadows only under what floats). Read with
   `(theme-style theme)`. The library ships built-in `:aqua`, `:system-6`,
-  `:genera`, `:almighty`, `:almighty-lisp`, `:studio` (dark) and `:studio-paper` (light) themes alongside
+  `:genera`, `:almighty`, `:almighty-lisp`, `:almighty-dark`, `:studio` (dark) and `:studio-paper` (light) themes alongside
   `:dark` and `:light`. Declarative chrome tokens let `:default` vary with
   zero code: `:border-width` (`0` to `8`, default `1`), `:shadow-style`
   (`+shadow-styles+`: `:none`, `:soft`, `:hard`, or `:stipple`), `:focus-style`
@@ -904,12 +906,18 @@ color)` its `"#rrggbb"`.
 
 The `:almighty` style works out its lines, light, shade and faces from a theme's `:text` and `:panel`, and
 so does `:genera`. That suits a theme whose words are the same color everywhere. One with light words on a dark
-page and dark words on light faces has to name some colors itself, in its `:extra`. `:almighty-lisp` names
-all of these; a theme that leaves one out has the color that is worked out:
+page and dark words on light faces has to name some colors itself, in its `:extra`, as `:almighty-lisp` and
+`:almighty-dark` do. A theme that leaves one out has the color that is worked out:
 
 - `:face-text`, words and marks on whatever can be pressed. With it, words on the page stay `:text`, words
-  that are not enabled are `:dim-text`, and what is in a pressable of the app's own color is in whichever of
-  `:text` and `:face-text` reads better there. A checked box is yellow, or whatever a primary button is.
+  that are not enabled are `:dim-text`, and those on what is primary or chosen (a primary button, the chosen
+  row of a menu, a toggle that is on, the mark in a box) are the theme's `:button-text`. What is in a pressable
+  of the app's own color is in whichever of `:text`, `:face-text` and `:button-text` reads best there. A checked
+  box has the face of a primary button.
+- A light `:face-text`, one that reads better on black than on white, says that the faces are dark. They then
+  have much less light on them, so that the words stay easy to read, and `:shade-warm` is not used; a
+  pressable of the app's own color gets darker toward `:shade`, not toward the words. Give such a theme pale
+  `:face-primary` and `:face-ink` colors and a dark `:button-text`, as `:almighty-dark` has.
 - `:line`, the outline of faces, tracks and what floats, and the stipple of shadows; `:rule`, dividers,
   splitters and the heads of panels and dialogs; `:secondary`, what is live: the rule of tabs, a slider's
   value on a line, a spinner, the frame of a code view, a splitter in hand, the bar of a tooltip.
@@ -920,7 +928,8 @@ all of these; a theme that leaves one out has the color that is worked out:
 - The faces, each a `-top` and a `-foot`: `:face-light`, `:face-primary` and `:face-ink` (what is chosen, as a
   tick's box or the row of a menu), and the same with `-hover`, `-pressed` or `-disabled`
   (`:face-light-hover-top`; `:face-ink` has no `-hover`), `:face-held` (a thumb or a knob that is being
-  dragged) and `:menu`.
+  dragged) and `:menu`. `:face-small`, and the same with `-hover`, is for handles a few points wide, the thumb of
+  a slider on a line and that of a splitter; without it they have the colors of `:face-light`.
 - The diamonds of radio buttons, `:diamond`, `:diamond-chosen`, `:diamond-pressed` and `:diamond-disabled`,
   each a `-top`, `-upper`, `-lower` and `-foot`: the ends of its upper half and of its lower.
 - The checkerboards: `:page-stipple` over `:background`, `:slider-stipple` and `:progress-stipple` over
@@ -928,11 +937,12 @@ all of these; a theme that leaves one out has the color that is worked out:
   `:field-invalid-border` round it.
 
 The extras are not worked out from the seeds. A theme based on `:almighty-lisp` that changes `:accent` must
-change the face colors too, or its buttons stay yellow:
+change the face colors too, or its buttons stay yellow (its `:button-text` is worked out again, black or
+white, unless it is given):
 
 ```lisp
 (bolt:define-theme :my-lisp (:base :almighty-lisp)
-  :accent "#ff9f6b"
+  :accent "#ff9f6b" :button-text "#162556"
   :extra '(:face-primary-top "#ffb48a" :face-primary-foot "#f98f58"
            :face-primary-hover-top "#ffc6a5" :face-primary-hover-foot "#ffa678"
            :face-primary-pressed-top "#dd7d48" :face-primary-pressed-foot "#ea8c58"
