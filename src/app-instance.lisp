@@ -24,6 +24,7 @@
            #:context-frame-requested
            #:context-requester
            #:context-text-input-p
+           #:context-text-input-moved
            #:context-text-input-rect
            #:set-text-input-caret
            #:place-text-input-caret
@@ -226,6 +227,8 @@ within the frame. REQUESTER is what REQUEST-FRAME calls; the host replaces it."
   ;; of the canvas whose painter is running (see WITH-PAINTING) and TEXT-INPUT-CANVAS the id of
   ;; the one that said where the caret is; with no id the rectangle is taken to be in the window.
   (text-input-p nil :type boolean)
+  ;; True if this frame's taker of text is not the last one's: what was composed there is over.
+  (text-input-moved nil :type boolean)
   (text-input-rect (make-array 4 :element-type 'single-float :initial-element 0f0)
    :type (simple-array single-float (4)) :read-only t)
   (text-input-local (make-array 4 :element-type 'single-float :initial-element 0f0)

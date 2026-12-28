@@ -7069,6 +7069,70 @@ compiler made can stay on its stack, where the garbage collector takes it to be 
                          :thereis (/= (aref drawn i) (aref drawn 0)))))
     (device:release-offscreen-target target)))
 
+#+(or darwin linux)
+
+(defvar *compositions-ended* 0
+  "How many times a host has told its input method that a composition is over.")
+
+#+(or darwin linux)
+
+(defmethod host:end-text-composition :before (host)
+  (declare (ignore host))
+  (incf *compositions-ended*))
+
+#+(or darwin linux)
+
+(defun make-composing-in-a-pane ()
+  (let ((inner (lambda () (make-composing))))
+    (lambda ()
+      (column (:id :page :fill t :cross-align :stretch)
+        (setf *inner* (app-pane inner :id :running :flex 1))))))
+
+#+(or darwin linux)
+
+(define-test the-input-method-is-told-when-another-field-takes-the-keyboard ()
+  ;; The field left behind drops what was being composed in it. The input method has to as well, or
+  ;; it goes on with it in the other one.
+  (loop :for (constructor pane) :in '((make-composing nil) (make-composing-in-a-pane t))
+        :do (let ((host (make-drawing-host :capacity 8192 :scale 1)))
+              (setf (host:host-app host) (core:with-kept-state ((core:make-kept-state))
+                                           (app:make-app-instance constructor)))
+              (labels ((frame ()
+                         (with-drawing (host:run-frame host 360f0 320f0 1f0)))
+                       (middle (id)
+                         (multiple-value-bind (x y w h)
+                             (core:lookup-target (if pane *inner* (host:host-app host)) id)
+                           (multiple-value-bind (px py)
+                               (if pane (core:lookup-target (host:host-app host) :running) (values 0 0))
+                             (values (float (+ px x (/ w 2)) 1d0) (float (+ py y (/ h 2)) 1d0)))))
+                       (told (event)
+                         ;; How often the input method is told in the frame after EVENT, or in one
+                         ;; in which nothing happens.
+                         (let ((before *compositions-ended*))
+                           (when event
+                             (core:handle-event (host:host-app host) event))
+                           (frame)
+                           (- *compositions-ended* before)))
+                       (pointer-on (kind id)
+                         (multiple-value-bind (x y) (middle id)
+                           (core:make-pointer-event :timestamp 0 :kind kind :x x :y y :button 0
+                                                    :buttons (if (eq kind :down) 1 0)
+                                                    :click-count 1)))
+                       (click (id)
+                         (+ (told (pointer-on :down id))
+                            (told (pointer-on :up id)))))
+                (loop :repeat 3 :do (frame))
+                (click :first)
+                ;; The same field still has it, frame after frame.
+                (assert-eql 0 (click :first) constructor)
+                ;; Told when the press takes the keyboard to another one, and only once, also while
+                ;; the button is still held and nothing happens.
+                (assert-eql 1 (told (pointer-on :down :second)) constructor)
+                (assert-eql 0 (told nil) constructor)
+                (assert-eql 0 (told (pointer-on :up :second)) constructor)
+                (assert-eql 0 (click :second) constructor)
+                (assert-eql 1 (click :notes) constructor)))))
+
 ;;; --- inspection (runtime picking and outlines) ---
 
 (defun attach-inspection (screen &key (picking t))
@@ -8211,6 +8275,51 @@ says that a screen reader runs and notes the events."
           (assert-true (atspi-do reader (first titles) "click"))
           (assert-true (atspi-do reader (atspi-find reader "Name" "Open") "click"))
           (assert-equal "Open" (said screen)))))))
+
+#+linux
+
+(defun atspi-focused (reader)
+  "The names of what the events say took the keyboard, oldest first."
+  (loop :for (path member detail number) :in (atspi-events reader "StateChanged")
+        :when (and (equal detail "focused") (= number 1))
+          :collect (atspi-says reader path "Name")))
+
+#+linux
+
+(define-test atspi-follows-the-keyboard-through-an-open-menu-and-a-choice ()
+  ;; What Orca reads as a person arrows through them.
+  (let ((screen (show 'make-picker)))
+    (with-atspi-reader (reader screen)
+      (let ((size (atspi-named reader :size)))
+        (assert-equal "Size Medium" (atspi-says reader size "Name"))
+        (key screen #\Tab)
+        (key screen #\Tab)
+        (atspi-events reader)
+        (key screen #\Space)
+        (assert-equal '("Medium") (atspi-focused reader))
+        (assert-true (atspi-state-p reader (atspi-find reader "Name" "Medium") 12))
+        (key screen core:+key-down+)
+        (assert-equal '("Large") (atspi-focused reader))
+        (assert-true (atspi-state-p reader (atspi-find reader "Name" "Large") 12))
+        (key screen #\Return)
+        (let ((events (atspi-events reader)))
+          (assert-true (member (list size "PropertyChange" "accessible-name" 0 "Size Large") events
+                               :test #'equal))
+          (assert-true (member (list size "StateChanged" "focused" 1 0) events :test #'equal))))))
+  (let ((screen (show 'make-settings)))
+    (with-atspi-reader (reader screen)
+      (let* ((delivery (atspi-named reader :delivery))
+             (options (atspi-children reader delivery)))
+        (key screen #\Tab)
+        (atspi-events reader)
+        (key screen #\Tab)
+        (assert-equal '("Standard") (atspi-focused reader))
+        (assert-true (atspi-state-p reader (first options) 12))
+        (assert-false (atspi-state-p reader delivery 12))
+        (key screen core:+key-down+)
+        (assert-equal '("Express") (atspi-focused reader))
+        (assert-true (atspi-state-p reader (second options) 12))
+        (assert-false (atspi-state-p reader (first options) 12))))))
 
 #+linux
 

@@ -33,6 +33,8 @@ are not listed.
   frame is drawn ([notes](docs/releases/dev.md#input)).
 - A press of one mouse button is no longer judged where another went down when both arrive in one
   frame ([notes](docs/releases/dev.md#input)).
+- On macOS and Linux, a composition from the input method no longer follows the keyboard from one
+  text widget into another ([notes](docs/releases/dev.md#input)).
 
 ### Security
 

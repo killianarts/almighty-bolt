@@ -694,6 +694,11 @@ into and the index among that container's widgets. The :id is required."
       ;; shows it.
       (when (and rect (not design) (= (ui:ui-focus ui) key)
                  (app-instance:context-text-input-p inner))
+        ;; It may have gone from one thing to another inside the pane, which this window's focus,
+        ;; the pane's all along, does not show. Told once.
+        (when (app-instance:context-text-input-moved inner)
+          (setf (app-instance:context-text-input-moved inner) nil
+                (app-instance:context-text-input-moved outer) t))
         (let ((caret (app-instance:context-text-input-rect inner)))
           (app-instance:set-text-input-caret outer
                                              (+ (ui:rect-x rect) (* zoom (aref caret 0)))

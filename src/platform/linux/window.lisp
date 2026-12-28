@@ -818,8 +818,13 @@ what RELEASE-EXPORT takes back, or NIL."
                                                      (cffi:callback on-commit)
                                                      (cffi:callback on-dismiss-popup))
                    *decor-interface* (function-table (cffi:callback on-decor-error))))
-           (setf *session* session
-                 (session-decor session) (decor-new (session-connection-display session) *decor-interface*))
+           (setf *session* session)
+           ;; libdecor's GTK plugin, GNOME's title bar, brings GTK into the process, which would put
+           ;; itself on the accessibility bus as a second application. Nothing runs GTK's loop, so
+           ;; it would never answer, and a screen reader that asks it waits until it gives up.
+           (posix:with-environment-variable ("NO_AT_BRIDGE" "1")
+             (setf (session-decor session)
+                   (decor-new (session-connection-display session) *decor-interface*)))
            ;; The seat's capabilities, the keymap and the outputs' scales.
            (wayland:roundtrip connection)
            (wayland:roundtrip connection)

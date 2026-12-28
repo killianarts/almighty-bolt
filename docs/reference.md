@@ -1104,6 +1104,11 @@ keyboard moved and when a dropdown opened or closed; a `:live` label's new words
 and a toast are announcements. An app run with `NO_AT_BRIDGE=1` is not on the
 accessibility bus, as GTK's are not.
 
+Orca reads some things only one way, so the tree says them that way. A dropdown's
+name ends with what it shows ("Fruit Apple"). The row the keyboard is on in an
+open menu is said to have the keyboard, and so is the chosen option of a choice or
+tab bar that has it. A menu item's shortcut is not said.
+
 Two other things use the tree, in different systems because they are for
 different people.
 
@@ -1215,15 +1220,20 @@ run it. x86-64 and ARM64.
   [`examples/linux-smoke.lisp`](../examples/linux-smoke.lisp), runs under a headless sway
   (`scripts/headless-sway.sh`), with `sway`, `grim` and `wl-clipboard`, the portal
   (`xdg-desktop-portal` and `-gtk`), `at-spi2-core`, `python3-gi` and `python3-pyatspi`. Under
-  another compositor, such as a headless Weston (`scripts/headless-weston.sh`), it runs the checks
-  that need no one at the pointer and keys.
+  another compositor, such as a headless Weston (`scripts/headless-weston.sh`) or KDE's KWin
+  (`scripts/headless-kwin.sh`), it runs the checks that need no one at the pointer and keys.
 
-It has been tested on Ubuntu 26.04 on ARM64, in a virtual machine, with Mesa's software renderer.
-Its windows have been run under sway 1.11 with the GTK portal and under GNOME, and Japanese input
-tried by hand with Mozc, through fcitx5 under sway and IBus under GNOME. The accessibility bus was
-read and worked with pyatspi; Orca, under GNOME, was tried reading a few widgets and what was typed.
+It has been tested on Ubuntu 26.04 in virtual machines, with Mesa's software renderer: on ARM64,
+and on x86-64 as Rosetta emulates it, where reading image files and the portal's dialogs failed
+(the sandbox Ubuntu reads images in does not start there). Its windows have been run under
+sway 1.11 with the GTK portal, under GNOME, and under KWin 6.6 with KDE's portal (on a virtual
+output, not in a Plasma session): KWin draws their title bars, and dark and light and the file
+dialogs are KDE's. Japanese input was tried with Mozc, through fcitx5 under sway and IBus under
+GNOME. Orca 50, under GNOME, read the widgets, their changes, announcements and the menu bar.
 Under GNOME, the title bar of a window already open stays as it was when the desktop changes between
-dark and light. Not under KDE, not with a GPU's driver, and not on x86-64.
+dark and light. Under KWin on a virtual output, the first change after a window was maximized and
+restored did not show until the frame after it; the cause is not known. Not tried with a GPU's
+driver.
 
 ## Views
 

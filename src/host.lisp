@@ -536,8 +536,10 @@ this window idle sees theirs wanted, not done."
              ;; on, and would find another idle with what it showed before.
              (when (> builds 1)
                (request-other-frames host))
-             ;; Nothing takes text now: a composition that was going on is over.
-             (unless (app-instance:context-text-input-p context)
+             ;; Nothing takes text now, or something else does: a composition that was going on
+             ;; is over.
+             (when (or (not (app-instance:context-text-input-p context))
+                       (app-instance:context-text-input-moved context))
                (end-text-composition host))
              (let ((built (clock:real-time-source)))
                (wait-for-render host)

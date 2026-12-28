@@ -17,6 +17,7 @@
            #:unmap
            #:wait-readable
            #:wait-writable
+           #:with-environment-variable
            #:poll-fds
            #:+pollin+
            #:+pollout+
@@ -36,6 +37,22 @@ FreeType, Pango and the image loaders compute infinities and invalid values on p
 on x86-64 would otherwise take for errors."
   `(sb-int:with-float-traps-masked (:overflow :invalid :divide-by-zero :inexact :underflow)
      ,@body))
+
+(cffi:defcfun ("setenv" c-setenv) :int (name :string) (value :string) (overwrite :int))
+(cffi:defcfun ("unsetenv" c-unsetenv) :int (name :string))
+
+(defmacro with-environment-variable ((name value) &body body)
+  "Run BODY with the environment variable NAME set to VALUE, as the C libraries read it, and then
+leave it as it was."
+  (let ((variable (gensym "NAME"))
+        (before (gensym "BEFORE")))
+    `(let* ((,variable ,name)
+            (,before (sb-ext:posix-getenv ,variable)))
+       (c-setenv ,variable ,value 1)
+       (unwind-protect (progn ,@body)
+         (if ,before
+             (c-setenv ,variable ,before 1)
+             (c-unsetenv ,variable))))))
 
 (defconstant +o-nonblock+ #x800)
 (defconstant +o-cloexec+ #x80000)

@@ -19,7 +19,8 @@ See [Upgrading to X.Y](../upgrading.md) if you are moving from X.(Y-1).
 ## Platform and compatibility
 
 - Supported OSes and GPU APIs.
-- Linux is new: Wayland and OpenGL 3.3, tested only on Ubuntu 26.04 on ARM64 in a virtual machine.
+- Linux is new: Wayland and OpenGL 3.3, tested only on Ubuntu 26.04 in virtual machines, on ARM64 and
+  on emulated x86-64, under sway, GNOME and KWin, and not with a GPU's driver.
 - Supported SBCL (and Coalton) versions.
 
 ## What's new in X.Y
@@ -52,7 +53,8 @@ which desktops have.
 
 A window on Linux is on the accessibility bus (AT-SPI), where Orca reads every widget and works it,
 as VoiceOver and Narrator do on the other platforms, and is told of changes and of `:live` labels and
-toasts. It has been worked with pyatspi, and tried briefly with Orca itself. See
+toasts. It has been tried with Orca under GNOME: the widgets, their changes, announcements and the
+menu bar. A menu item's shortcut is not said. See
 [Orca](../reference.md#orca).
 
 ### Minor features
@@ -80,6 +82,9 @@ toasts. It has been worked with pyatspi, and tried briefly with Orca itself. See
   or the wheel turns, before the next frame is drawn. The same goes for a secondary press, so its menu
   opens where the press was.
 - Each press is likewise judged where it was when presses of two buttons arrive in one frame.
+- On macOS and Linux, moving to another field while Japanese or Chinese is half typed now ends what
+  was being composed. The field left behind dropped it, and the input method carried on with it in
+  the new one.
 
 #### Machine interface
 

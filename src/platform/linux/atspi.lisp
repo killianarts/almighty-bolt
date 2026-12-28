@@ -186,6 +186,31 @@
 (defun text-role-p (role)
   (member role '(:text-field :combo-box :text-area)))
 
+(defun reading-focus (bridge)
+  "The item that Orca is to take as having the keyboard: the row the keyboard is on in an open menu;
+the chosen one of a group of options that has it, so that each choice an arrow key makes is read, as
+of GTK's radio buttons; or else the one that has it."
+  (let ((items (screen-reader:all-items bridge)))
+    (or (find-if #'screen-reader:item-highlighted items)
+        (let ((item (find-if #'screen-reader:item-focused items)))
+          (and item
+               (or (find-if #'screen-reader:item-selected
+                            (and (member (screen-reader:item-role item) '(:radio-group :tab-group))
+                                 (screen-reader:item-children item)))
+                   item))))))
+
+(defun reading-focused-p (item)
+  "True if ITEM's states say that it has the keyboard, by READING-FOCUS."
+  (let ((parent (screen-reader:item-parent item)))
+    (case (screen-reader:item-role item)
+      ((:radio-group :tab-group)
+       (and (screen-reader:item-focused item)
+            (notany #'screen-reader:item-selected (screen-reader:item-children item))))
+      (:radio-button (or (screen-reader:item-focused item)
+                         (and (screen-reader:item-selected item) parent
+                              (screen-reader:item-focused parent))))
+      (t (or (screen-reader:item-focused item) (screen-reader:item-highlighted item))))))
+
 (defun name-of (app object)
   (case (role-of object)
     ;; The application is called by its first window.
@@ -193,10 +218,17 @@
                     (if frame (frame-title frame) (application-name app))))
     (:frame (frame-title (object-frame object)))
     (t (let* ((item (object-item object))
-              (name (if (eq (screen-reader:item-role item) :static-text)
+              (role (screen-reader:item-role item))
+              (name (if (eq role :static-text)
                         (screen-reader:item-value item)
-                        (screen-reader:item-label item))))
-         (if name (screen-reader:text-of name) "")))))
+                        (screen-reader:item-label item)))
+              (said (if name (screen-reader:text-of name) ""))
+              ;; Orca reads a pop-up button's name and role, never what it shows, so that is part of
+              ;; its name.
+              (shown (if (eq role :pop-up-button) (text-of-object object) "")))
+         (cond ((or (string= shown "") (string= shown said)) said)
+               ((string= said "") shown)
+               (t (format nil "~a ~a" said shown)))))))
 
 (defun help-of (object)
   (let* ((item (and (not (eq object :root)) (object-item object)))
@@ -258,7 +290,7 @@
       (when item
         (when (text-role-p role)
           (state 11 7 (if (eq role :text-area) 17 26))) ; focusable, editable, multi-line or single-line
-        (when (screen-reader:item-focused item)
+        (when (reading-focused-p item)
           (state 11 12))                              ; focusable, focused
         (when (eq role :checkbox)
           (state 41)                                  ; checkable
@@ -671,7 +703,11 @@ reply's signature and its values (a list), or NIL if there is no such thing to c
        (event app object "Object" "PropertyChange" "accessible-name" 0 0
               (list :variant "s" (name-of app object)))
        (tell-text app object))
-      ((:text-field :combo-box :text-area :pop-up-button)
+      ((:text-field :combo-box :text-area)
+       (tell-text app object))
+      (:pop-up-button
+       (event app object "Object" "PropertyChange" "accessible-name" 0 0
+              (list :variant "s" (name-of app object)))
        (tell-text app object))
       (:checkbox
        (state-changed app object "checked" (eql (screen-reader:item-value item) 1)))
@@ -725,6 +761,7 @@ they do)."
          (bridge (screen-reader:make-bridge
                   :target frame :tree tree :press press :secondary-press secondary-press
                   :type-text type-text
+                  :focus-of #'reading-focus
                   :make-element (lambda (item)
                                   (let ((object (make-object (next-path app) frame item)))
                                     (register app object)

@@ -5,6 +5,7 @@
                     (#:core #:almighty-bolt/internals))
   (:export #:*drawing-view*
            #:ui-click-focused
+           #:ui-text-focus
            #:ui
            #:make-ui
            #:*ui*
@@ -236,6 +237,8 @@ pointer has gone far enough from there; DROPPING in the frame it is let go of, w
   ;; True if the keyboard is where it is because the pointer pressed there (a field), so that
   ;; a press anywhere else takes it away; a button the keyboard went to by Tab keeps it.
   (click-focused nil)
+  ;; The widget that had the input method in the last frame, 0 for none.
+  (text-focus 0 :type fixnum)
   ;; The shape the pointer has, from the widget it is over (or that a press began on) in this build.
   (cursor :arrow)
   ;; True if this build took something from the frame's input, which may have changed what
@@ -460,7 +463,10 @@ box that was open, which CLOSE-FLOAT is given back."
   "Get UI ready for the interface to be described: no boxes yet. Nothing takes text input until
 something described says so (an editable text with the keyboard, a canvas that paints a caret)."
   (when context
-    (setf (core:context-text-input-p context) nil))
+    (setf (core:context-text-input-p context) nil)
+    ;; Kept through the builds of one frame: a pane says it in the build that draws its app.
+    (when (<= (core:context-build-number context) 1)
+      (setf (core:context-text-input-moved context) nil)))
   (setf (ui-context ui) context
         (ui-count ui) 0
         (ui-build-stamp ui) (1+ (ui-build-stamp ui))
