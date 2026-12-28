@@ -7,8 +7,21 @@
 @implementation BoltInput
 @end
 
-@interface BoltView () <UIDocumentPickerDelegate, UIGestureRecognizerDelegate>
+@interface BoltView () <UIDocumentPickerDelegate>
 @property(nonatomic) NSString *clipboard;
+- (void)tick:(CADisplayLink *)link;
+@end
+
+/* What the display link holds, strongly, in the view's place: a view that nothing else holds is let
+ * go, and closes its app, though the link was never stopped. */
+@interface BoltTick : NSObject
+@property(nonatomic, weak) BoltView *view;
+@end
+
+@implementation BoltTick
+- (void)tick:(CADisplayLink *)link {
+  [self.view tick:link];
+}
 @end
 
 @implementation BoltView {
@@ -16,6 +29,8 @@
   NSMutableDictionary<NSValue *, NSNumber *> *_fingers;
   UIView *_keyboardTracker;
   CFTimeInterval _keyboardMovesUntil;
+  /* Until the keyboard's resting place has been sent. */
+  BOOL _keyboardMoving;
   CGFloat _keyboardHeight;
   int _fileToken;
   /* The navigation controller whose own ways back have been put aside, if any. */
@@ -175,7 +190,9 @@ static void accessibility_changed(void *userdata) {
   _text = [BoltText new];
   _renderer = [[BoltRenderer alloc] initWithLayer:(CAMetalLayer *)self.layer];
 
-  _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
+  BoltTick *tick = [BoltTick new];
+  tick.view = self;
+  _link = [CADisplayLink displayLinkWithTarget:tick selector:@selector(tick:)];
   _link.preferredFrameRateRange = CAFrameRateRangeMake(60, 120, 120);
   _link.paused = YES;
   [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
@@ -183,7 +200,9 @@ static void accessibility_changed(void *userdata) {
   /* Its top goes where the keyboard's does, so that it can be followed as the keyboard moves. */
   _keyboardTracker = [[UIView alloc] init];
   _keyboardTracker.userInteractionEnabled = NO;
-  _keyboardTracker.hidden = YES;
+  /* Clear rather than hidden, so that Core Animation moves its presentation layer. */
+  _keyboardTracker.alpha = 0;
+  _keyboardTracker.backgroundColor = UIColor.clearColor;
   _keyboardTracker.translatesAutoresizingMaskIntoConstraints = NO;
   [self addSubview:_keyboardTracker];
   [NSLayoutConstraint activateConstraints:@[
@@ -202,15 +221,16 @@ static void accessibility_changed(void *userdata) {
       .clipboard_get = clipboard_get, .clipboard_set = clipboard_set, .choose_file = choose_file,
       .text_input = text_input, .announce = announce,
       .accessibility_changed = accessibility_changed};
-  _host = bolt_host_create(name.UTF8String, &callbacks, (__bridge void *)self,
-                           UIScreen.mainScreen.scale);
+  /* With no renderer there is nowhere for a frame's instances to be written. */
+  if (_renderer)
+    _host = bolt_host_create(name.UTF8String, &callbacks, (__bridge void *)self,
+                             UIScreen.mainScreen.scale);
   if (!_host)
     NSLog(@"BoltKit: could not open %@", name);
 
   UIScreenEdgePanGestureRecognizer *back =
       [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(goBack:)];
   back.edges = UIRectEdgeLeft;
-  back.delegate = self;
   [self addGestureRecognizer:back];
 
   NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
@@ -241,6 +261,10 @@ static void accessibility_changed(void *userdata) {
   [self shareBackGesture];
 }
 
+- (void)dealloc {
+  [self close];
+}
+
 /* --- frames --- */
 
 - (void)requestFrame {
@@ -248,9 +272,16 @@ static void accessibility_changed(void *userdata) {
 }
 
 - (void)tick:(CADisplayLink *)link {
+  if (!_host || !_renderer) {
+    link.paused = YES;
+    return;
+  }
   BOOL moving = link.timestamp < _keyboardMovesUntil;
-  if (moving)
+  /* Each step while the keyboard moves, and once more where it came to rest. */
+  if (_keyboardMoving) {
     [self sendInsets];
+    _keyboardMoving = moving;
+  }
   _frameCount++;
   int again = bolt_host_frame(_host, (uint64_t)(link.targetTimestamp * 1e9));
   [self shareBackGesture];
@@ -302,6 +333,7 @@ static void accessibility_changed(void *userdata) {
   CGRect here = [self convertRect:end fromCoordinateSpace:UIScreen.mainScreen.coordinateSpace];
   _keyboardHeight = MAX(0, CGRectGetMaxY(self.bounds) - CGRectGetMinY(here));
   _keyboardMovesUntil = CACurrentMediaTime() + duration + 0.05;
+  _keyboardMoving = YES;
   [self requestFrame];
 }
 
@@ -441,7 +473,15 @@ static void accessibility_changed(void *userdata) {
   picker.delegate = self;
   _fileToken = token;
   dispatch_async(dispatch_get_main_queue(), ^{
-    [self.window.rootViewController presentViewController:picker animated:YES completion:nil];
+    /* What is on top presents it. Where nothing can, the library is told that nothing was chosen:
+     * it waits for an answer. */
+    UIViewController *top = self.window.rootViewController;
+    while (top.presentedViewController && !top.presentedViewController.isBeingDismissed)
+      top = top.presentedViewController;
+    if (top.viewIfLoaded.window)
+      [top presentViewController:picker animated:YES completion:nil];
+    else
+      bolt_host_file_chosen(self.host, token, NULL);
   });
 }
 

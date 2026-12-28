@@ -25,6 +25,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, nullable) BoltRenderer *renderer;
 /* Present while something takes text. */
 @property(nonatomic, nullable) BoltInput *input;
+/* UITextInput's: the system's, which may go before the view does. */
+@property(nonatomic, weak, nullable) id<UITextInputDelegate> inputDelegate;
 /* The elements VoiceOver was last given, or nil if the screen has changed since. */
 @property(nonatomic, nullable) NSArray *elements;
 - (void)requestFrame;

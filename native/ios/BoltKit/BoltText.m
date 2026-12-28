@@ -2,8 +2,6 @@
 
 /* Empty pixels kept round a glyph, as +glyph-padding+ in src/text/common.lisp. */
 static const int padding = 2;
-/* How many lines are kept shaped before all are let go. */
-static const NSUInteger lineLimit = 2048;
 
 @interface BoltFont : NSObject
 @property(nonatomic) CTFontRef font;
@@ -16,17 +14,6 @@ static const NSUInteger lineLimit = 2048;
   if (_font)
     CFRelease(_font);
 }
-@end
-
-/* A shaped line, with the arrays a bolt_line points at. */
-@interface BoltLine : NSObject {
-@public
-  bolt_line line;
-}
-@property(nonatomic, strong) NSMutableData *glyphs, *fonts, *xs, *ys, *carets;
-@end
-
-@implementation BoltLine
 @end
 
 /* Where each weight is on the system's scale, between which by a straight line. */
@@ -80,17 +67,33 @@ static CTFontRef createFontOfWeight(CTFontRef font, CGFloat size, int weight) {
 
 @implementation BoltText {
   NSMutableArray<BoltFont *> *_fonts;
-  NSMutableDictionary<NSString *, BoltLine *> *_lines;
+  /* The line last shaped and the arrays it points at, which need last only until the next: the
+   * library keeps its own copies. */
+  bolt_line _line;
+  NSMutableData *_glyphs, *_faces, *_xs, *_ys, *_carets;
+  /* The typesetter last made, for the next line of the same paragraph. */
+  CTTypesetterRef _typesetter;
+  NSString *_typeset;
+  int _typesetFont;
   NSMutableData *_bitmap;
 }
 
 - (instancetype)init {
   if ((self = [super init])) {
     _fonts = [NSMutableArray array];
-    _lines = [NSMutableDictionary dictionary];
+    _glyphs = [NSMutableData data];
+    _faces = [NSMutableData data];
+    _xs = [NSMutableData data];
+    _ys = [NSMutableData data];
+    _carets = [NSMutableData data];
     _bitmap = [NSMutableData data];
   }
   return self;
+}
+
+- (void)dealloc {
+  if (_typesetter)
+    CFRelease(_typesetter);
 }
 
 /* The number of this font, which is added if it is not among them. */
@@ -141,12 +144,6 @@ static CTFontRef createFontOfWeight(CTFontRef font, CGFloat size, int weight) {
 
 - (const bolt_line *)shape:(const char *)string font:(int)font {
   NSString *text = @(string) ?: @"";
-  NSString *key = [NSString stringWithFormat:@"%d:%@", font, text];
-  BoltLine *found = _lines[key];
-  if (found)
-    return &found->line;
-  if (_lines.count >= lineLimit)
-    [_lines removeAllObjects];
 
   NSAttributedString *attributed =
       [[NSAttributedString alloc] initWithString:text attributes:_fonts[font].attributes];
@@ -154,15 +151,14 @@ static CTFontRef createFontOfWeight(CTFontRef font, CGFloat size, int weight) {
   CGFloat ascent = 0, descent = 0, leading = 0;
   double width = CTLineGetTypographicBounds(ctLine, &ascent, &descent, &leading);
   CFIndex count = CTLineGetGlyphCount(ctLine);
-  BoltLine *result = [BoltLine new];
-  result.glyphs = [NSMutableData dataWithLength:count * sizeof(int)];
-  result.fonts = [NSMutableData dataWithLength:count * sizeof(int)];
-  result.xs = [NSMutableData dataWithLength:count * sizeof(float)];
-  result.ys = [NSMutableData dataWithLength:count * sizeof(float)];
-  result.carets = [NSMutableData dataWithLength:(text.length + 1) * sizeof(float)];
-  int *glyphs = result.glyphs.mutableBytes, *faces = result.fonts.mutableBytes;
-  float *xs = result.xs.mutableBytes, *ys = result.ys.mutableBytes;
-  float *carets = result.carets.mutableBytes;
+  _glyphs.length = count * sizeof(int);
+  _faces.length = count * sizeof(int);
+  _xs.length = count * sizeof(float);
+  _ys.length = count * sizeof(float);
+  _carets.length = (text.length + 1) * sizeof(float);
+  int *glyphs = _glyphs.mutableBytes, *faces = _faces.mutableBytes;
+  float *xs = _xs.mutableBytes, *ys = _ys.mutableBytes;
+  float *carets = _carets.mutableBytes;
 
   CFIndex at = 0;
   for (id object in (__bridge NSArray *)CTLineGetGlyphRuns(ctLine)) {
@@ -187,28 +183,32 @@ static CTFontRef createFontOfWeight(CTFontRef font, CGFloat size, int weight) {
     carets[i] = CTLineGetOffsetForStringIndex(ctLine, i, NULL);
   CFRelease(ctLine);
 
-  result->line = (bolt_line){.glyph_count = (int)count,
-                             .glyphs = glyphs,
-                             .fonts = faces,
-                             .xs = xs,
-                             .ys = ys,
-                             .caret_count = (int)text.length + 1,
-                             .carets = carets,
-                             .width = width,
-                             .ascent = ascent,
-                             .descent = descent};
-  _lines[key] = result;
-  return &result->line;
+  _line = (bolt_line){.glyph_count = (int)count,
+                      .glyphs = glyphs,
+                      .fonts = faces,
+                      .xs = xs,
+                      .ys = ys,
+                      .caret_count = (int)text.length + 1,
+                      .carets = carets,
+                      .width = width,
+                      .ascent = ascent,
+                      .descent = descent};
+  return &_line;
 }
 
 - (int)lineBreakIn:(const char *)string font:(int)font start:(int)start width:(float)width {
   NSString *text = @(string) ?: @"";
-  NSAttributedString *attributed =
-      [[NSAttributedString alloc] initWithString:text attributes:_fonts[font].attributes];
-  CTTypesetterRef typesetter =
-      CTTypesetterCreateWithAttributedString((__bridge CFAttributedStringRef)attributed);
-  CFIndex count = CTTypesetterSuggestLineBreak(typesetter, start, width);
-  CFRelease(typesetter);
+  if (!_typesetter || font != _typesetFont || ![text isEqualToString:_typeset]) {
+    if (_typesetter)
+      CFRelease(_typesetter);
+    NSAttributedString *attributed =
+        [[NSAttributedString alloc] initWithString:text attributes:_fonts[font].attributes];
+    _typesetter =
+        CTTypesetterCreateWithAttributedString((__bridge CFAttributedStringRef)attributed);
+    _typeset = text;
+    _typesetFont = font;
+  }
+  CFIndex count = CTTypesetterSuggestLineBreak(_typesetter, start, width);
   return (int)MIN((CFIndex)text.length, start + MAX(1, count));
 }
 

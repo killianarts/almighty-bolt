@@ -53,7 +53,8 @@
   "The same maximums with the minimums taken away, as four values: a child may now
 be as small as it likes."
   (declare (type single-float min-w max-w min-h max-h)
-           (ignore min-w min-h))
+           ;; Not IGNORE: ECL checks a declared type by reading the variable.
+           (ignorable min-w min-h))
   (values 0f0 max-w 0f0 max-h))
 
 (defun tighten-constraints (min-w max-w min-h max-h width height)

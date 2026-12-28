@@ -303,9 +303,9 @@ static void dump(void) {
   int count = bolt_a11y_sync(host), i;
   for (i = 0; i < count; i++) {
     bolt_a11y_item(host, i, &node);
-    printf("item %d in %d %s label=%s value=%s flags=%d at %ld,%ld %ldx%ld\n", node.id, node.parent,
-           node.role, node.label, node.value, node.flags, lrintf(node.x), lrintf(node.y),
-           lrintf(node.width), lrintf(node.height));
+    printf("item %d in %d %s label=%s value=%s flags=%d at %ld,%ld %ldx%ld id=%s\n", node.id,
+           node.parent, node.role, node.label, node.value, node.flags, lrintf(node.x),
+           lrintf(node.y), lrintf(node.width), lrintf(node.height), node.identifier);
   }
 }
 

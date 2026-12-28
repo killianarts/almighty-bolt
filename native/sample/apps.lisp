@@ -106,6 +106,22 @@ parts themselves, so this one is not put in the safe area as the others are."
               (when (member (first event) '(:press :drag))
                 (setf at (float (- (third event) 70) 1f0))))))))))
 
+(defun make-access ()
+  "What a screen reader is to find though it says nothing yet: an empty text area, and a button
+that opens a menu. For the shells' tests."
+  (bolt:session-let ((notes "") (chosen "Nothing"))
+    (lambda ()
+      (bolt:padding (:all 24)
+        (bolt:column (:gap 12)
+          (let ((choice (bolt:menu-button "Actions" '("Copy" "Share") :id :actions)))
+            (when choice
+              (setf chosen choice)))
+          (bolt:label (format nil "Chosen: ~a" chosen) :id :chosen)
+          (multiple-value-bind (text changed)
+              (bolt:text-area notes :id :notes :width 240 :rows 2)
+            (when changed (setf notes text))))))))
+
+(api:register-app "access" (in-safe-area 'make-access))
 (api:register-app "tabs" 'make-tabs)
 (api:register-app "glass" (in-safe-area 'make-glass))
 (api:register-app "places" (in-safe-area 'make-places))

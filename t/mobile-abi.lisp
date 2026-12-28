@@ -1,6 +1,8 @@
 (defpackage #:almighty-bolt/t/mobile-abi
   (:use #:cl #:lisp-unit2)
   (:local-nicknames (#:driver #:almighty-bolt/test-support/mobile-driver)
+                    (#:api #:almighty-bolt/mobile/c-api)
+                    (#:fake #:almighty-bolt/test-support/fake-native)
                     (#:host #:almighty-bolt/host)
                     (#:clock #:almighty-bolt/clock)))
 
@@ -109,3 +111,19 @@
     (assert-true (saw "choose-file 1 open" (said shell "tap Choose" "frame")))
     (assert-true (saw "value=/tmp/notes/café.md"
                       (said shell "chosen /tmp/notes/café.md" "frame" "dump")))))
+
+(define-test a-shell-is-the-clock-only-until-the-runtime-is-shut-down ()
+  (let ((before clock:*time-source*))
+    (with-shell (shell)
+      (assert-false (eq before clock:*time-source*))
+      ;; As a second view does, which starts the runtime again.
+      (api:runtime-init (fake:make-fake-native))
+      (driver:finish shell)
+      (assert-eq before clock:*time-source*))))
+
+(define-test a-shells-screen-reader-is-told-each-widgets-id ()
+  (with-shell (shell)
+    (let ((read (said shell "create counter 360 160 2" "frame" "dump")))
+      (assert-true (saw "label=Count value= " read))
+      (assert-true (saw " id=count-button" read))
+      (assert-true (saw " id=count" (lines-with "value=0" read))))))

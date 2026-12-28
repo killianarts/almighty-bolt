@@ -42,13 +42,15 @@
       continue;
     NSString *role = @(node.role), *label = @(node.label), *value = @(node.value);
     /* What holds others and says nothing is not read itself. */
-    if (!label.length && !value.length && ![role isEqualToString:@"text-field"] &&
-        ![role isEqualToString:@"button"])
+    if (!label.length && !value.length &&
+        ![@[ @"text-field", @"text-area", @"combo-box", @"button" ] containsObject:role])
       continue;
     BoltElement *element = [[BoltElement alloc] initWithAccessibilityContainer:self];
     element.node = node.id;
     element.view = self;
-    element.accessibilityIdentifier = role;
+    /* The widget's :id, for UI tests; its kind where it has none. */
+    NSString *identifier = @(node.identifier);
+    element.accessibilityIdentifier = identifier.length ? identifier : role;
     element.accessibilityFrameInContainerSpace =
         CGRectMake(node.x, node.y, node.width, node.height);
     BOOL isText = [role isEqualToString:@"static-text"];
@@ -59,7 +61,8 @@
       traits |= UIAccessibilityTraitStaticText;
     if ([role isEqualToString:@"button"] || [role isEqualToString:@"checkbox"] ||
         [role isEqualToString:@"radio-button"] || [role isEqualToString:@"menu-item"] ||
-        [role isEqualToString:@"tab"] || [role isEqualToString:@"pop-up-button"])
+        [role isEqualToString:@"tab"] || [role isEqualToString:@"pop-up-button"] ||
+        [role isEqualToString:@"menu-button"])
       traits |= UIAccessibilityTraitButton;
     if ([role isEqualToString:@"image"])
       traits |= UIAccessibilityTraitImage;

@@ -89,9 +89,10 @@
 
 (defun dump (driver)
   (dolist (item (items driver))
-    (destructuring-bind (id parent role label value flags x y width height) (coerce item 'list)
-      (say driver "item ~d in ~d ~a label=~a value=~a flags=~d at ~d,~d ~dx~d" id parent role label
-           value flags (round x) (round y) (round width) (round height)))))
+    (destructuring-bind (id parent role label value flags x y width height identifier)
+        (coerce item 'list)
+      (say driver "item ~d in ~d ~a label=~a value=~a flags=~d at ~d,~d ~dx~d id=~a" id parent role
+           label value flags (round x) (round y) (round width) (round height) identifier))))
 
 (defun words (line)
   (let ((words '())

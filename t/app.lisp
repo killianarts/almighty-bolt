@@ -6678,6 +6678,10 @@ two values, or NIL."
   ;; Wiring that fits says nothing.
   (assert-equal '() (compiling '(lambda () (view t-login (button :go :on-press (print 1)))))))
 
+(defvar *held-wiring* nil
+  "Code that wires a view, held while a test needs it to be: a special variable, which the garbage
+collector sees, where a local one that is not used again may not be.")
+
 (define-test a-view-file-compiles-while-code-loaded-before-does-not-fit-it ()
   ;; A view saved in the designer, its file compiled again (by ASDF, say) while code that wired the
   ;; old design is loaded: a style warning, not a failure, which would stop the system loading.
@@ -6704,10 +6708,6 @@ two values, or NIL."
       (remhash 't-recompiled almighty-bolt/ui/views::*views*)
       (dolist (file (list source fasl))
         (when (probe-file file) (delete-file file))))))
-
-(defvar *held-wiring* nil
-  "Code that wires a view, held while a test needs it to be: a special variable, which the garbage
-collector sees, where a local one that is not used again may not be.")
 
 (defun wiring-compiled-elsewhere (form)
   "FORM compiled on a thread of its own, and the function returned. Compiled on this thread, what the

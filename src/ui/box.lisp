@@ -76,9 +76,11 @@
   (font nil)
   ;; A packed colour, or NIL for the theme's (text for a label, the panel colour for a panel). NIL
   ;; and not 0, since 0 is a colour: black with nothing of it showing.
-  (color nil :type (or null (unsigned-byte 32)))
+  ;; (Its type and BORDER-COLOR's are left off but on SBCL: ECL 26.5.5 compiles them, in a structure
+  ;; this long, with warnings.)
+  (color nil :type #+sbcl (or null (unsigned-byte 32)) #-sbcl t)
   ;; The colour and width of a panel's or a pressable's edge, or NIL for none.
-  (border-color nil :type (or null (unsigned-byte 32)))
+  (border-color nil :type #+sbcl (or null (unsigned-byte 32)) #-sbcl t)
   (border-width 0f0 :type single-float)
   ;; How its edge is dashed, (dash . gap) in points, or NIL for a solid edge.
   (border-dash nil :type list)

@@ -90,6 +90,17 @@ static NSArray<NSString *> *appNames(void) {
                     animated:NO];
   }
   [self.window makeKeyAndVisible];
+  /* -BoltReplaceWith <name> puts another app's view in this one's place a second on, without closing
+   * this one: letting go of it is to close it, or the other cannot open. */
+  NSString *next = [NSUserDefaults.standardUserDefaults stringForKey:@"BoltReplaceWith"];
+  if (next) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+      self.window.rootViewController = [UIViewController new];
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
+        self.window.rootViewController = [[BoltViewController alloc] initWithAppName:next];
+      });
+    });
+  }
   if ([NSUserDefaults.standardUserDefaults boolForKey:@"BoltFrames"]) {
     FrameProbe *probe = [[FrameProbe alloc] initWithFrame:CGRectMake(0, 0, 4, 4)];
     probe.userInteractionEnabled = NO;

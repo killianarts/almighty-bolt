@@ -52,6 +52,12 @@
 
 (defvar *next-handle* 0)
 
+(defvar *time-source-before* nil "The library's clock before a shell's took its place, while it has.")
+
+(defun restore-clock ()
+  (when *time-source-before*
+    (setf clock:*time-source* (shiftf *time-source-before* nil))))
+
 (defun register-app (name constructor)
   "Let a shell open the app that CONSTRUCTOR, a function of no arguments, makes, as NAME."
   (setf (gethash name *apps*) constructor))
@@ -74,13 +80,17 @@ reported."
 (define-entry runtime-init (native) 0
   (setf *native* native
         host:*platform* (mobile:make-mobile-platform))
+  (restore-clock)
   (when (n:native-now native)
-    (setf clock:*time-source* (lambda () (n:native-now native))))
+    (setf *time-source-before* clock:*time-source*
+          clock:*time-source* (lambda () (n:native-now native))))
   1)
 
 (define-entry runtime-shutdown () 0
   (loop :for handle :in (loop :for handle :being :the :hash-keys :of *hosts* :collect handle)
         :do (host-destroy handle))
+  ;; The shell's clock is asked with what it gave at the start, which may be gone.
+  (restore-clock)
   (setf *native* nil
         host:*platform* nil)
   1)

@@ -131,7 +131,7 @@ static const NSTimeInterval patience = 20;
  * one where not. */
 - (void)testTypesOnTheSoftwareKeyboard {
   XCUIApplication *app = [self open:@"todo"];
-  XCUIElement *field = [app descendantsMatchingType:XCUIElementTypeAny][@"text-field"];
+  XCUIElement *field = [app descendantsMatchingType:XCUIElementTypeAny][@"draft"];
   [self waitFor:field];
   [field tap];
   XCTAssertTrue([app.keyboards.firstMatch waitForExistenceWithTimeout:patience],
@@ -150,6 +150,20 @@ static const NSTimeInterval patience = 20;
   [app.buttons[@"Add"] tap];
   [self waitFor:app.buttons[typed]];
   [self waitFor:app.staticTexts[@"3 left"]];
+}
+
+- (void)testClosesAViewThatNothingHoldsAnyMore {
+  XCUIApplication *app = [[XCUIApplication alloc] init];
+  app.launchArguments = @[ @"-BoltApp", @"counter", @"-BoltReplaceWith", @"todo" ];
+  [app launch];
+  [self waitFor:app.buttons[@"Read the README"]];
+}
+
+- (void)testReadsWhatSaysNothingYet {
+  XCUIApplication *app = [self open:@"access"];
+  [self waitFor:[app descendantsMatchingType:XCUIElementTypeAny][@"notes"]];
+  /* A button that opens a menu is a button. */
+  [self waitFor:app.buttons[@"actions"]];
 }
 
 /* A swipe from the left edge. It begins at the very edge: a synthesized drag from further in, even

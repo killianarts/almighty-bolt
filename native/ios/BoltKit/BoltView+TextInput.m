@@ -6,8 +6,6 @@
  * the copy it was made against, and the library drops one that is stale. Positions are offsets in
  * UTF-16 units into the text with what is composed spliced in where the selection is. */
 
-#import <objc/runtime.h>
-
 #import "BoltViewPrivate.h"
 
 @interface BoltPosition : UITextPosition
@@ -112,13 +110,13 @@ static NSInteger offsetOf(UITextPosition *position) {
   static const UIKeyboardType types[] = {UIKeyboardTypeDefault,  UIKeyboardTypeEmailAddress,
                                          UIKeyboardTypeNumberPad, UIKeyboardTypePhonePad,
                                          UIKeyboardTypeURL,       UIKeyboardTypeDecimalPad};
-  return types[self.input.keyboard];
+  return types[MAX(0, MIN(self.input.keyboard, 5))];
 }
 
 - (UIReturnKeyType)returnKeyType {
   static const UIReturnKeyType types[] = {UIReturnKeyDefault, UIReturnKeyDone,   UIReturnKeyGo,
                                           UIReturnKeyNext,    UIReturnKeySearch, UIReturnKeySend};
-  return types[self.input.returnKey];
+  return types[MAX(0, MIN(self.input.returnKey, 5))];
 }
 
 - (BOOL)isSecureTextEntry {
@@ -181,9 +179,11 @@ static NSInteger offsetOf(UITextPosition *position) {
   if (!self.input)
     return;
   if ([text isEqualToString:@"\n"]) {
+    /* While an input method composes, Return takes what it offers and does no more. */
     if (self.input.marked)
       [self commit:self.input.marked];
-    [self sendKey:13 modifiers:0];
+    else
+      [self sendKey:13 modifiers:0];
   } else if (self.input.marked) {
     [self commit:text];
   } else {
@@ -216,6 +216,8 @@ static NSInteger offsetOf(UITextPosition *position) {
 }
 
 - (void)replaceRange:(UITextRange *)range withText:(NSString *)text {
+  if (!self.input)
+    return;
   if (self.input.marked)
     [self commit:self.input.marked];
   NSRange given = ((BoltRange *)range).range;
@@ -370,13 +372,6 @@ static NSInteger offsetOf(UITextPosition *position) {
 
 - (id<UITextInputTokenizer>)tokenizer {
   return [[UITextInputStringTokenizer alloc] initWithTextInput:self];
-}
-
-- (id<UITextInputDelegate>)inputDelegate {
-  return objc_getAssociatedObject(self, @selector(inputDelegate));
-}
-- (void)setInputDelegate:(id<UITextInputDelegate>)delegate {
-  objc_setAssociatedObject(self, @selector(inputDelegate), delegate, OBJC_ASSOCIATION_ASSIGN);
 }
 
 /* --- a hardware keyboard --- */

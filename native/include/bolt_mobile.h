@@ -184,6 +184,7 @@ typedef struct bolt_a11y_node {
   int flags; /* 1 enabled, 2 focused, 4 selected, 8 expanded, 16 collapsed, 32 read out when it
                 changes */
   float x, y, width, height;
+  const char *identifier; /* the widget's :id, or "" */
 } bolt_a11y_node;
 
 /* Read the screen: returns how many nodes there are, parents before their children. */

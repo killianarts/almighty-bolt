@@ -287,8 +287,8 @@ changed, and hide it if nothing does."
 
 (defun accessibility-items (host)
   "What the window shows, for the screen reader: a vector of vectors (ID PARENT ROLE LABEL VALUE
-FLAGS X Y WIDTH HEIGHT), parents before what is in them, PARENT 0 for none. A screen reader that
-asks is told of changes from then on."
+FLAGS X Y WIDTH HEIGHT IDENTIFIER), parents before what is in them, PARENT 0 for none. A screen
+reader that asks is told of changes from then on."
   (let ((bridge (mobile-host-bridge host))
         (found '()))
     (setf (reader:bridge-watched bridge) t
@@ -303,7 +303,8 @@ asks is told of changes from then on."
                                (flags item)
                                (float (reader:item-x item) 1f0) (float (reader:item-y item) 1f0)
                                (float (reader:item-width item) 1f0)
-                               (float (reader:item-height item) 1f0))
+                               (float (reader:item-height item) 1f0)
+                               (or (reader:item-identifier item) ""))
                        found)
                  (walk (reader:item-children item) (reader:item-handle item)))))
       (walk (reader:bridge-roots bridge) 0))
