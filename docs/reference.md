@@ -952,7 +952,10 @@ is drawn in order, the first under the rest, as a design tool stacks them:
 reaches past the panel's edges, but a scroll container, a pane or anything else
 that cuts what is in it at its edges cuts it there too. A translucent panel
 shows its shadow through it. In a canvas, `(push-shadow list x y width height
-radius blur color)` draws one, before what casts it, and `(context-push-image
+radius blur color)` draws one, before what casts it; `(push-backdrop-blur list x y width height
+radius blur &optional tint)` draws what is under a rounded rectangle blurred, with `tint` laid over
+it as far as its alpha says, the frosted glass of a translucent bar or sheet (each one makes the
+renderer copy the frame so far, so draw a few a frame, not one a row); and `(context-push-image
 context list image x y width height &key tint (opacity 1))` draws an image to
 fill the rectangle, tinted as the widget's `:tint` is. `(push-rounded-gradient
 list x y width height radius top-color bottom-color)` fills a rounded rectangle

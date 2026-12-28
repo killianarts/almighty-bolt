@@ -130,9 +130,10 @@
       (setf sum (logand (* (logxor sum (ldb (byte 8 (* 8 i)) number)) 16777619) #xFFFFFFFF)))
     (setf (fake-native-checksum native) sum)))
 
-(defmethod n:native-draw-run ((native fake-native) first count x y width height)
+(defmethod n:native-draw-run ((native fake-native) first count x y width height backdrop)
   (incf (fake-native-run-count native))
-  (mapc (lambda (number) (mix native number)) (list first count x y width height)))
+  (mapc (lambda (number) (mix native number))
+        (list first count x y width height (if backdrop 1 0))))
 
 (defun word (memory offset)
   #+sbcl (sb-sys:sap-ref-32 memory offset)

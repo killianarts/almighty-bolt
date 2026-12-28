@@ -30,7 +30,7 @@ void *render_instances(void);
 void render_glyph(const uint8_t *bitmap, int index, int x, int y, int width, int height);
 void render_image(const uint8_t *pixels, int index, int x, int y, int width, int height);
 void render_begin(float width, float height, float scale, int clear, uint32_t color);
-void render_run(int first, int count, int x, int y, int width, int height);
+void render_run(int first, int count, int x, int y, int width, int height, int backdrop);
 void render_end(int count);
 
 #endif

@@ -85,7 +85,29 @@ parts themselves, so this one is not put in the safe area as the others are."
           (when changed
             (setf tab new)))))))
 
+(defun make-glass ()
+  "Bands of color with a frosted pane over them, which a finger drags: a backdrop blur."
+  (bolt:session-let ((at 80f0))
+    (lambda ()
+      (bolt:padding (:all 24)
+        (bolt:column (:gap 12)
+          (bolt:label "Drag the frosted pane" :id :title)
+          (let ((top at))
+            (dolist (event (bolt:canvas 320 480
+                                        (lambda (list context width height)
+                                          (declare (ignore context height))
+                                          (loop :for i :below 12
+                                                :for color :in '#1=(#xE0524AFF #xF2B134FF #x4BA36BFF
+                                                                    #x2F6FB5FF . #1#)
+                                                :do (bolt:push-rounded-rect list 0 (* 40 i) width 36 8 color))
+                                          (bolt:push-backdrop-blur list 40 top 240 140 16 24
+                                                                   (bolt:pack-color 255 255 255 90)))
+                                        :id :pane :labelled-by :title))
+              (when (member (first event) '(:press :drag))
+                (setf at (float (- (third event) 70) 1f0))))))))))
+
 (api:register-app "tabs" 'make-tabs)
+(api:register-app "glass" (in-safe-area 'make-glass))
 (api:register-app "places" (in-safe-area 'make-places))
 (api:register-app "counter" (in-safe-area 'counter:make-counter))
 (api:register-app "todo" (in-safe-area 'todo:make-todo))

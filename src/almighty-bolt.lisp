@@ -23,6 +23,7 @@
                 #:make-nine-slice
                 #:context-push-nine-slice
                 #:push-shadow
+                #:push-backdrop-blur
                 #:push-clip
                 #:push-unclip
                 #:context-font
@@ -375,7 +376,7 @@
            #:nav-stack #:tab-bar #:bottom-sheet
            #:pack-color #:push-rect #:push-rounded-rect #:push-rounded-gradient
            #:+fill-patterns+ #:push-pattern
-           #:push-rounded-stroke #:push-shadow
+           #:push-rounded-stroke #:push-shadow #:push-backdrop-blur
            #:push-clip #:push-unclip
            #:context-font #:context-measure #:context-break-lines #:context-push-text
            #:context-push-image #:context-caret-x #:context-index-at-x #:context-caret-rect

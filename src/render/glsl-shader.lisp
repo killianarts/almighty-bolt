@@ -97,6 +97,7 @@ void main() {
 
 uniform sampler2D atlas;
 uniform sampler2D images;
+uniform sampler2D backdrop;          // a copy of the frame so far, with its smaller copies
 
 in vec2 v_local;
 in vec2 v_uv;
@@ -164,6 +165,21 @@ void main() {
       float py = floor(max(v_local.y + v_half_size.y, 0.0));
       float speck = (fmod(px, 4.0) < 0.5 && fmod(py, 4.0) < 0.5) ? 1.0 : 0.0;
       col = lerp(col, unpack_extra_color(v_extra), speck);
+    } else if (v_kind == 16u) {
+      vec2 size = vec2(textureSize(backdrop, 0));
+      vec2 at = gl_FragCoord.xy / size;
+      float sigma = max(v_extra * 0.5 * v_scale, 1.0);
+      float lod = log2(sigma);
+      vec3 sum = vec3(0.0);
+      float total = 0.0;
+      for (int i = -2; i <= 2; i++) {
+        for (int j = -2; j <= 2; j++) {
+          float weight = exp(-0.5 * float(i * i + j * j));
+          sum += weight * textureLod(backdrop, at + vec2(float(i), float(j)) * sigma / size, lod).rgb;
+          total += weight;
+        }
+      }
+      col = vec4(lerp(sum / total, col.rgb, col.a), 1.0);
     } else if (v_kind == 15u) {
       float px = floor(max(v_local.x + v_half_size.x, 0.0));
       float py = floor(max(v_local.y + v_half_size.y, 0.0));

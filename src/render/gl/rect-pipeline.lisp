@@ -79,9 +79,10 @@
       (device:gl-delete-shader fragment)
       (when (zerop (status #'device:gl-get-programiv program +gl-link-status+))
         (error "The shaders did not link:~%~a" (info-log #'device:gl-get-program-info-log program)))
-      ;; The textures are always in the same units: the glyphs, the images, and the boxes of each.
+      ;; The textures are always in the same units: the glyphs, the images, the boxes of each, and
+      ;; the copy of the frame that a blur reads.
       (device:gl-use-program program)
-      (loop :for name :in '("atlas" "images" "glyph_uvs" "image_uvs")
+      (loop :for name :in '("atlas" "images" "glyph_uvs" "image_uvs" "backdrop")
             :for unit :from 0
             :do (device:gl-uniform1i (uniform program name) unit))
       (%make-pipeline :program program

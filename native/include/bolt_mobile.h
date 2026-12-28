@@ -83,11 +83,14 @@ typedef struct bolt_callbacks {
   void (*images_reset)(void *userdata);
 
   /* A frame. `instances` is BOLT_INSTANCE_CAPACITY times BOLT_INSTANCE_BYTES, written before
-   * frame_begin; each run is drawn cut to its rectangle, in pixels. */
+   * frame_begin; each run is drawn cut to its rectangle, in pixels. A run with `backdrop` starts
+   * with a blur of what is under it: what has been drawn so far is copied first into the texture
+   * the shader's `backdrop` reads, with its smaller copies (mipmaps). */
   void *(*instances)(void *userdata);
   void (*frame_begin)(void *userdata, float width, float height, float scale, int clear,
                       uint32_t clear_color /* 0xRRGGBBAA */);
-  void (*draw_run)(void *userdata, int first, int count, int x, int y, int width, int height);
+  void (*draw_run)(void *userdata, int first, int count, int x, int y, int width, int height,
+                   int backdrop);
   void (*frame_end)(void *userdata, int count);
 
   /* The system. */

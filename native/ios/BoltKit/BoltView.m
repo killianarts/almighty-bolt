@@ -101,8 +101,10 @@ static void frame_begin(void *userdata, float width, float height, float scale, 
   [SELF.renderer beginFrameWidth:width height:height scale:scale clear:clear != 0 color:color];
 }
 
-static void draw_run(void *userdata, int first, int count, int x, int y, int width, int height) {
-  [SELF.renderer drawRunFirst:first count:count x:x y:y width:width height:height];
+static void draw_run(void *userdata, int first, int count, int x, int y, int width, int height,
+                     int backdrop) {
+  [SELF.renderer drawRunFirst:first count:count x:x y:y width:width height:height
+                     backdrop:backdrop != 0];
 }
 
 static void frame_end(void *userdata, int count) {

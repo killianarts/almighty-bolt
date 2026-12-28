@@ -35,7 +35,13 @@ NS_ASSUME_NONNULL_BEGIN
                   scale:(float)scale
                   clear:(BOOL)clear
                   color:(uint32_t)color;
-- (void)drawRunFirst:(int)first count:(int)count x:(int)x y:(int)y width:(int)width height:(int)height;
+- (void)drawRunFirst:(int)first
+               count:(int)count
+                   x:(int)x
+                   y:(int)y
+               width:(int)width
+              height:(int)height
+            backdrop:(BOOL)backdrop;
 - (void)endFrame:(int)count;
 
 @end

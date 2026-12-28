@@ -140,9 +140,10 @@
                 "bolt_shell.frame_begin(bolt_userdata, #0, #1, #2, #3, #4)"
                 :one-liner t :side-effects t))
 
-(defmethod n:native-draw-run ((native c-native) first count x y width height)
-  (ffi:c-inline (first count x y width height) (:int :int :int :int :int :int) :void
-                "bolt_shell.draw_run(bolt_userdata, #0, #1, #2, #3, #4, #5)"
+(defmethod n:native-draw-run ((native c-native) first count x y width height backdrop)
+  (ffi:c-inline (first count x y width height (if backdrop 1 0))
+                (:int :int :int :int :int :int :int) :void
+                "bolt_shell.draw_run(bolt_userdata, #0, #1, #2, #3, #4, #5, #6)"
                 :one-liner t :side-effects t))
 
 (defmethod n:native-frame-end ((native c-native) count)

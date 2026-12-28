@@ -188,10 +188,11 @@ static void frame_begin(void *u, float width, float height, float scale, int cle
   mix(clear ? clear_color : 0);
 }
 
-static void draw_run(void *u, int first, int count, int x, int y, int width, int height) {
+static void draw_run(void *u, int first, int count, int x, int y, int width, int height,
+                     int backdrop) {
   (void)u;
   run_count++;
-  mix(first); mix(count); mix(x); mix(y); mix(width); mix(height);
+  mix(first); mix(count); mix(x); mix(y); mix(width); mix(height); mix(backdrop);
 }
 
 static void frame_end(void *u, int count) {

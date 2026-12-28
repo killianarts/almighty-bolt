@@ -809,3 +809,28 @@ to be a driver of OpenGL 3.3 that lacks GL_KHR_debug. Mesa reads that once a pro
   ;; No messages kept, and a wrong call is still told of, once, by its error flag.
   (let ((output (without-debug-output *asks-for-a-debug-device*)))
     (assert-true (search "told (NIL 0 1)" output) output)))
+
+(define-test a-backdrop-blur-is-what-is-under-it-blurred-with-a-tint-over-it ()
+  (with-renderer (device renderer)
+    (let ((list (dl:make-display-list :capacity 16)))
+      ;; Black with a white right half, and a frosted pane across the join.
+      (dl:push-rect list 0 0 80 60 (dl:pack-color 0 0 0))
+      (dl:push-rect list 40 0 40 60 (dl:pack-color 255 255 255))
+      (dl:push-backdrop-blur list 20 10 40 30 0 12)
+      ;; Twice, so that the second frame reuses what the first made for the blur.
+      (dotimes (frame 2)
+        (let ((pixels (render-scene device renderer list 80 60 1)))
+          (flet ((red (x y) (first (pixel pixels 80 x y))))
+            ;; The join is gray under the pane, and darker to its left than to its right.
+            (assert-true (< 80 (red 40 25) 175) (red 40 25))
+            (assert-true (< (red 34 25) (red 46 25)))
+            ;; Outside the pane nothing changes: the join is sharp above and below it.
+            (assert-equal 0 (red 39 5))
+            (assert-equal 255 (red 40 50)))))
+      (dl:clear-display-list list)
+      (dl:push-rect list 0 0 80 60 (dl:pack-color 255 255 255))
+      (dl:push-backdrop-blur list 20 10 40 30 10 12 (dl:pack-color 255 0 0 128))
+      (let ((pixels (render-scene device renderer list 80 60 1)))
+        ;; The tint over the blur, and the corners cut round.
+        (assert-true (near '(255 127 127 255) (pixel pixels 80 40 25)) (pixel pixels 80 40 25))
+        (assert-equal '(255 255 255 255) (pixel pixels 80 20 10))))))

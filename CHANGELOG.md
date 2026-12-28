@@ -31,6 +31,7 @@ are not listed.
 ### Changed
 
 - A style can draw what an Android list shows past its end (`paint-overscroll`), and `style-metric` has `:min-touch-target` ([notes](docs/releases/dev.md#touch-and-phones)).
+- `push-backdrop-blur`: what is under a rounded rectangle, blurred and tinted, in a canvas or a style ([notes](docs/releases/dev.md#frosted-glass)).
 - A style can draw the knobs under a selection (`paint-text-handle`) ([notes](docs/releases/dev.md#touch-and-phones)).
 - A style can draw the screens, bars and sheets (`paint-page`, `paint-bar`, `paint-tab-item`, `style-tab-text`, `paint-sheet`, `paint-refresh`), bring menus up as sheets (`style-overlay-presentation`), and set `:tab-bar-height` and `:transition-ms` ([notes](docs/releases/dev.md#screens-tabs-and-sheets)).
 

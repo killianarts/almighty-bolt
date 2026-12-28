@@ -21,7 +21,7 @@ struct Instance {
   uint kind;        // 0 rectangle, 1 rounded rectangle, 2 glyph, 5 and 6 a glyph turned up or
                     // down, 7 a shadow, 8 an image, 9 an image tinted, 10 vertical gradient,
                     // 11 horizontal pinstripe, 12 diagonal wave stripe, 13 checkerboard stipple,
-                    // 16 + quarter points a stroke
+                    // 16 what is drawn under it, blurred; 16 + quarter points a stroke
   float extra;      // a shadow's blur in points; a dashed stroke's dash and gap in quarter
                     // points, twelve bits each, the dash low; a packed 24-bit RGBA6 colour for
                     // kinds 10, 11, 12 and 13; 0 for the rest
@@ -103,7 +103,8 @@ vertex VertexOut rect_vertex(uint vertex_id [[vertex_id]],
 
 fragment float4 rect_fragment(VertexOut in [[stage_in]],
                               texture2d<float> atlas [[texture(0)]],
-                              texture2d<float> images [[texture(1)]]) {
+                              texture2d<float> images [[texture(1)]],
+                              texture2d<float> backdrop [[texture(2)]]) {
   float4 col = float4(in.color);
   float coverage;
   if (in.kind == 0u) {
@@ -169,6 +170,25 @@ fragment float4 rect_fragment(VertexOut in [[stage_in]],
       float py = floor(max(in.local.y + in.half_size.y, 0.0));
       float dot = (fmod(px, 4.0) < 0.5 && fmod(py, 4.0) < 0.5) ? 1.0 : 0.0;
       col = mix(col, unpack_extra_color(in.extra), dot);
+    } else if (in.kind == 16u) {
+      // The pixels under this, blurred: taken from a smaller copy of them, a texel of which is
+      // about a standard deviation, at five by five Gaussian taps that far apart.
+      constexpr sampler soft(coord::normalized, filter::linear, mip_filter::linear,
+                             address::clamp_to_edge);
+      float2 size = float2(backdrop.get_width(), backdrop.get_height());
+      float2 at = in.position.xy / size;
+      float sigma = max(in.extra * 0.5 * in.scale, 1.0);   // the standard deviation, in pixels
+      float lod = log2(sigma);
+      float3 sum = float3(0.0);
+      float total = 0.0;
+      for (int i = -2; i <= 2; i++) {
+        for (int j = -2; j <= 2; j++) {
+          float weight = exp(-0.5 * float(i * i + j * j));
+          sum += weight * backdrop.sample(soft, at + float2(i, j) * sigma / size, level(lod)).rgb;
+          total += weight;
+        }
+      }
+      col = float4(mix(sum / total, col.rgb, col.a), 1.0);
     } else if (in.kind == 15u) {
       float px = floor(max(in.local.x + in.half_size.x, 0.0));
       float py = floor(max(in.local.y + in.half_size.y, 0.0));

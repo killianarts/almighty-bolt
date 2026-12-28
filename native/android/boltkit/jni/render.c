@@ -14,7 +14,7 @@
 #define MAX_RUNS 4096
 
 typedef struct {
-  int first, count, x, y, width, height;
+  int first, count, x, y, width, height, backdrop;
 } Run;
 
 static EGLDisplay display;
@@ -23,6 +23,10 @@ static EGLContext context;
 static EGLSurface offscreen, onscreen; /* onscreen only while there is a window */
 
 static GLuint program, vertices, buffer, glyphs, images, glyph_places, image_places;
+/* A copy of the frame so far, which a backdrop blur reads, the framebuffer it is copied through,
+ * and the size it has. */
+static GLuint backdrop, backdrop_target;
+static EGLint backdrop_wide, backdrop_high;
 static GLint viewport_at, frame_scale_at;
 static uint8_t *instances;
 
@@ -83,6 +87,7 @@ static void set_up(void) {
   glUniform1i(glGetUniformLocation(program, "images"), 1);
   glUniform1i(glGetUniformLocation(program, "glyph_uvs"), 2);
   glUniform1i(glGetUniformLocation(program, "image_uvs"), 3);
+  glUniform1i(glGetUniformLocation(program, "backdrop"), 4);
 
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   glyphs = texture(0, GL_R8, BOLT_GLYPH_ATLAS_SIZE, BOLT_GLYPH_ATLAS_SIZE, GL_NEAREST);
@@ -93,6 +98,16 @@ static void set_up(void) {
   image_places = texture(3, GL_RGBA32F, BOLT_TABLE_WIDTH,
                          (BOLT_IMAGE_CAPACITY + BOLT_TABLE_WIDTH - 1) / BOLT_TABLE_WIDTH,
                          GL_NEAREST);
+
+  glGenFramebuffers(1, &backdrop_target);
+  glGenTextures(1, &backdrop);
+  glActiveTexture(GL_TEXTURE4);
+  glBindTexture(GL_TEXTURE_2D, backdrop);
+  /* Between its smaller copies, which a wide blur reads. */
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
   glGenVertexArrays(1, &vertices);
   glBindVertexArray(vertices);
@@ -203,9 +218,29 @@ void render_begin(float width, float height, float scale, int cleared, uint32_t 
   run_count = 0;
 }
 
-void render_run(int first, int count, int x, int y, int width, int height) {
+void render_run(int first, int count, int x, int y, int width, int height, int copy) {
   if (run_count < MAX_RUNS && count > 0 && width > 0 && height > 0)
-    runs[run_count++] = (Run){first, count, x, y, width, height};
+    runs[run_count++] = (Run){first, count, x, y, width, height, copy};
+}
+
+/* The frame drawn so far, `wide` by `high`, in the texture that a blur reads, with its mipmaps. */
+static void copy_backdrop(EGLint wide, EGLint high) {
+  glActiveTexture(GL_TEXTURE4);
+  glBindTexture(GL_TEXTURE_2D, backdrop);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, backdrop_target);
+  if (wide != backdrop_wide || high != backdrop_high) {
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, wide, high, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, backdrop, 0);
+    backdrop_wide = wide;
+    backdrop_high = high;
+  }
+  /* A blit, not glCopyTexImage2D, which the emulator fills with black from a window. It is cut to
+   * the scissor, so there is none for it. */
+  glDisable(GL_SCISSOR_TEST);
+  glBlitFramebuffer(0, 0, wide, high, 0, 0, wide, high, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  glEnable(GL_SCISSOR_TEST);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+  glGenerateMipmap(GL_TEXTURE_2D);
 }
 
 void render_end(int count) {
@@ -235,6 +270,8 @@ void render_end(int count) {
   glEnable(GL_SCISSOR_TEST);
   for (i = 0; i < run_count; i++) {
     Run run = runs[i];
+    if (run.backdrop)
+      copy_backdrop(wide, high);
     /* OpenGL ES 3.0 cannot start drawing at an instance, so the buffer is read from there. */
     const char *at = (const char *)0 + (size_t)run.first * BOLT_INSTANCE_BYTES;
     glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, BOLT_INSTANCE_BYTES, at);

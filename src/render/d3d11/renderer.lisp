@@ -63,7 +63,13 @@
   (capacity 0 :type fixnum :read-only t)
   (atlas nil :read-only t)
   (images nil :read-only t)
-  (runs (instances:make-runs) :read-only t))
+  (runs (instances:make-runs) :read-only t)
+  ;; A copy of the frame so far, which a backdrop blur reads, and its view and size; made when one
+  ;; is first drawn.
+  (backdrop nil)
+  (backdrop-view nil)
+  (backdrop-width 0 :type fixnum)
+  (backdrop-height 0 :type fixnum))
 
 (defun renderer-shader-compile-ns (renderer)
   (rect-pipeline:pipeline-shader-compile-ns (renderer-pipeline renderer)))
@@ -85,7 +91,15 @@ image atlas is IMAGE-ATLAS-SIZE pixels square. Compiles the shaders, which takes
                   :atlas (atlas:make-glyph-atlas device :scale scale :width atlas-size :height atlas-size)
                   :images (image-atlas:make-image-atlas device :size image-atlas-size)))
 
+(defun release-backdrop (renderer)
+  (when (renderer-backdrop renderer)
+    (com:release (renderer-backdrop-view renderer))
+    (com:release (renderer-backdrop renderer))
+    (setf (renderer-backdrop renderer) nil
+          (renderer-backdrop-view renderer) nil)))
+
 (defun release-renderer (renderer)
+  (release-backdrop renderer)
   (rect-pipeline:release-pipeline (renderer-pipeline renderer))
   (atlas:release-glyph-atlas (renderer-atlas renderer))
   (image-atlas:release-image-atlas (renderer-images renderer))
@@ -170,6 +184,28 @@ image atlas is IMAGE-ATLAS-SIZE pixels square. Compiles the shaders, which takes
       (com:com-call context +context-rs-set-state+ :void
                     :pointer (rect-pipeline:pipeline-rasterizer-state pipeline)))))
 
+(defun copy-backdrop (renderer view width height)
+  "Copy the WIDTH by HEIGHT frame drawn into VIEW so far for a blur to read, and give the pixel
+shader the copy, as t4."
+  (let* ((device (renderer-device renderer))
+         (context (device:device-context device)))
+    (unless (and (renderer-backdrop renderer)
+                 (= width (renderer-backdrop-width renderer))
+                 (= height (renderer-backdrop-height renderer)))
+      (release-backdrop renderer)
+      (let ((texture (device:make-backdrop-texture device width height)))
+        (setf (renderer-backdrop renderer) texture
+              (renderer-backdrop-view renderer) (device:texture-view device texture)
+              (renderer-backdrop-width renderer) width
+              (renderer-backdrop-height renderer) height)))
+    (cffi:with-foreign-object (pointers :pointer 1)
+      ;; Not read while it is written.
+      (setf (cffi:mem-aref pointers :pointer 0) (cffi:null-pointer))
+      (com:com-call context +context-ps-set-shader-resources+ :void :uint32 4 :uint32 1 :pointer pointers)
+      (device:copy-to-backdrop device view (renderer-backdrop renderer) (renderer-backdrop-view renderer))
+      (setf (cffi:mem-aref pointers :pointer 0) (renderer-backdrop-view renderer))
+      (com:com-call context +context-ps-set-shader-resources+ :void :uint32 4 :uint32 1 :pointer pointers))))
+
 (defun render-display-list (renderer display-list view pixel-width pixel-height width height scale
                             &key (clear-color '(0 0 0 1)))
   "Draw DISPLAY-LIST into the render target VIEW, PIXEL-WIDTH by PIXEL-HEIGHT pixels, cleared first to
@@ -198,6 +234,8 @@ in points and SCALE the pixels a point. Call on the windows' thread."
            (dotimes (run (instances:runs-count runs))
              (multiple-value-bind (x y w h) (instances:run-scissor runs run)
                (when (and (plusp w) (plusp h))
+                 (when (instances:run-backdrop-p runs run)
+                   (copy-backdrop renderer view pixel-width pixel-height))
                  (set-scissor context x y w h)
                  (com:com-call context +context-draw-instanced+ :void
                                :uint32 4 :uint32 (instances:run-length runs run)

@@ -12,6 +12,7 @@
            #:run-first
            #:run-length
            #:run-scissor
+           #:run-backdrop-p
            #:copy-commands))
 
 (in-package #:almighty-bolt/render/instances)
@@ -42,6 +43,10 @@
    :type (simple-array fixnum (*)) :read-only t)
   (scissors (make-array (* 4 +max-runs+) :element-type 'fixnum :initial-element 0)
    :type (simple-array fixnum (*)) :read-only t)
+  ;; 1 for a stretch whose first instance reads what is drawn under it (a backdrop blur), so
+  ;; the renderer must copy the frame before drawing the stretch.
+  (backdrops (make-array +max-runs+ :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (*)) :read-only t)
   (count 0 :type fixnum)
   ;; Whether the display list had an active clip split in it: without one, it is one draw.
   (clipped nil :type boolean)
@@ -69,6 +74,11 @@
     (values (aref scissors base) (aref scissors (+ base 1))
             (aref scissors (+ base 2)) (aref scissors (+ base 3)))))
 
+(declaim (inline run-backdrop-p))
+(defun run-backdrop-p (runs index)
+  "True if the frame drawn so far must be copied before the stretch INDEX is drawn."
+  (plusp (aref (runs-backdrops runs) index)))
+
 (defun copy-commands (runs display-list sap capacity width height scale &key lift-background)
   "Write the drawing commands of DISPLAY-LIST as instances into the memory at SAP, which has room
 for CAPACITY of them, and note in RUNS the stretches that share a clip. WIDTH and HEIGHT are the
@@ -92,6 +102,8 @@ are."
          (lengths (runs-lengths runs))
          (scissors (runs-scissors runs))
          (stack (runs-clip-stack runs))
+         (backdrops (runs-backdrops runs))
+         (backdrop 0)
          (instances 0)
          (count-of-runs 0)
          (depth 0)
@@ -117,7 +129,9 @@ are."
              (type (simple-array (unsigned-byte 8) (*)) kinds)
              (type (simple-array single-float (*)) xs ys ws hs params extras)
              (type (simple-array (unsigned-byte 32) (*)) colors)
-             (type (simple-array fixnum (*)) firsts lengths scissors stack))
+             (type (simple-array fixnum (*)) firsts lengths scissors stack)
+             (type (simple-array (unsigned-byte 8) (*)) backdrops)
+             (type bit backdrop))
     (when (> count capacity)
       (error "The display list has ~d commands but the renderer holds ~d." count capacity))
     (when (and lift-background (plusp count)
@@ -139,7 +153,9 @@ are."
                        (aref scissors base) run-x0
                        (aref scissors (+ base 1)) run-y0
                        (aref scissors (+ base 2)) (max 0 (- run-x1 run-x0))
-                       (aref scissors (+ base 3)) (max 0 (- run-y1 run-y0))))
+                       (aref scissors (+ base 3)) (max 0 (- run-y1 run-y0))
+                       (aref backdrops count-of-runs) backdrop
+                       backdrop 0))
                (incf count-of-runs))
              (setf run-first instances
                    run-x0 x0 run-y0 y0 run-x1 x1 run-y1 y1))
@@ -199,6 +215,11 @@ are."
                            (when (or (/= x0 run-x0) (/= y0 run-y0) (/= x1 run-x1) (/= y1 run-y1))
                              (end-run)
                              (setf clipped t))
+                           ;; It starts a stretch of its own, to be copied for first.
+                           (when (= kind dl:+command-backdrop+)
+                             (end-run)
+                             (setf backdrop 1
+                                   clipped t))
                            (let ((offset (the fixnum (* instances +instance-bytes+))))
                              (declare (type fixnum offset))
                              (compat:write-single sap offset ix)

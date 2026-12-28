@@ -29,6 +29,7 @@
 ;;; slot (+FRAMES-IN-FLIGHT+ frames ago), so continuous frames rarely stall on the GPU.
 
 (defconstant +frames-in-flight+ 3)
+(defconstant +load-action-load+ 1)
 
 (defstruct (renderer (:constructor %make-renderer))
   (device 0 :type (unsigned-byte 64))
@@ -48,7 +49,10 @@
   (shader-compile-ns 0 :type fixnum :read-only t)
   (pipeline-ns 0 :type fixnum :read-only t)
   ;; The stretches of instances that share a clip, from the last frame copied.
-  (runs (instances:make-runs) :read-only t))
+  (runs (instances:make-runs) :read-only t)
+  ;; A copy of the frame so far and its smaller copies, which a backdrop blur reads; made when
+  ;; one is first drawn, and again when the frame changes size.
+  (backdrop 0 :type (unsigned-byte 64)))
 
 (defun make-renderer (device pixel-format &key (capacity 65536) (scale 2) (atlas-size 1024)
                                               (image-atlas-size 2048))
@@ -139,6 +143,80 @@ four words and so is passed by address, as the region of the pixel read-back is.
                            (/ (ldb (byte 8 8) color) 255d0)
                            (/ (ldb (byte 8 0) color) 255d0)))))
 
+(defun backdrop-texture (renderer target)
+  "The texture that holds a copy of TARGET for a blur to read: TARGET's size and format, with
+mipmaps."
+  (let ((wide (objc:msg-send :ulong target "width"))
+        (high (objc:msg-send :ulong target "height"))
+        (format (objc:msg-send :ulong target "pixelFormat"))
+        (old (renderer-backdrop renderer)))
+    (if (and (/= old 0)
+             (= wide (objc:msg-send :ulong old "width"))
+             (= high (objc:msg-send :ulong old "height"))
+             (= format (objc:msg-send :ulong old "pixelFormat")))
+        old
+        (let ((descriptor (objc:msg-send
+                           :id (objc:objc-class "MTLTextureDescriptor")
+                           "texture2DDescriptorWithPixelFormat:width:height:mipmapped:"
+                           (:ulong format) (:ulong wide) (:ulong high) (:bool t))))
+          ;; Read by a shader and drawn into, which making mipmaps needs; in the GPU's memory.
+          (objc:msg-send :void descriptor "setUsage:" (:ulong 5))
+          (objc:msg-send :void descriptor "setStorageMode:" (:ulong 2))
+          (unless (zerop old)
+            (objc:release old))
+          (setf (renderer-backdrop renderer)
+                (objc:msg-send :id (renderer-device renderer) "newTextureWithDescriptor:"
+                               (:id descriptor)))))))
+
+(defun copy-backdrop (renderer command-buffer target)
+  "Copy TARGET, as drawn so far, into the backdrop texture and make its smaller copies."
+  (let ((backdrop (backdrop-texture renderer target))
+        (blit (objc:msg-send :id command-buffer "blitCommandEncoder")))
+    (objc:msg-send :void blit
+                   "copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:sliceCount:levelCount:"
+                   (:id target) (:ulong 0) (:ulong 0)
+                   (:id backdrop) (:ulong 0) (:ulong 0) (:ulong 1) (:ulong 1))
+    (objc:msg-send :void blit "generateMipmapsForTexture:" (:id backdrop))
+    (objc:msg-send :void blit "endEncoding")))
+
+(defun begin-encoder (renderer command-buffer pass slot width height scale)
+  "An encoder that draws into PASS with everything that the instances need."
+  (let ((encoder (objc:msg-send :id command-buffer "renderCommandEncoderWithDescriptor:" (:id pass)))
+        (images (renderer-images renderer)))
+    (objc:msg-send :void encoder "setRenderPipelineState:" (:id (renderer-pipeline renderer)))
+    (objc:msg-send :void encoder "setVertexBuffer:offset:atIndex:"
+                   (:id (aref (renderer-buffers renderer) slot)) (:ulong 0) (:ulong 0))
+    ;; The glyph atlas: where each glyph lies in the texture, and the texture.
+    (objc:msg-send :void encoder "setVertexBuffer:offset:atIndex:"
+                   (:id (atlas:glyph-atlas-uv-buffer (renderer-atlas renderer))) (:ulong 0) (:ulong 2))
+    (objc:msg-send :void encoder "setFragmentTexture:atIndex:"
+                   (:id (atlas:glyph-atlas-texture (renderer-atlas renderer))) (:ulong 0))
+    ;; The image atlas, the same way.
+    (objc:msg-send :void encoder "setVertexBuffer:offset:atIndex:"
+                   (:id (image-atlas:image-atlas-uv-buffer images)) (:ulong 0) (:ulong 3))
+    (objc:msg-send :void encoder "setFragmentTexture:atIndex:"
+                   (:id (image-atlas:image-atlas-texture images)) (:ulong 1))
+    ;; The copy that a blur reads, or the images in its place until there is one.
+    (objc:msg-send :void encoder "setFragmentTexture:atIndex:"
+                   (:id (if (zerop (renderer-backdrop renderer))
+                            (image-atlas:image-atlas-texture images)
+                            (renderer-backdrop renderer)))
+                   (:ulong 2))
+    ;; The frame constants: the size in points, the scale, and 1/image-atlas-size.
+    (sb-alien:with-alien ((constants (array sb-alien:single-float 4)))
+      (setf (sb-alien:deref constants 0) (float width 1f0)
+            (sb-alien:deref constants 1) (float height 1f0)
+            (sb-alien:deref constants 2) (float scale 1f0)
+            (sb-alien:deref constants 3) (/ 1f0 (float (image-atlas:image-atlas-size images) 1f0)))
+      (objc:msg-send :void encoder "setVertexBytes:length:atIndex:"
+                     (:pointer (sb-sys:sap-int (sb-alien:alien-sap constants)))
+                     (:ulong 16) (:ulong 1)))
+    encoder))
+
+(defun pass-attachment (pass)
+  (objc:msg-send :id (objc:msg-send :id pass "colorAttachments")
+                 "objectAtIndexedSubscript:" (:ulong 0)))
+
 (defun render-display-list (renderer display-list pass drawable width height scale)
   "Draw DISPLAY-LIST with the render pass descriptor PASS (a window's current one,
 or an off-screen target's), then present DRAWABLE unless it is zero. WIDTH and
@@ -156,30 +234,9 @@ Returns the command buffer. Must run inside an autorelease pool."
     (when (instances:runs-clear-color-p runs)
       (set-pass-clear-color pass (instances:runs-clear-color runs)))
     (let* ((buffer (objc:msg-send :id (renderer-queue renderer) "commandBuffer"))
-           (encoder (objc:msg-send :id buffer "renderCommandEncoderWithDescriptor:" (:id pass)))
-           (images (renderer-images renderer)))
-      (objc:msg-send :void encoder "setRenderPipelineState:" (:id (renderer-pipeline renderer)))
-      (objc:msg-send :void encoder "setVertexBuffer:offset:atIndex:"
-                     (:id (aref (renderer-buffers renderer) slot)) (:ulong 0) (:ulong 0))
-      ;; The glyph atlas: where each glyph lies in the texture, and the texture.
-      (objc:msg-send :void encoder "setVertexBuffer:offset:atIndex:"
-                     (:id (atlas:glyph-atlas-uv-buffer (renderer-atlas renderer))) (:ulong 0) (:ulong 2))
-      (objc:msg-send :void encoder "setFragmentTexture:atIndex:"
-                     (:id (atlas:glyph-atlas-texture (renderer-atlas renderer))) (:ulong 0))
-      ;; The image atlas, the same way.
-      (objc:msg-send :void encoder "setVertexBuffer:offset:atIndex:"
-                     (:id (image-atlas:image-atlas-uv-buffer images)) (:ulong 0) (:ulong 3))
-      (objc:msg-send :void encoder "setFragmentTexture:atIndex:"
-                     (:id (image-atlas:image-atlas-texture images)) (:ulong 1))
-      ;; The frame constants: the size in points, the scale, and 1/image-atlas-size.
-      (sb-alien:with-alien ((constants (array sb-alien:single-float 4)))
-        (setf (sb-alien:deref constants 0) (float width 1f0)
-              (sb-alien:deref constants 1) (float height 1f0)
-              (sb-alien:deref constants 2) (float scale 1f0)
-              (sb-alien:deref constants 3) (/ 1f0 (float (image-atlas:image-atlas-size images) 1f0)))
-        (objc:msg-send :void encoder "setVertexBytes:length:atIndex:"
-                       (:pointer (sb-sys:sap-int (sb-alien:alien-sap constants)))
-                       (:ulong 16) (:ulong 1)))
+           (encoder (begin-encoder renderer buffer pass slot width height scale))
+           ;; How the pass starts, which a blur changes for what is drawn after it.
+           (load-action nil))
       (cond
         ((zerop count))
         ((not (instances:runs-clipped runs))
@@ -192,6 +249,15 @@ Returns the command buffer. Must run inside an autorelease pool."
          (dotimes (run (instances:runs-count runs))
            (multiple-value-bind (x y w h) (instances:run-scissor runs run)
              (when (and (plusp w) (plusp h))
+               (when (instances:run-backdrop-p runs run)
+                 ;; The encoder ends, the frame so far is copied, and another goes on with it.
+                 (let ((attachment (pass-attachment pass)))
+                   (objc:msg-send :void encoder "endEncoding")
+                   (copy-backdrop renderer buffer (objc:msg-send :id attachment "texture"))
+                   (unless load-action
+                     (setf load-action (objc:msg-send :ulong attachment "loadAction")))
+                   (objc:msg-send :void attachment "setLoadAction:" (:ulong +load-action-load+))
+                   (setf encoder (begin-encoder renderer buffer pass slot width height scale))))
                (set-scissor encoder x y w h)
                (objc:msg-send :void encoder
                               "drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"
@@ -199,6 +265,8 @@ Returns the command buffer. Must run inside an autorelease pool."
                               (:ulong (instances:run-length runs run))
                               (:ulong (instances:run-first runs run))))))))
       (objc:msg-send :void encoder "endEncoding")
+      (when load-action
+        (objc:msg-send :void (pass-attachment pass) "setLoadAction:" (:ulong load-action)))
       (unless (zerop drawable)
         (objc:msg-send :void buffer "presentDrawable:" (:id drawable)))
       (objc:msg-send :void buffer "commit")

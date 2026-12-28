@@ -530,6 +530,8 @@ view when the system goes dark or light (VIEW-APPEARANCE says which). Call on th
     ;; Paused, with setNeedsDisplay enabled, a view draws only when asked.
     (objc:msg-send :void object "setPaused:" (:bool t))
     (objc:msg-send :void object "setEnableSetNeedsDisplay:" (:bool t))
+    ;; The drawable can be copied from, which a backdrop blur does.
+    (objc:msg-send :void object "setFramebufferOnly:" (:bool nil))
     (let ((area (objc:msg-send :id (objc:msg-send :id (objc:objc-class "NSTrackingArea") "alloc")
                                "initWithRect:options:owner:userInfo:"
                                (:rect 0 0 0 0) (:ulong +tracking-options+) (:id object) (:id 0))))

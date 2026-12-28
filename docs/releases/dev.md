@@ -120,6 +120,18 @@ The themes' fonts follow the text size the person has set. A canvas given `:mult
 every finger. A style can override `paint-overscroll`, and `style-metric` has `:min-touch-target`
 (44 points). See [Phones and touch](../reference.md#phones-and-touch).
 
+### Frosted glass
+
+A style or a canvas can draw what is under a rounded rectangle blurred, with a tint over it, as
+translucent bars and sheets do:
+
+```lisp
+(bolt:push-backdrop-blur list x y width height 16 24 (bolt:pack-color 255 255 255 90))
+```
+
+It is drawn on macOS, Windows, Linux, iOS and Android. Each one costs a copy of the frame, so it is
+for a few panes, not for every row. The library's own widgets do not use it.
+
 ### Screens, tabs and sheets
 
 ```lisp

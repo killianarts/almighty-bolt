@@ -102,9 +102,9 @@ texture at X, Y, and note that box as the place INDEX."))
   (:documentation "A frame WIDTH by HEIGHT points at SCALE pixels a point begins. With CLEAR-P,
 CLEAR-COLOR (0xRRGGBBAA) is what it is cleared to."))
 
-(defgeneric native-draw-run (native first count x y width height)
+(defgeneric native-draw-run (native first count x y width height backdrop)
   (:documentation "Draw COUNT instances from FIRST, cut to the rectangle X, Y, WIDTH, HEIGHT in
-pixels."))
+pixels, copying the frame drawn so far first if BACKDROP, for the blur it starts with."))
 
 (defgeneric native-frame-end (native count)
   (:documentation "The frame is complete, with COUNT instances: present it."))

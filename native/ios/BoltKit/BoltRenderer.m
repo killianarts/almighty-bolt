@@ -3,7 +3,7 @@
 enum { framesInFlight = 3, maxRuns = 4096 };
 
 typedef struct {
-  int first, count, x, y, width, height;
+  int first, count, x, y, width, height, backdrop;
 } Run;
 
 @implementation BoltRenderer {
@@ -12,6 +12,7 @@ typedef struct {
   id<MTLCommandQueue> _queue;
   id<MTLRenderPipelineState> _pipeline;
   id<MTLTexture> _glyphs, _images;
+  id<MTLTexture> _backdrop; /* A copy of the frame so far, which a backdrop blur reads. */
   id<MTLBuffer> _glyphPlaces, _imagePlaces;
   id<MTLBuffer> _buffers[framesInFlight];
   id<MTLCommandBuffer> _commands[framesInFlight];
@@ -32,6 +33,8 @@ typedef struct {
   _device = MTLCreateSystemDefaultDevice();
   _layer.device = _device;
   _layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+  /* The drawable can be copied from, which a backdrop blur does. */
+  _layer.framebufferOnly = NO;
   _queue = [_device newCommandQueue];
   _free = dispatch_semaphore_create(framesInFlight);
   _instances = [NSMutableData dataWithLength:BOLT_INSTANCE_CAPACITY * BOLT_INSTANCE_BYTES];
@@ -140,9 +143,56 @@ static void place(id<MTLBuffer> places, int index, int x, int y, int width, int 
   _runCount = 0;
 }
 
-- (void)drawRunFirst:(int)first count:(int)count x:(int)x y:(int)y width:(int)width height:(int)height {
+- (void)drawRunFirst:(int)first
+               count:(int)count
+                   x:(int)x
+                   y:(int)y
+               width:(int)width
+              height:(int)height
+            backdrop:(BOOL)backdrop {
   if (_runCount < maxRuns && count > 0 && width > 0 && height > 0)
-    _runs[_runCount++] = (Run){first, count, x, y, width, height};
+    _runs[_runCount++] = (Run){first, count, x, y, width, height, backdrop};
+}
+
+/* What has been drawn into `target`, and its mipmaps, in the texture that a blur reads. */
+- (void)copyBackdrop:(id<MTLTexture>)target commands:(id<MTLCommandBuffer>)commands {
+  if (_backdrop.width != target.width || _backdrop.height != target.height) {
+    MTLTextureDescriptor *descriptor =
+        [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:target.pixelFormat
+                                                           width:target.width
+                                                          height:target.height
+                                                       mipmapped:YES];
+    descriptor.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
+    descriptor.storageMode = MTLStorageModePrivate;
+    _backdrop = [_device newTextureWithDescriptor:descriptor];
+  }
+  id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
+  [blit copyFromTexture:target
+            sourceSlice:0
+            sourceLevel:0
+              toTexture:_backdrop
+       destinationSlice:0
+       destinationLevel:0
+             sliceCount:1
+             levelCount:1];
+  [blit generateMipmapsForTexture:_backdrop];
+  [blit endEncoding];
+}
+
+/* An encoder that draws into `pass` with everything that the instances need. */
+- (id<MTLRenderCommandEncoder>)encoderFor:(MTLRenderPassDescriptor *)pass
+                                 commands:(id<MTLCommandBuffer>)commands
+                                instances:(id<MTLBuffer>)instances {
+  id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
+  [encoder setRenderPipelineState:_pipeline];
+  [encoder setVertexBuffer:instances offset:0 atIndex:0];
+  [encoder setVertexBytes:_frame length:sizeof _frame atIndex:1];
+  [encoder setVertexBuffer:_glyphPlaces offset:0 atIndex:2];
+  [encoder setVertexBuffer:_imagePlaces offset:0 atIndex:3];
+  [encoder setFragmentTexture:_glyphs atIndex:0];
+  [encoder setFragmentTexture:_images atIndex:1];
+  [encoder setFragmentTexture:_backdrop ?: _images atIndex:2];
+  return encoder;
 }
 
 - (void)endFrame:(int)count {
@@ -164,14 +214,7 @@ static void place(id<MTLBuffer> places, int index, int x, int y, int width, int 
         ((_clearColor >> 24) & 255) / 255.0, ((_clearColor >> 16) & 255) / 255.0,
         ((_clearColor >> 8) & 255) / 255.0, (_clearColor & 255) / 255.0);
   id<MTLCommandBuffer> commands = [_queue commandBuffer];
-  id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
-  [encoder setRenderPipelineState:_pipeline];
-  [encoder setVertexBuffer:instances offset:0 atIndex:0];
-  [encoder setVertexBytes:_frame length:sizeof _frame atIndex:1];
-  [encoder setVertexBuffer:_glyphPlaces offset:0 atIndex:2];
-  [encoder setVertexBuffer:_imagePlaces offset:0 atIndex:3];
-  [encoder setFragmentTexture:_glyphs atIndex:0];
-  [encoder setFragmentTexture:_images atIndex:1];
+  id<MTLRenderCommandEncoder> encoder = [self encoderFor:pass commands:commands instances:instances];
   NSUInteger wide = drawable.texture.width, high = drawable.texture.height;
   for (int i = 0; i < _runCount; i++) {
     Run run = _runs[i];
@@ -181,6 +224,13 @@ static void place(id<MTLBuffer> places, int index, int x, int y, int width, int 
     NSUInteger w = MIN((NSUInteger)run.width, wide - x), h = MIN((NSUInteger)run.height, high - y);
     if (w == 0 || h == 0)
       continue;
+    if (run.backdrop) {
+      /* The encoder ends, the frame so far is copied, and another goes on with it. */
+      [encoder endEncoding];
+      [self copyBackdrop:drawable.texture commands:commands];
+      pass.colorAttachments[0].loadAction = MTLLoadActionLoad;
+      encoder = [self encoderFor:pass commands:commands instances:instances];
+    }
     [encoder setScissorRect:(MTLScissorRect){x, y, w, h}];
     [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip
                 vertexStart:0

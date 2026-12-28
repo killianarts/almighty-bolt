@@ -49,6 +49,7 @@ Buffer<float4> glyph_uvs : register(t2);
 Buffer<float4> image_uvs : register(t3);
 Texture2D<float> atlas : register(t0);
 Texture2D<float4> images : register(t1);
+Texture2D<float4> backdrop : register(t4);   // a copy of the frame so far, with its smaller copies
 SamplerState nearest : register(s0);
 SamplerState smooth : register(s1);
 
@@ -161,6 +162,22 @@ float4 rect_fragment(VertexOut i) : SV_Target {
       float py = floor(max(i.local.y + i.half_size.y, 0.0));
       float dot = (fmod(px, 4.0) < 0.5 && fmod(py, 4.0) < 0.5) ? 1.0 : 0.0;
       col = lerp(col, unpack_extra_color(i.extra), dot);
+    } else if (i.kind == 16u) {
+      float2 size;
+      backdrop.GetDimensions(size.x, size.y);
+      float2 at = i.position.xy / size;
+      float sigma = max(i.extra * 0.5 * i.scale, 1.0);
+      float lod = log2(sigma);
+      float3 sum = float3(0.0, 0.0, 0.0);
+      float total = 0.0;
+      [unroll] for (int x = -2; x <= 2; x++) {
+        [unroll] for (int y = -2; y <= 2; y++) {
+          float weight = exp(-0.5 * float(x * x + y * y));
+          sum += weight * backdrop.SampleLevel(smooth, at + float2(x, y) * sigma / size, lod).rgb;
+          total += weight;
+        }
+      }
+      col = float4(lerp(sum / total, col.rgb, col.a), 1.0);
     } else if (i.kind == 15u) {
       float px = floor(max(i.local.x + i.half_size.x, 0.0));
       float py = floor(max(i.local.y + i.half_size.y, 0.0));

@@ -186,8 +186,9 @@ static void frame_begin(void *userdata, float width, float height, float scale, 
   render_begin(width, height, scale, clear, color);
 }
 
-static void draw_run(void *userdata, int first, int count, int x, int y, int width, int height) {
-  render_run(first, count, x, y, width, height);
+static void draw_run(void *userdata, int first, int count, int x, int y, int width, int height,
+                     int backdrop) {
+  render_run(first, count, x, y, width, height, backdrop);
 }
 
 static void frame_end(void *userdata, int count) { render_end(count); }

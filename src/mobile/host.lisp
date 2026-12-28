@@ -126,7 +126,7 @@
     (dotimes (i (instances:runs-count runs))
       (multiple-value-bind (x y w h) (instances:run-scissor runs i)
         (n:native-draw-run native (instances:run-first runs i) (instances:run-length runs i)
-                           x y w h)))
+                           x y w h (instances:run-backdrop-p runs i))))
     (n:native-frame-end native count)))
 
 ;;; --- making one ---

@@ -35,6 +35,8 @@
            #:+format-r32g32b32a32-float+
            #:make-buffer
            #:make-texture
+           #:make-backdrop-texture
+           #:copy-to-backdrop
            #:buffer-view
            #:texture-view
            #:update-texture
@@ -444,13 +446,14 @@ RED, GREEN, BLUE, ALPHA (0 to 1)."
   (width 0 :type fixnum :read-only t)
   (height 0 :type fixnum :read-only t))
 
-(defun make-texture (device width height usage bind-flags cpu-access &key (format +format-b8g8r8a8-unorm+))
-  "A WIDTH by HEIGHT texture of FORMAT, with one mip level."
+(defun make-texture (device width height usage bind-flags cpu-access
+                     &key (format +format-b8g8r8a8-unorm+) (mip-levels 1) (misc 0))
+  "A WIDTH by HEIGHT texture of FORMAT, with MIP-LEVELS mip levels (0 for all of them)."
   (cffi:with-foreign-object (desc '(:struct texture-2d-desc))
     (flet ((field (name value) (setf (cffi:foreign-slot-value desc '(:struct texture-2d-desc) name) value)))
       (field 'width width)
       (field 'height height)
-      (field 'mip-levels 1)
+      (field 'mip-levels mip-levels)
       (field 'array-size 1)
       (field 'format format)
       (field 'sample-count 1)
@@ -458,12 +461,37 @@ RED, GREEN, BLUE, ALPHA (0 to 1)."
       (field 'usage usage)
       (field 'bind-flags bind-flags)
       (field 'cpu-access-flags cpu-access)
-      (field 'misc-flags 0))
+      (field 'misc-flags misc))
     (com:with-out-pointer (out)
       (com:check-hresult (com:com-call (device-object device) +device-create-texture-2d+ :int32
                                        :pointer desc :pointer (cffi:null-pointer) :pointer out)
                          "ID3D11Device::CreateTexture2D")
       (cffi:mem-ref out :pointer))))
+
+(defconstant +misc-generate-mips+ #x1)
+(defconstant +view-get-resource+ 7)
+(defconstant +context-copy-subresource-region+ 46)
+(defconstant +context-generate-mips+ 54)
+
+(defun make-backdrop-texture (device width height)
+  "A WIDTH by HEIGHT texture with all its mip levels, for a copy of the frame that a backdrop blur
+reads."
+  (make-texture device width height +usage-default+
+                (logior +bind-shader-resource+ +bind-render-target+) 0
+                :mip-levels 0 :misc +misc-generate-mips+))
+
+(defun copy-to-backdrop (device view texture texture-view)
+  "Copy what the render target VIEW holds into TEXTURE, the same size, and make its smaller copies
+through TEXTURE-VIEW."
+  (let ((context (device-context device)))
+    (com:with-out-pointer (resource)
+      (com:com-call view +view-get-resource+ :void :pointer resource)
+      (let ((source (cffi:mem-ref resource :pointer)))
+        (com:com-call context +context-copy-subresource-region+ :void
+                      :pointer texture :uint32 0 :uint32 0 :uint32 0 :uint32 0
+                      :pointer source :uint32 0 :pointer (cffi:null-pointer))
+        (com:release source)))
+    (com:com-call context +context-generate-mips+ :void :pointer texture-view)))
 
 (defun make-buffer (device size usage bind-flags &key (cpu-access 0))
   "A buffer of SIZE bytes."

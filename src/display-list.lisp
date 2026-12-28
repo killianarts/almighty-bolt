@@ -21,6 +21,8 @@
            #:+command-clip+
            #:+command-unclip+
            #:+command-rounded-stroke+
+           #:+command-backdrop+
+           #:push-backdrop-blur
            #:+command-shadow+
            #:+command-image+
            #:+command-image-tinted+
@@ -152,6 +154,12 @@ Nothing is drawn by it; it counts as a command and takes a place in the list.")
 quarter points added (17 to 255, a quarter of a point to 59.75 points), so that a stroke needs no
 field of its own; the parameter is the corner radius, as for a filled one.")
 
+(defconstant +command-backdrop+ 16
+  "What is under a rounded rectangle, blurred, as a translucent bar or sheet shows it: the parameter
+is its corner radius, the extra the blur in points, as a shadow's is, and the colour is laid over
+the blur by its alpha. A stroke's kind is this and its width, at least a quarter point, so this kind
+itself was free.")
+
 (deftype color () '(unsigned-byte 32))
 
 (defun pack-color (red green blue &optional (alpha 255))
@@ -280,6 +288,13 @@ clockwise from the left end of its top side, to the nearest quarter point. Retur
 BLUR points (as a design tool's blur: it reaches about BLUR and a half past the rectangle, and 0 is
 the rectangle's sharp edge), in COLOR. Draw it before what casts it. Returns its index."
   (push-command display-list +command-shadow+ x y width height (max 0 radius) color (max 0 blur)))
+
+(defun push-backdrop-blur (display-list x y width height radius blur &optional (tint 0))
+  "Append what has been drawn under the rectangle X, Y, WIDTH by HEIGHT with corners of RADIUS,
+blurred by BLUR points (as a shadow's blur), with TINT, a colour, laid over it as far as its alpha
+says: the frosted glass of a translucent bar. What is appended after it is drawn over it. Each one
+makes the renderer copy the frame so far, so a few a frame, not one a row. Returns its index."
+  (push-command display-list +command-backdrop+ x y width height (max 0 radius) tint (max 0 blur)))
 
 (defun pack-extra-color (color)
   "Pack COLOR (32-bit RGBA) into a 24-bit integer (6 bits per channel) stored exactly as a

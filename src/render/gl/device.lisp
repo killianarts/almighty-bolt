@@ -25,6 +25,8 @@
            #:make-texture
            #:update-texture
            #:delete-texture
+           #:make-backdrop-texture
+           #:copy-to-backdrop
            #:make-buffer
            #:refill-buffer
            #:delete-buffer
@@ -238,6 +240,7 @@ type."
 (defconstant +gl-stream-draw+ #x88E0)
 (defconstant +gl-r8+ #x8229)
 (defconstant +gl-red+ #x1903)
+(defconstant +gl-rgb8+ #x8051)
 (defconstant +gl-rgba8+ #x8058)
 (defconstant +gl-rgba+ #x1908)
 (defconstant +gl-rgba32f+ #x8814)
@@ -245,6 +248,7 @@ type."
 (defconstant +gl-float+ #x1406)
 (defconstant +gl-nearest+ #x2600)
 (defconstant +gl-linear+ #x2601)
+(defconstant +gl-linear-mipmap-linear+ #x2703)
 (defconstant +gl-texture-mag-filter+ #x2800)
 (defconstant +gl-texture-min-filter+ #x2801)
 (defconstant +gl-texture-wrap-s+ #x2802)
@@ -464,6 +468,33 @@ Call in WITH-DEVICE."
   (gl-pixel-storei +gl-unpack-alignment+ 1)
   (cffi:with-pointer-to-vector-data (data pixels)
     (gl-tex-sub-image-2d +gl-texture-2d+ 0 x y width height format +gl-unsigned-byte+ data)))
+
+(define-gl (gl-copy-tex-image-2d "glCopyTexImage2D") :void
+  (target :uint) (level :int) (internal :uint) (x :int) (y :int) (width :int) (height :int) (border :int))
+(define-gl (gl-copy-tex-sub-image-2d "glCopyTexSubImage2D") :void
+  (target :uint) (level :int) (to-x :int) (to-y :int) (x :int) (y :int) (width :int) (height :int))
+(define-gl (gl-generate-mipmap "glGenerateMipmap") :void (target :uint))
+
+(defun make-backdrop-texture ()
+  "A texture for a copy of the frame that a backdrop blur reads, which COPY-TO-BACKDROP gives its
+size and contents. Call in WITH-DEVICE."
+  (let ((texture (generate #'gl-gen-textures)))
+    (gl-bind-texture +gl-texture-2d+ texture)
+    ;; Between its smaller copies, which a wide blur reads.
+    (gl-tex-parameteri +gl-texture-2d+ +gl-texture-min-filter+ +gl-linear-mipmap-linear+)
+    (gl-tex-parameteri +gl-texture-2d+ +gl-texture-mag-filter+ +gl-linear+)
+    (gl-tex-parameteri +gl-texture-2d+ +gl-texture-wrap-s+ +gl-clamp-to-edge+)
+    (gl-tex-parameteri +gl-texture-2d+ +gl-texture-wrap-t+ +gl-clamp-to-edge+)
+    texture))
+
+(defun copy-to-backdrop (texture width height resize)
+  "Copy the WIDTH by HEIGHT frame being drawn into TEXTURE, which RESIZE says is not yet that size,
+and make its smaller copies. TEXTURE is left bound to the unit that is active. Call in WITH-DEVICE."
+  (gl-bind-texture +gl-texture-2d+ texture)
+  (if resize
+      (gl-copy-tex-image-2d +gl-texture-2d+ 0 +gl-rgb8+ 0 0 width height 0)
+      (gl-copy-tex-sub-image-2d +gl-texture-2d+ 0 0 0 0 0 width height))
+  (gl-generate-mipmap +gl-texture-2d+))
 
 (defun delete-texture (texture)
   (delete-names #'gl-delete-textures texture))

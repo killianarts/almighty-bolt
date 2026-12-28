@@ -208,6 +208,8 @@
                 #:+command-unclip+
                 #:+command-rounded-stroke+
                 #:push-rounded-stroke
+                #:+command-backdrop+
+                #:push-backdrop-blur
                 #:+command-shadow+
                 #:push-shadow
                 #:+command-image+
@@ -626,6 +628,8 @@
            #:+command-unclip+
            #:+command-rounded-stroke+
            #:push-rounded-stroke
+           #:+command-backdrop+
+           #:push-backdrop-blur
            #:+command-shadow+
            #:push-shadow
            #:+command-image+
