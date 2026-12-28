@@ -1046,6 +1046,51 @@ PROPERTIES say."
         (uiop:terminate-process process :urgent t))
       (check "with status 0" (eql (uiop:wait-process process) 0)))))
 
+(defun exits-from-another-thread-p ()
+  "A Lisp whose main thread runs the windows' loop, as under an editor, exits when another thread
+asks it to, and does not hang. SBCL would kill one that did after ten seconds, so it is told to wait."
+  (let ((script (namestring (merge-pathnames "bolt-smoke-exit.lisp" (uiop:temporary-directory)))))
+    (with-open-file (out script :direction :output :if-exists :supersede)
+      (format out "(require :asdf)~%~
+                   (asdf:initialize-source-registry (list :source-registry (list :tree ~s) ~
+                     :ignore-inherited-configuration))~%~
+                   (asdf:load-system \"almighty-bolt-examples\")~%~
+                   (setf sb-ext:*exit-timeout* nil)~%~
+                   (sb-thread:make-thread~%~
+                     (lambda ()~%~
+                       (uiop:symbol-call :almighty-bolt :open-window ~
+                         (uiop:find-symbol* :make-counter :almighty-bolt-examples/counter) ~
+                         :title \"About to exit\" :width 360 :height 160)~%~
+                       (sb-ext:exit :code 3)))~%~
+                   (sleep 600)~%"
+              (namestring (uiop:getcwd))))
+    (let ((process (uiop:launch-program (list (first sb-ext:*posix-argv*) "--non-interactive" "--no-sysinit"
+                                              "--no-userinit" "--load" script)
+                                        :output nil :error-output nil)))
+      (wait-for (lambda () (not (uiop:process-alive-p process))) 120)
+      (when (uiop:process-alive-p process)
+        (uiop:terminate-process process :urgent t))
+      (eql (uiop:wait-process process) 3))))
+
+(defun check-another-thread ()
+  "A window opened from a thread that is not the main one, as an editor's REPL is: the loop takes the
+main thread, which GNOME's own title bars need."
+  (let* ((on-main :not-opened)
+         (opener (sb-thread:make-thread
+                  (lambda ()
+                    (handler-case
+                        (let ((host (host:open-host (make-instance 'probe :generation 1) :title "From a thread"
+                                                                                       :width 300 :height 200)))
+                          (setf on-main (ui (lambda () (sb-thread:main-thread-p))))
+                          (host:close-host :host host))
+                      (error (condition) (setf on-main (princ-to-string condition)))))
+                  :name "editor")))
+    ;; The loop interrupts this wait, and gives the thread back when the window has closed.
+    (sb-thread:join-thread opener :default nil :timeout 60)
+    (check "a window opened from another thread has the loop on the main thread" (eq on-main t) on-main)
+    (check "and closing it gives the main thread back" (null (host:event-loop-state)) (host:event-loop-state))
+    (check "a Lisp with such a window open can exit" (exits-from-another-thread-p))))
+
 (defun run ()
   (setf *sway* (and (uiop:getenv "SWAYSOCK") (search "HEADLESS-1" (sh "swaymsg" "-t" "get_outputs")) t))
   (setf device:*debug-layer* t
@@ -1078,6 +1123,9 @@ PROPERTIES say."
         (check "and the frame has the size in points" (and (= (app-instance:context-width context) 400)
                                                           (= (app-instance:context-height context) 300))))
       (check-frame host scale)
+      ;; A desktop may give the window the keyboard a moment after its first frame, which draws
+      ;; another: that is waited for first.
+      (wait-for (lambda () (host:host-keyboard-state host)) 2)
       (check "the window makes no frames when nothing is asked" (at-rest-p host))
       (let ((before (get-internal-run-time)))
         (sleep 1.5)
@@ -1128,6 +1176,7 @@ PROPERTIES say."
         (host:close-host :host again)
         (check "and it closes too" (wait-for (lambda () (null (host:event-loop-state))) 10)))
       (check-no-compositor)
+      (check-another-thread)
       (when *sway* (check-run-app)))))
 
 (handler-case (run)

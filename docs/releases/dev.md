@@ -32,8 +32,8 @@ paste with other programs, set the pointer's shape, follow the output's scale, f
 draw no frame while nothing changes, and are made again when code is compiled. X11 is not supported.
 
 A Wayland compositor places windows itself, so `:top`, `:left`, `:beside` and `:cascade` have no
-effect there. On GNOME, install `libdecor-0-plugin-1-cairo`: without it a window opened from a REPL
-has no title bar. See [On Linux](../reference.md#on-linux) for what it needs and what is not there yet.
+effect there. On GNOME a window opened from an editor's REPL, or by `run-app`, has GNOME's own title
+bar; for one opened from a terminal `sbcl`'s REPL, install `libdecor-0-plugin-1-cairo`. See [On Linux](../reference.md#on-linux) for what it needs and what is not there yet.
 
 ### The desktop on Linux
 

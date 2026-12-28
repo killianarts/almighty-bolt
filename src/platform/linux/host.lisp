@@ -398,8 +398,18 @@ destroyed by the thread that made them, which is this one."
     (sb-ext:exit :code 0)))
 
 (defmethod host:start-event-loop ((platform linux-platform) body)
-  ;; Any thread can run the loop, so the windows get a thread of their own.
-  (sb-thread:make-thread body :name "wayland")
+  ;; Any thread can run the loop, but libdecor's GTK plugin, whose title bars are GNOME's own, loads
+  ;; only on the process's main thread. So a call from another thread (a REPL in an editor is on one)
+  ;; gives the loop the main thread, as on macOS. A call from the main thread, which the loop would
+  ;; take from the REPL there, gives the windows a thread of their own instead.
+  (if (sb-thread:main-thread-p)
+      (sb-thread:make-thread body :name "wayland")
+      (sb-thread:interrupt-thread (sb-thread:main-thread)
+                                  ;; An interruption runs with interrupts off, and EXIT could then
+                                  ;; not unwind this thread.
+                                  (lambda ()
+                                    (sb-sys:with-interrupts
+                                      (funcall body)))))
   nil)
 
 (defun make-bridge (host window title)

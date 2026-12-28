@@ -1177,20 +1177,21 @@ run it. x86-64 and ARM64.
   with the backend of the desktop (`-gnome`, `-kde` or `-gtk`), which desktops install. Without it
   a window is light and a file dialog chooses nothing.
 - **Title bars.** A compositor that draws none for its windows (GNOME's) gets them from a libdecor
-  plugin, and without one the window has no title bar. Install `libdecor-0-plugin-1-cairo`.
-  `libdecor-0-plugin-1-gtk`, which desktops come with, draws GNOME's own kind of title bar but only
-  for windows on the program's main thread: an app run with `run-app` has it, and a window opened
-  from a REPL (`open-app`, `open-window`) has the Cairo plugin's plainer one, or none where only the
-  GTK one is installed. libdecor then prints that `libdecor-gtk.so` failed to init, which does no
-  harm where the Cairo plugin is there.
+  plugin. `libdecor-0-plugin-1-gtk`, which desktops come with, draws GNOME's own, for windows on the
+  program's main thread: those of `run-app`, and those opened from an editor's REPL. Windows opened
+  from the main thread (a terminal `sbcl`'s REPL) are on a thread of their own, which that plugin
+  cannot draw for: `libdecor-0-plugin-1-cairo` gives them a plainer title bar, and without it they
+  have none, and libdecor prints that `libdecor-gtk.so` failed to init.
 - **Fonts.** `"System"` is what Fontconfig gives for `sans-serif` and `"System Mono"` for
   `monospace`, which each distribution chooses. `"Helvetica"`, `"Arial"`, `"Menlo"` and the other
   names apps written on a Mac or on Windows use are given a font of the same widths or the same kind,
   where one is installed.
 - **Placement.** The compositor places windows: `:top`, `:left`, `:beside` and `:cascade` have no
   effect. A window that belongs to another is made its child.
-- **Threads.** The windows have a thread of their own, so any REPL can open one, a terminal `sbcl`'s
-  included.
+- **Threads.** As on macOS, a window opened from a thread other than the main one (an editor's REPL,
+  Sly's or SLIME's, is on one) runs on the main thread, which is interrupted for as long as a window
+  is open. Opened from the main thread, the windows have a thread of their own instead, so a
+  terminal `sbcl`'s REPL can open one too.
 - **Keys.** Control is the key of shortcuts. A character typed with AltGr, a dead key or a Compose
   sequence arrives as text, and a shortcut on a layout with no Latin letters (Russian, Greek) is the
   letter of the first layout that has them.
