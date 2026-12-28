@@ -116,6 +116,28 @@ and in an autorelease pool."
         (frames-drawn screen)
         (assert-equal "4" (text-in screen :count))))))
 
+(define-test a-press-of-each-button-in-one-frame-is-judged-where-it-was ()
+  (let ((screen (show 'counter:make-counter)))
+    (multiple-value-bind (x y width height) (core:lookup-target (screen-app screen) :count-button)
+      (let ((px (+ x (/ width 2)))
+            (py (+ y (/ height 2))))
+        ;; The secondary button goes down elsewhere while the primary is down on the button.
+        (arrive screen :move px py)
+        (arrive screen :down px py :button 0 :buttons 1)
+        (arrive screen :down 300 25 :button 1 :buttons 3)
+        (frames-drawn screen)
+        (arrive screen :move px py :buttons 1)
+        (arrive screen :up px py :button 0)
+        (frames-drawn screen)
+        (assert-equal "1" (text-in screen :count))
+        ;; And just after the primary has come up.
+        (arrive screen :down px py :button 0 :buttons 1)
+        (frames-drawn screen)
+        (arrive screen :up px py :button 0)
+        (arrive screen :down 300 25 :button 1 :buttons 2)
+        (frames-drawn screen)
+        (assert-equal "2" (text-in screen :count))))))
+
 (define-test the-counter-made-again-by-new-code-keeps-its-count ()
   (let ((screen (show 'counter:make-counter)))
     (click screen :count-button)
@@ -440,6 +462,22 @@ its presses, a label outside the area, and what was chosen last."
         (frames-drawn screen)
         (assert-equal '("Cut" "Copy" "Paste") (menu-rows screen))
         (assert-equal (list px py) (subseq (s:node-bounds (menu-of screen)) 0 2))))))
+
+(define-test a-primary-press-after-a-secondary-one-in-the-same-frame-finds-its-menu-open ()
+  (let ((screen (show 'make-actions)))
+    (flet ((middle (id)
+             (destructuring-bind (x y w h) (s:node-bounds (node-of screen id))
+               (values (+ x (/ w 2)) (+ y (/ h 2))))))
+      (multiple-value-bind (area-x area-y) (middle :inside)
+        (multiple-value-bind (button-x button-y) (middle :press)
+          (arrive screen :down area-x area-y :button 1 :buttons 2)
+          (arrive screen :down button-x button-y :button 0 :buttons 3)
+          (arrive screen :up button-x button-y :button 0)
+          (frames-drawn screen)
+          ;; The press is outside the menu that the one before it opened: it puts the menu away and
+          ;; goes nowhere else.
+          (assert-eq nil (menu-of screen))
+          (assert-equal "Pressed 0" (s:node-name (node-of screen :press))))))))
 
 #+darwin                                ; elsewhere a press with Control down is a press
 
@@ -7893,6 +7931,37 @@ says that a screen reader runs and notes the events."
           (draw screen))
         (assert-equal button (atspi-named reader :count-button))
         (assert-equal "1" (atspi-says reader count "Name"))))))
+
+(defvar *chips-shown* t)
+
+(defun make-chips ()
+  (lambda ()
+    (column (:gap 4)
+      (label "First" :id :first)
+      (when *chips-shown*
+        (label "Second" :id :second)
+        (label "Third" :id :third))
+      (label "Last" :id :last))))
+
+#+linux
+
+(define-test atspi-takes-children-away-from-the-last-so-each-index-still-holds ()
+  (let* ((*chips-shown* t)
+         (screen (show 'make-chips)))
+    (with-atspi-reader (reader screen)
+      (let ((window (atspi-window reader))
+            (second (atspi-named reader :second))
+            (third (atspi-named reader :third)))
+        (atspi-events reader)
+        (setf *chips-shown* nil)
+        (draw screen)
+        (assert-equal (list (list window "ChildrenChanged" "remove" 2)
+                            (list window "ChildrenChanged" "remove" 1))
+                      (loop :for (path member detail index) :in (atspi-events reader)
+                            :when (equal member "ChildrenChanged")
+                              :collect (list path member detail index)))
+        (assert-equal :gone (atspi-ask reader second "Accessible" "GetRole"))
+        (assert-equal :gone (atspi-ask reader third "Accessible" "GetRole"))))))
 
 #+linux
 

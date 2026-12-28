@@ -577,8 +577,8 @@ over nothing in particular is not, and everything that a widget could use is."
 (defun begin-frame-input (ui)
   "Turn the events that have arrived into the input of this frame: where the pointer is, an
 edge for a button that went down or up, the keys, the wheel. At most one change of the
-primary button is taken a frame, nothing that moves the pointer after a button went down or
-up, so that the frame finds the pointer where the button changed, and a Tab only when no key
+primary button or press of another is taken a frame, and nothing that moves the pointer after
+it, so that the frame finds the pointer where the button changed, and a Tab only when no key
 was taken before it, so that what happened first is seen first; the rest wait for the next
 frame. Returns true if some were left."
   (let ((changed-button nil)
@@ -606,20 +606,20 @@ frame. Returns true if some were left."
                 ;; A press of the primary button with Control down is a secondary press, as a Mac
                 ;; takes it (+MODIFIER-SECONDARY-PRESS+; elsewhere it is a press). (Its release, with
                 ;; no press of the primary before it, does nothing.)
-                (cond ((or (not (eql (core:pointer-event-button event) 0))
+                (cond ((or changed-button (ui-secondary-pressed ui)) (return))
+                      ((or (not (eql (core:pointer-event-button event) 0))
                            (core:modifier-down-p (core:pointer-event-modifiers event)
                                                  core:+modifier-secondary-press+))
                        (setf (ui-pointer-x ui) x (ui-pointer-y ui) y
                              (ui-secondary-pressed ui) t
                              (ui-press-modifiers ui) (core:pointer-event-modifiers event)))
-                      (changed-button (return))
                       (t (setf (ui-pointer-x ui) x (ui-pointer-y ui) y
                                (ui-down ui) t (ui-pressed ui) t changed-button t
                                (ui-click-count ui) (max 1 (core:pointer-event-click-count event))
                                (ui-press-modifiers ui) (core:pointer-event-modifiers event)))))
                (:up
                 (cond ((not (eql (core:pointer-event-button event) 0)))
-                      (changed-button (return))
+                      ((or changed-button (ui-secondary-pressed ui)) (return))
                       (t (setf (ui-pointer-x ui) x (ui-pointer-y ui) y
                                (ui-down ui) nil (ui-released ui) t changed-button t)))))))
           (core:wheel-event

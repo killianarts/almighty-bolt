@@ -79,6 +79,7 @@ toasts. It has been worked with pyatspi, and tried briefly with Orca itself. See
 - A click is no longer lost, or given to another widget, when the pointer moves or leaves the window,
   or the wheel turns, before the next frame is drawn. The same goes for a secondary press, so its menu
   opens where the press was.
+- Each press is likewise judged where it was when presses of two buttons arrive in one frame.
 
 #### Machine interface
 

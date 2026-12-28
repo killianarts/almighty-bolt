@@ -625,8 +625,9 @@ reply's signature and its values (a list), or NIL if there is no such thing to c
     (setf (object-children object) new)
     ;; One whose children no client was given has nothing to tell.
     (unless (eq old :unknown)
-      (loop :for path :in old
-            :for i :from 0
+      ;; The last first, so that each index is still right for a client that takes them out one by one.
+      (loop :for i :from (1- (length old)) :downto 0
+            :for path := (nth i old)
             :unless (member path new :test #'equal)
               :do (event app object "Object" "ChildrenChanged" "remove" i 0
                          (list :variant "(so)" (list (application-bus-name app) path))))

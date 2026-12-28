@@ -31,6 +31,8 @@ are not listed.
 - On Linux, text can be measured and fonts loaded on any thread while another is using the text engine, which could corrupt memory ([notes](docs/releases/dev.md#text)).
 - A click is no longer lost, or given to another widget, when the pointer moves on before the next
   frame is drawn ([notes](docs/releases/dev.md#input)).
+- A press of one mouse button is no longer judged where another went down when both arrive in one
+  frame ([notes](docs/releases/dev.md#input)).
 
 ### Security
 
