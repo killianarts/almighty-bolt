@@ -14,7 +14,21 @@ are not listed.
 
 ### Added
 
-- The first part of Linux support, on ARM64 and x86-64: the library loads there, measures and draws text with Pango and FreeType, reads images with gdk-pixbuf, and draws off screen with OpenGL 3.3, so that apps can be tested on Linux. There are no windows yet ([notes](docs/releases/dev.md#linux-without-windows-yet)).
+### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [0.5.0] - 2026-12-28
+
+### Added
+
+- The first part of Linux support, on ARM64 and x86-64: the library loads there, measures and draws text with Pango and FreeType, reads images with gdk-pixbuf, and draws off screen with OpenGL 3.3, so that apps can be tested on Linux. There are no windows yet ([0.5](docs/releases/0.5.md#linux-without-windows-yet)).
 
 ### Changed
 
@@ -22,7 +36,7 @@ are not listed.
 
 ### Removed
 
-- **Breaking:** the GUI designer (`apps/gui-designer`, `almighty-bolt-gui-designer`), the theme designer (`apps/theme-designer`, `almighty-bolt-theme-designer`), the Emacs bridge (`src/emacs`, `emacs/`, `almighty-bolt/emacs`), and the live inspector (`src/ui/inspector.lisp`, `inspector-pane`, and the standalone Command-Option-I / Control-Shift-I inspector window), with `make emacs-test` and `make emacs-smoke`: all moved into the `almighty-bolt-studio` system and repository (the standalone inspector window is dropped). The runtime picking and outline primitives (`src/ui/inspection.lisp`) remain here ([notes](docs/releases/dev.md#studio-tooling-moved-to-almighty-bolt-studio)).
+- **Breaking:** the GUI designer (`apps/gui-designer`, `almighty-bolt-gui-designer`), the theme designer (`apps/theme-designer`, `almighty-bolt-theme-designer`), the Emacs bridge (`src/emacs`, `emacs/`, `almighty-bolt/emacs`), and the live inspector (`src/ui/inspector.lisp`, `inspector-pane`, and the standalone Command-Option-I / Control-Shift-I inspector window), with `make emacs-test` and `make emacs-smoke`: all moved into the `almighty-bolt-studio` system and repository (the standalone inspector window is dropped). The runtime picking and outline primitives (`src/ui/inspection.lisp`) remain here ([0.5](docs/releases/0.5.md#studio-tooling-moved-to-almighty-bolt-studio)).
 
 ### Fixed
 
@@ -290,7 +304,8 @@ are not listed.
 - `state` reads a kept variable of the open app from the REPL.
 - Agents and tests: a semantic tree of the screen, a machine interface to work an app by name (`almighty-bolt/machine`), and an opt-in MCP server for the open app (`almighty-bolt/mcp`) ([0.1](docs/releases/0.1.md#the-screen-as-a-tree-and-a-machine-interface)).
 
-[Unreleased]: https://github.com/killianarts/almighty-bolt/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/killianarts/almighty-bolt/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/killianarts/almighty-bolt/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/killianarts/almighty-bolt/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/killianarts/almighty-bolt/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/killianarts/almighty-bolt/compare/v0.1.0...v0.2.0

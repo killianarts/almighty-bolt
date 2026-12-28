@@ -18,19 +18,21 @@ See [Upgrading to X.Y](../upgrading.md) if you are moving from X.(Y-1).
 
 ## Platform and compatibility
 
-- **Linux (new, no windows yet):** OpenGL 3.3 Core through EGL, Pango and gdk-pixbuf. Tested on
-  Ubuntu 26.04 on ARM64, in a virtual machine, with SBCL 2.6.0 and Mesa's software renderer. x86-64
-  and a GPU have not been tried.
+- Supported OSes and GPU APIs.
+- Supported SBCL (and Coalton) versions.
 
 ## What's new in X.Y
 
-### Linux, without windows yet
+### Major feature name
 
-The library now loads on Linux, and everything that needs no window works: text is measured, broken
-into lines and drawn (Pango, FreeType, Fontconfig), images and font files are loaded, and frames are
-drawn off screen (OpenGL). An app can be tested there with no display, and its frames are drawn by the
-same commands as on macOS and Windows. `open-app` and `run-app` signal an error that says there are
-no windows yet. See [On Linux](../reference.md#on-linux) for the packages it needs.
+What it lets you do, in a sentence or two, and the problem it replaces.
+
+```lisp
+(example)
+```
+
+What the example does or returns. List the new options if there are several.
+Links to reference documentation: [`symbol`](../reference/page.md#symbol).
 
 ### Minor features
 
@@ -75,14 +77,3 @@ What to do, and why the change was made.
 
 These features have reached the end of their deprecation cycle. See the
 [X.(Y-2) release notes](X.(Y-2).md) for how to migrate.
-
-### Studio tooling moved to almighty-bolt-studio
-
-The GUI designer (`apps/gui-designer`), the theme designer (`apps/theme-designer`), the Emacs bridge
-(`src/emacs`, `emacs/`, renamed to `almighty-bolt-studio`), and the live inspector (`inspector-pane`
-and its UI) have moved into the `almighty-bolt-studio` repository and are folded directly into the
-`almighty-bolt-studio` ASDF system. Open either designer from the studio with
-`(almighty-bolt-studio/gui-designer/designer:open-designer)` or
-`(almighty-bolt-studio/theme-designer:open-designer)`. `make emacs-test` and `make emacs-smoke` are
-targets there. The standalone Command-Option-I / Control-Shift-I inspector window has been dropped,
-while the core picking and outline hooks (`src/ui/inspection.lisp`) stay in the library.
