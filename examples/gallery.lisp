@@ -400,8 +400,35 @@ top has every theme that is loaded."
                   (call "(bolt:dialog (&key id open title font width height min-width min-height max-width max-height) &body body)" :dialog-call)
                   (call "(bolt:scrim &key id tooltip)" :scrim-call)
                   (call "(bolt:toast words &key (seconds 3))" :toast-call)
+                  (bolt:row (:id :system-buttons :gap 8)
+                    (let ((path (bolt:open-photo-dialog
+                                 :id :open-photo
+                                 :show (bolt:button "Photo..." :id :open-photo-button))))
+                      (when path (setf file-note (format nil "Chose ~a" path))))
+                    (bolt:share-dialog :id :share :text "almighty-bolt"
+                                       :show (bolt:button "Share..." :id :share-button))
+                    (let ((pressed (bolt:alert-dialog
+                                    :id :alert :title "Delete the draft?"
+                                    :buttons '("Keep" "Delete") :destructive "Delete"
+                                    :show (bolt:button "Alert..." :id :alert-button))))
+                      (when pressed (setf file-note (format nil "Pressed ~a" pressed)))))
+                  (bolt:row (:id :phone-buttons :gap 8)
+                    (let ((date (bolt:date-dialog :id :date
+                                                  :show (bolt:button "Date..." :id :date-button))))
+                      (when date
+                        (setf file-note (format nil "Picked ~{~d~^-~}" date))))
+                    (let ((address (bolt:web-sign-in-dialog
+                                    :id :sign-in :url "https://example.com/" :scheme "boltsample"
+                                    :show (bolt:button "Sign in..." :id :sign-in-button))))
+                      (when address (setf file-note (format nil "Came back to ~a" address)))))
                   (call "(bolt:open-file-dialog &key id show types)" :open-file-dialog-call)
-                  (call "(bolt:save-file-dialog &key id show types name)" :save-file-dialog-call)))
+                  (call "(bolt:save-file-dialog &key id show types name)" :save-file-dialog-call)
+                  (call "(bolt:open-photo-dialog &key id show)" :open-photo-dialog-call)
+                  (call "(bolt:share-dialog &key id show text url)" :share-dialog-call)
+                  (call "(bolt:alert-dialog &key id show title message buttons destructive)"
+                        :alert-dialog-call)
+                  (call "(bolt:date-dialog &key id show date)" :date-dialog-call)
+                  (call "(bolt:web-sign-in-dialog &key id show url scheme)" :web-sign-in-dialog-call)))
 
               (bolt:row (:id :seventh :gap 20 :fill t)
                 (section ("Grid" :grids)

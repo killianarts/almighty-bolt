@@ -16,6 +16,11 @@
            #:combo-box
            #:open-file-dialog
            #:save-file-dialog
+           #:open-photo-dialog
+           #:share-dialog
+           #:alert-dialog
+           #:date-dialog
+           #:web-sign-in-dialog
            #:popover
            #:begin-popover
            #:end-popover
@@ -443,45 +448,108 @@ INVALID, PLAIN, PLACEHOLDER and FOCUS behave as for TEXT-FIELD; MAX-ROWS caps th
                   (open-menu state 0))))))
         (values text (or changed (and taken (string/= taken string))) (and taken t) submitted)))))
 
-;;; --- the system's file panels ---
+;;; --- the system's panels ---
 ;;;
 ;;; Called every frame, as a widget is. While SHOW is false they do nothing; on a frame it is true
 ;;; (what a button returned), the host is asked for the system's panel, which it shows after the
-;;; frame; the path the person chose comes back later, and the call returns it on the frame after,
-;;; once. A context with no window (a test) answers through its FILE-CHOOSER at once.
+;;; frame; what the person answered comes back later, and the call returns it on the frame after,
+;;; once. A context with no window (a test) answers a file panel through its FILE-CHOOSER at once.
 
-(defstruct (file-dialog-state (:constructor make-file-dialog-state ()))
+(defstruct (system-state (:constructor make-system-state ()))
   (waiting nil)
-  (chosen nil))
+  (answer nil)
+  ;; Whether SHOW was true on the last frame, for what has no answer to wait for.
+  (shown nil))
 
-(defun file-dialog (kind widget id show types name)
+(defun system-state-of (widget id)
+  (let ((ui ui:*ui*))
+    (ui:state-of ui (owner-key ui (or id (widgets:required-id widget))) #'make-system-state)))
+
+(defun ask-system (widget id show ask)
+  "On a frame SHOW is true, call ASK with the context and a function to give the answer to, unless an
+answer is still waited for. The answer, on the frame after it is given, once; otherwise NIL."
+  (declare (dynamic-extent ask))
   (let* ((ui ui:*ui*)
          (context (ui:ui-context ui))
-         (state (ui:state-of ui (owner-key ui (or id (widgets:required-id widget))) #'make-file-dialog-state)))
-    (when (and show (not (file-dialog-state-waiting state)))
-      (setf (file-dialog-state-waiting state) t)
-      (core:context-choose-file context kind types name
-                                (lambda (path)
-                                  (setf (file-dialog-state-chosen state) path
-                                        (file-dialog-state-waiting state) nil)
-                                  (core:request-frame context))))
-    (let ((path (file-dialog-state-chosen state)))
-      (when path
-        (setf (file-dialog-state-chosen state) nil
+         (state (system-state-of widget id)))
+    (when (and show (not (system-state-waiting state)))
+      (setf (system-state-waiting state) t)
+      (funcall ask context (lambda (answer)
+                             (setf (system-state-answer state) answer
+                                   (system-state-waiting state) nil)
+                             (core:request-frame context))))
+    (let ((answer (system-state-answer state)))
+      (when answer
+        (setf (system-state-answer state) nil
               (ui:ui-consumed ui) t))
-      path)))
+      answer)))
 
 (defun open-file-dialog (&key id show types)
   "On a frame SHOW is true, ask the person for a file to open with the system's Open panel, which
 allows only the extensions in TYPES (strings without the dot; all if NIL). Returns the path chosen,
 on the frame it comes back, and otherwise NIL (as after Cancel). The :id is required."
-  (file-dialog :open 'open-file-dialog id show types nil))
+  (flet ((ask (context done)
+           (core:context-choose-file context :open types nil done)))
+    (declare (dynamic-extent #'ask))
+    (ask-system 'open-file-dialog id show #'ask)))
 
 (defun save-file-dialog (&key id show types name)
   "On a frame SHOW is true, ask the person where to save with the system's Save panel, offering NAME,
 with TYPES the extensions allowed. Returns the path chosen, on the frame it comes back, and otherwise
 NIL. The :id is required."
-  (file-dialog :save 'save-file-dialog id show types name))
+  (flet ((ask (context done)
+           (core:context-choose-file context :save types name done)))
+    (declare (dynamic-extent #'ask))
+    (ask-system 'save-file-dialog id show #'ask)))
+
+(defun open-photo-dialog (&key id show)
+  "On a frame SHOW is true, ask the person for a picture: a phone shows its photo library, a desktop
+its Open panel for image files. Returns the path of the picture (on a phone, of a copy among the
+app's files), on the frame it comes back, and otherwise NIL. The :id is required."
+  (flet ((ask (context done)
+           (core:context-choose-photo context done)))
+    (declare (dynamic-extent #'ask))
+    (ask-system 'open-photo-dialog id show #'ask)))
+
+(defun share-dialog (&key id show text url)
+  "On the first frame SHOW is true, offer TEXT and URL (strings) to the system's share sheet. Returns
+true if a sheet was shown, which only a phone does. The :id is required."
+  (let* ((state (system-state-of 'share-dialog id))
+         (fresh (and show (not (system-state-shown state)))))
+    (setf (system-state-shown state) (and show t))
+    (and fresh
+         (core:context-share (ui:ui-context ui:*ui*) (or text "") (or url "")))))
+
+(defun alert-dialog (&key id show title message buttons destructive)
+  "On a frame SHOW is true, show the system's alert, TITLE over MESSAGE, with BUTTONS (strings; one,
+OK, if NIL);
+DESTRUCTIVE, one of them, is marked as doing what cannot be undone. Returns the button pressed, on
+the frame it comes back, and otherwise NIL, as when the alert is dismissed. A desktop has no such
+alert here, and never returns a button: draw a DIALOG there. The :id is required."
+  (flet ((ask (context done)
+           (core:context-alert context (or title "") (or message "") (or buttons '("OK")) destructive
+                               done)))
+    (declare (dynamic-extent #'ask))
+    (ask-system 'alert-dialog id show #'ask)))
+
+(defun date-dialog (&key id show date)
+  "On a frame SHOW is true, show the system's date picker on DATE, a list (year month day), or on
+today. Returns the date picked, such a list, on the frame it comes back, and otherwise NIL. Only a
+phone has one. The :id is required."
+  (flet ((ask (context done)
+           (core:context-pick-date context date done)))
+    (declare (dynamic-extent #'ask))
+    (ask-system 'date-dialog id show #'ask)))
+
+(defun web-sign-in-dialog (&key id show url scheme)
+  "On a frame SHOW is true, show the web page at URL in the system's sign-in sheet, until it sends
+the person to an address that begins SCHEME: (a scheme of the app's own, as OAuth redirects to).
+Returns that address, on the frame it comes back, and otherwise NIL, as when the person closes the
+sheet. Only a phone has one. The :id is required."
+  (flet ((ask (context done)
+           (core:context-web-sign-in context url scheme done)))
+    (declare (dynamic-extent #'ask))
+    (ask-system 'web-sign-in-dialog id show #'ask)))
 
 ;;; --- a popover and a dialog ---
 ;;;

@@ -317,6 +317,33 @@ the REPL and an agent give it.
   (when path (setf document (load-document path))))
 ```
 
+The system's other panels are asked for the same way. On a phone:
+
+| Call | Shows | Returns, once |
+|---|---|---|
+| `(open-photo-dialog :id :show)` | the photo library | the path of a copy of the picture |
+| `(share-dialog :id :show :text :url)` | the share sheet | true, when the sheet is shown |
+| `(alert-dialog :id :show :title :message :buttons :destructive)` | an alert | the button pressed |
+| `(date-dialog :id :show :date)` | a date picker, on `(year month day)` or today | the date, `(year month day)` |
+| `(web-sign-in-dialog :id :show :url :scheme)` | a web page for signing in | the address of `:scheme` the page sent the person to |
+
+Closed without an answer, each returns NIL and can be asked for again. On a desktop
+`open-photo-dialog` is the Open panel for image files, and the others show nothing and return NIL: for
+a question of your own on every platform, use `dialog`.
+
+```lisp
+(when (equal (bolt:alert-dialog :id :sure :title "Delete the draft?"
+                                :buttons '("Keep" "Delete") :destructive "Delete"
+                                :show (bolt:button "Delete..." :id :delete))
+             "Delete")
+  (delete-draft))
+```
+
+A web page signed in to with `web-sign-in-dialog` comes back to the app by an address with the app's
+own scheme. On Android the app declares the scheme in its manifest (below); any other app can send
+such an address there, so check what comes back, with a `state` of your own and PKCE for a code, as
+OAuth for apps asks.
+
 A `text-area` is a text field of several lines: `:rows` lines tall (6 if not
 given) and `:width` wide (320), with the lines that are too long going on in the
 next. It returns the text and whether it changed; its lines end in a line feed.
@@ -1067,8 +1094,8 @@ It needs ECL built for this Mac, the Simulator and, for a device, iOS: `native/b
 then `ios-sim` and `ios`. `native/ios/build.sh simulator`, `device` or `xcframework` cross-compiles the
 system `BOLT_SYSTEM` names (the sample's, `almighty-bolt/mobile-sample`, if none) and builds
 `build/ios/`; it reads `ECL`, `ECL_IOS_SIM` and `ECL_IOS` for where each ECL is. An app links
-`libBoltKit.a` with Foundation, UIKit, Metal, QuartzCore, CoreText, CoreGraphics and
-UniformTypeIdentifiers; [`native/ios/Sample/`](../native/ios/Sample/) is one, with its Xcode project.
+`libBoltKit.a` with Foundation, UIKit, Metal, QuartzCore, CoreText, CoreGraphics,
+UniformTypeIdentifiers, PhotosUI and AuthenticationServices; [`native/ios/Sample/`](../native/ios/Sample/) is one, with its Xcode project.
 `make test-ios` builds it and runs its UI tests in the Simulator (`BOLT_SIMULATOR` names which, as
 `xcodebuild -destination` does); typing needs the Simulator's software keyboard, which it hides while
 a hardware keyboard is connected.
@@ -1089,7 +1116,23 @@ class CounterActivity : BoltActivity() {
 `android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|locale|layoutDirection|colorMode"`,
 or a turned phone starts the app anew; with `android:windowSoftInputMode="adjustNothing"`, since the
 app makes room for the keyboard itself; and the application with
-`android:enableOnBackInvokedCallback="true"`, for predictive back.
+`android:enableOnBackInvokedCallback="true"`, for predictive back. An app that signs in on the web
+declares where it comes back to, with its own scheme:
+
+```xml
+<activity android:name="com.almightylisp.bolt.BoltRedirectActivity" android:exported="true"
+          android:theme="@android:style/Theme.NoDisplay">
+  <intent-filter>
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <category android:name="android.intent.category.BROWSABLE" />
+    <data android:scheme="myapp" />
+  </intent-filter>
+</activity>
+```
+
+An activity of your own, not a `BoltActivity`, passes `onActivityResult` to the view's, for the
+pickers, and tells it when it is paused and resumed (`boltView.paused()`, `boltView.resumed()`).
 
 It needs ECL built for this Mac and for Android (`native/build-ecl.sh DIR host`, then `android`), the
 Android SDK and NDK, Gradle, and the sources of HarfBuzz and FreeType. `native/android/build.sh`

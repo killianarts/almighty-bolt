@@ -71,6 +71,11 @@
            #:context-clipboard-text
            #:context-set-clipboard-text
            #:context-choose-file
+           #:context-choose-photo
+           #:context-share
+           #:context-alert
+           #:context-pick-date
+           #:context-web-sign-in
            #:context-file-chooser
            #:context-appearance
            #:context-theme
@@ -645,3 +650,43 @@ or cancels.")
   (:method ((context context) kind types name callback)
     (funcall callback (let ((chooser (context-file-chooser context)))
                         (and chooser (funcall chooser kind types name))))))
+
+;;; What a phone's system shows over an app, modally. A desktop has none but the file panel: the
+;;; methods here answer as if the person had cancelled.
+
+(defgeneric context-choose-photo (context callback)
+  (:documentation "Ask the person for a picture: a phone shows its photo library, and elsewhere it
+is the file panel, for image files. CALLBACK is called with the path, or NIL, as
+CONTEXT-CHOOSE-FILE's is.")
+  (:method ((context context) callback)
+    (context-choose-file context :open '("png" "jpg" "jpeg" "heic" "gif" "webp") nil callback)))
+
+(defgeneric context-share (context text url)
+  (:documentation "Offer TEXT and URL (strings, either \"\") to the system's share sheet. True if
+it was shown.")
+  (:method ((context context) text url)
+    (declare (ignore text url))
+    nil))
+
+(defgeneric context-alert (context title message buttons destructive callback)
+  (:documentation "Show the system's alert, TITLE over MESSAGE, with BUTTONS (strings), of which
+DESTRUCTIVE, one of them or NIL, is marked as doing something that cannot be undone. CALLBACK is
+called with the button pressed, or NIL if the alert was dismissed or there is none.")
+  (:method ((context context) title message buttons destructive callback)
+    (declare (ignore title message buttons destructive))
+    (funcall callback nil)))
+
+(defgeneric context-pick-date (context date callback)
+  (:documentation "Show the system's date picker on DATE, a list (year month day), or today if NIL.
+CALLBACK is called with the date picked, such a list, or NIL.")
+  (:method ((context context) date callback)
+    (declare (ignore date))
+    (funcall callback nil)))
+
+(defgeneric context-web-sign-in (context url scheme callback)
+  (:documentation "Show the web page at URL in the system's sheet for signing in, until it sends the
+person to an address of SCHEME. CALLBACK is called with that address, or NIL if the person closed
+the sheet or there is none.")
+  (:method ((context context) url scheme callback)
+    (declare (ignore url scheme))
+    (funcall callback nil)))

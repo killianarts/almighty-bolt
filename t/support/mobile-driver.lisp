@@ -24,7 +24,7 @@
 ;;;   lifecycle background|foreground|memory-warning|terminate
 ;;;   compose STRING                     commit STRING        chord LETTER
 ;;;   compose-at CARET STRING
-;;;   set LABEL VALUE (one word each)    cancel LABEL         chosen PATH
+;;;   set LABEL VALUE (one word each)    cancel LABEL         chosen ANSWER       cancelled
 ;;;   resize WIDTH HEIGHT SCALE          destroy
 ;;;   try NAME (open another)            stale START END STRING
 
@@ -56,8 +56,10 @@
     (let ((at (search "rev=" line)))
       (when at
         (setf (driver-revision driver) (parse-integer line :start (+ at 4) :junk-allowed t))))
-    (when (eql 0 (search "choose-file " line))
-      (setf (driver-token driver) (parse-integer line :start 12 :junk-allowed t)))
+    (dolist (asked '("choose-file " "photo " "alert " "pick-date " "web-sign-in "))
+      (when (eql 0 (search asked line))
+        (setf (driver-token driver)
+              (parse-integer line :start (length asked) :junk-allowed t))))
     (say driver "~a" line)))
 
 (defun frames (driver)
@@ -179,7 +181,8 @@
                (api:host-touch handle 0 1 x y 0 1)
                (api:host-touch handle 3 1 x y 0 0)))
             ((string= name "chosen")
-             (api:host-file-chosen handle (driver-token driver) (rest-after line 1)))
+             (api:host-answer handle (driver-token driver) (rest-after line 1)))
+            ((string= name "cancelled") (api:host-answer handle (driver-token driver) ""))
             ((string= name "resize")
              (api:host-resize handle (number-at 1) (number-at 2) (number-at 3)))
             ((string= name "destroy") (api:host-destroy handle))

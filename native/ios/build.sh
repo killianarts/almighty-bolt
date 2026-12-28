@@ -57,6 +57,7 @@ build() {
   "${objc[@]}" native/ios/Sample/main.m "$out/libBoltKit.a" -lm \
     -framework Foundation -framework UIKit -framework Metal -framework QuartzCore \
     -framework CoreText -framework CoreGraphics -framework UniformTypeIdentifiers \
+    -framework PhotosUI -framework AuthenticationServices \
     -o "$app/BoltSample"
   cp native/ios/Sample/Info.plist "$app/Info.plist"
   if [[ $which == simulator ]]; then

@@ -25,7 +25,8 @@ static jclass node_class;
 static jmethodID node_new;
 
 static struct {
-  jmethodID haptic, clipboard_text, set_clipboard, choose_file, text_input, no_text_input,
+  jmethodID haptic, clipboard_text, set_clipboard, choose_file, choose_photo, share, alert, pick_date,
+      web_sign_in, text_input, no_text_input,
       announce, accessibility_changed, takes_back;
 } on;
 
@@ -229,6 +230,48 @@ static void choose_file(void *userdata, int token, int save, const char *types, 
   leave(e);
 }
 
+static void choose_photo(void *userdata, int token) {
+  JNIEnv *e = enter();
+  if (!e)
+    return;
+  (*e)->CallVoidMethod(e, view, on.choose_photo, (jint)token);
+  leave(e);
+}
+
+static void share(void *userdata, const char *text, const char *url) {
+  JNIEnv *e = enter();
+  if (!e)
+    return;
+  (*e)->CallVoidMethod(e, view, on.share, bytes_of(e, text), bytes_of(e, url));
+  leave(e);
+}
+
+static void alert(void *userdata, int token, const char *title, const char *message,
+                  const char *buttons, int destructive) {
+  JNIEnv *e = enter();
+  if (!e)
+    return;
+  (*e)->CallVoidMethod(e, view, on.alert, (jint)token, bytes_of(e, title), bytes_of(e, message),
+                       bytes_of(e, buttons), (jint)destructive);
+  leave(e);
+}
+
+static void pick_date(void *userdata, int token, int year, int month, int day) {
+  JNIEnv *e = enter();
+  if (!e)
+    return;
+  (*e)->CallVoidMethod(e, view, on.pick_date, (jint)token, (jint)year, (jint)month, (jint)day);
+  leave(e);
+}
+
+static void web_sign_in(void *userdata, int token, const char *url, const char *scheme) {
+  JNIEnv *e = enter();
+  if (!e)
+    return;
+  (*e)->CallVoidMethod(e, view, on.web_sign_in, (jint)token, bytes_of(e, url), bytes_of(e, scheme));
+  leave(e);
+}
+
 static void text_input(void *userdata, const bolt_text_input *input) {
   JNIEnv *e = enter();
   if (!e)
@@ -281,6 +324,11 @@ static const bolt_callbacks callbacks = {
     .clipboard_get = clipboard_get,
     .clipboard_set = clipboard_set,
     .choose_file = choose_file,
+    .choose_photo = choose_photo,
+    .share = share,
+    .alert = alert,
+    .pick_date = pick_date,
+    .web_sign_in = web_sign_in,
     .text_input = text_input,
     .announce = announce,
     .accessibility_changed = accessibility_changed};
@@ -429,9 +477,9 @@ static void lifecycle(JNIEnv *e, jobject self, jint which, jint state) {
     resumed = 0;
 }
 
-static void file_chosen(JNIEnv *e, jobject self, jint which, jint token, jbyteArray path) {
-  char *string = string_of(e, path);
-  bolt_host_file_chosen(which, token, string);
+static void answered(JNIEnv *e, jobject self, jint which, jint token, jbyteArray answer) {
+  char *string = string_of(e, answer);
+  bolt_host_answer(which, token, string);
   free(string);
 }
 
@@ -478,7 +526,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *machine, void *reserved) {
       {"composition", "(II[BII)V", composition},
       {"back", "(IIFI)V", back},
       {"lifecycle", "(II)V", lifecycle},
-      {"fileChosen", "(II[B)V", file_chosen},
+      {"answer", "(II[B)V", answered},
       {"frameCount", "()J", frame_count},
       {"nodes", "(I)[Lcom/almightylisp/bolt/BoltNode;", nodes},
       {"perform", "(III[B)Z", perform},
@@ -499,6 +547,11 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *machine, void *reserved) {
   on.clipboard_text = (*e)->GetMethodID(e, bolt_view, "clipboardText", "()[B");
   on.set_clipboard = (*e)->GetMethodID(e, bolt_view, "setClipboard", "([B)V");
   on.choose_file = (*e)->GetMethodID(e, bolt_view, "chooseFile", "(IZ[B[B)V");
+  on.choose_photo = (*e)->GetMethodID(e, bolt_view, "choosePhoto", "(I)V");
+  on.share = (*e)->GetMethodID(e, bolt_view, "share", "([B[B)V");
+  on.alert = (*e)->GetMethodID(e, bolt_view, "alert", "(I[B[B[BI)V");
+  on.pick_date = (*e)->GetMethodID(e, bolt_view, "pickDate", "(IIII)V");
+  on.web_sign_in = (*e)->GetMethodID(e, bolt_view, "webSignIn", "(I[B[B)V");
   on.text_input = (*e)->GetMethodID(e, bolt_view, "onTextInput", "(IIZZ[BIIIFFFF)V");
   on.no_text_input = (*e)->GetMethodID(e, bolt_view, "onNoTextInput", "()V");
   on.announce = (*e)->GetMethodID(e, bolt_view, "onAnnounce", "([B)V");

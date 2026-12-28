@@ -158,6 +158,22 @@
 (defmethod n:native-choose-file ((native fake-native) token kind types name)
   (note native "choose-file ~d ~(~a~)" token kind))
 
+(defmethod n:native-choose-photo ((native fake-native) token)
+  (note native "photo ~d" token))
+
+(defmethod n:native-share ((native fake-native) text url)
+  (note native "share text=~a url=~a" text url))
+
+(defmethod n:native-alert ((native fake-native) token title message buttons destructive)
+  (note native "alert ~d title=~a message=~a destructive=~d buttons=~{~a~^|~}" token title message
+        (or destructive -1) buttons))
+
+(defmethod n:native-pick-date ((native fake-native) token date)
+  (note native "pick-date ~d on ~{~d~^ ~}" token (or date '(0 0 0))))
+
+(defmethod n:native-web-sign-in ((native fake-native) token url scheme)
+  (note native "web-sign-in ~d url=~a scheme=~a" token url scheme))
+
 (defmethod n:native-text-input ((native fake-native) shown keyboard return-key secure autocorrect
                                 text selection-start selection-end revision x y width height)
   (if shown

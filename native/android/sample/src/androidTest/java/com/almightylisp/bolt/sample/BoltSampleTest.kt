@@ -1,8 +1,11 @@
 package com.almightylisp.bolt.sample
 
+import android.content.ContentValues
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -227,6 +230,88 @@ class BoltSampleTest {
         ) pause(200)
         assertEquals(androidx.lifecycle.Lifecycle.State.DESTROYED, running.state)
         scenario = null
+    }
+
+    /** A dialog's button, which the theme may write in capitals. */
+    private fun press(button: String) =
+        find(By.clazz("android.widget.Button").text(java.util.regex.Pattern.compile("(?i)$button"))).click()
+
+    @Test
+    fun answersFromTheAlertAndTheDatePicker() {
+        open("panels")
+        find(By.text("Alert")).click()
+        find(By.text("It is gone for good."))
+        press("Delete")
+        find(By.text("Delete"))
+        // OK answers with the date the picker was opened on.
+        find(By.text("Date")).click()
+        press("OK")
+        find(By.text("2026-12-29"))
+        find(By.text("Alert")).click()
+        press("Keep")
+        find(By.text("Keep"))
+        // Backed out of, the picker has answered too, and can be asked for again.
+        find(By.text("Date")).click()
+        find(By.clazz("android.widget.DatePicker"))
+        device.pressBack()
+        assertTrue(device.wait(Until.gone(By.clazz("android.widget.DatePicker")), patience))
+        find(By.text("Keep"))
+        find(By.text("Date")).click()
+        press("OK")
+        find(By.text("2026-12-29"))
+    }
+
+    /** The person picks a picture, and the app is given a copy it can read. */
+    @Test
+    fun answersFromThePhotoPicker() {
+        val resolver = instrumentation.targetContext.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "bolt-test.png")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        }
+        val picture = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+        try {
+            resolver.openOutputStream(picture)!!.use {
+                val red = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+                red.eraseColor(Color.RED)
+                red.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+            open("panels")
+            find(By.text("Photo")).click()
+            // The newest picture comes first.
+            find(By.descStartsWith("Photo taken")).click()
+            find(By.textContains("/chosen/"))
+        } finally {
+            resolver.delete(picture, null, null)
+        }
+    }
+
+    @Test
+    fun sharesAndSignsIn() {
+        open("panels")
+        find(By.text("Share")).click()
+        find(By.text("Bread and butter"))
+        device.pressBack()
+        find(By.text("shared"))
+        // The redirect, as the browser would send it.
+        fun redirect(code: Int) {
+            find(By.text("Sign in")).click()
+            assertTrue("no page came up", device.wait(Until.gone(By.text("Sign in")), patience))
+            pause(1000)
+            device.executeShellCommand("am start -a android.intent.action.VIEW -d boltsample:done?code=$code")
+            find(By.text("boltsample:done?code=$code"))
+        }
+        redirect(1)
+        // Closed by the person, the sheet has answered, and can be asked for again.
+        find(By.text("Sign in")).click()
+        assertTrue("no page came up", device.wait(Until.gone(By.text("Sign in")), patience))
+        pause(2000)
+        var backs = 0
+        while (!device.hasObject(By.text("Sign in")) && backs++ < 5) {
+            device.pressBack()
+            pause(1000)
+        }
+        redirect(2)
     }
 
     @Test

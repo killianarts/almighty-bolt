@@ -331,6 +331,11 @@
                 #:context-clipboard-text
                 #:context-set-clipboard-text
                 #:context-choose-file
+                #:context-choose-photo
+                #:context-share
+                #:context-alert
+                #:context-pick-date
+                #:context-web-sign-in
                 #:context-file-chooser
                 #:context-appearance
                 #:context-theme
@@ -749,6 +754,11 @@
            #:context-clipboard-text
            #:context-set-clipboard-text
            #:context-choose-file
+           #:context-choose-photo
+           #:context-share
+           #:context-alert
+           #:context-pick-date
+           #:context-web-sign-in
            #:context-file-chooser
            #:context-appearance
            #:context-theme

@@ -27,7 +27,7 @@ extern void init_bolt_app(cl_object);
   X(host_composition, "almighty-bolt/mobile/c-api:host-composition") \
   X(host_back, "almighty-bolt/mobile/c-api:host-back") \
   X(host_lifecycle, "almighty-bolt/mobile/c-api:host-lifecycle") \
-  X(host_file_chosen, "almighty-bolt/mobile/c-api:host-file-chosen") \
+  X(host_answer, "almighty-bolt/mobile/c-api:host-answer") \
   X(host_frame, "almighty-bolt/mobile/c-api:host-frame") \
   X(msl_source, "almighty-bolt/mobile/c-api:msl-source") \
   X(takes_back, "almighty-bolt/mobile/c-api:takes-back") \
@@ -180,8 +180,8 @@ void bolt_host_lifecycle(bolt_host host, int state) {
   }
 }
 
-void bolt_host_file_chosen(bolt_host host, int token, const char *path) {
-  cl_funcall(4, fn_host_file_chosen, I(host), I(token), lisp_string(path));
+void bolt_host_answer(bolt_host host, int token, const char *answer) {
+  cl_funcall(4, fn_host_answer, I(host), I(token), lisp_string(answer));
 }
 
 int bolt_host_frame(bolt_host host, uint64_t timestamp_ns) {

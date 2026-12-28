@@ -121,6 +121,31 @@ that opens a menu. For the shells' tests."
               (bolt:text-area notes :id :notes :width 240 :rows 2)
             (when changed (setf notes text))))))))
 
+(defun make-panels ()
+  "A button for each thing the system shows over an app, and what came back of the last."
+  (bolt:session-let ((answer "nothing"))
+    (lambda ()
+      (bolt:padding (:all 24)
+        (bolt:column (:gap 12)
+          (bolt:label answer :id :answer)
+          (flet ((got (value)
+                   (when value
+                     (setf answer (princ-to-string value)))))
+            (got (bolt:open-photo-dialog :id :photo :show (bolt:button "Photo" :id :photo-button)))
+            (when (bolt:share-dialog :id :share :text "Bread and butter"
+                                     :show (bolt:button "Share" :id :share-button))
+              (setf answer "shared"))
+            (got (bolt:alert-dialog :id :alert :show (bolt:button "Alert" :id :alert-button)
+                                    :title "Delete it?" :message "It is gone for good."
+                                    :buttons '("Keep" "Delete") :destructive "Delete"))
+            (let ((date (bolt:date-dialog :id :date :show (bolt:button "Date" :id :date-button)
+                                          :date '(2026 12 29))))
+              (when date
+                (setf answer (format nil "~{~d~^-~}" date))))
+            (got (bolt:web-sign-in-dialog :id :web :show (bolt:button "Sign in" :id :web-button)
+                                          :url "https://example.com/" :scheme "boltsample"))))))))
+
+(api:register-app "panels" (in-safe-area 'make-panels))
 (api:register-app "access" (in-safe-area 'make-access))
 (api:register-app "tabs" 'make-tabs)
 (api:register-app "glass" (in-safe-area 'make-glass))

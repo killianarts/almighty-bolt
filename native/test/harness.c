@@ -228,6 +228,43 @@ static void choose_file(void *u, int token, int save, const char *types, const c
   note("choose-file %d %s", token, save ? "save" : "open");
 }
 
+static void choose_photo(void *u, int token) {
+  (void)u;
+  file_token = token;
+  note("photo %d", token);
+}
+
+static void share(void *u, const char *text, const char *url) {
+  (void)u;
+  note("share text=%s url=%s", text, url);
+}
+
+static void alert(void *u, int token, const char *title, const char *message, const char *buttons,
+                  int destructive) {
+  char joined[MAX_TEXT];
+  char *at;
+  (void)u;
+  file_token = token;
+  snprintf(joined, sizeof joined, "%s", buttons);
+  for (at = joined; *at; at++)
+    if (*at == '\n')
+      *at = '|';
+  note("alert %d title=%s message=%s destructive=%d buttons=%s", token, title, message, destructive,
+       joined);
+}
+
+static void pick_date(void *u, int token, int year, int month, int day) {
+  (void)u;
+  file_token = token;
+  note("pick-date %d on %d %d %d", token, year, month, day);
+}
+
+static void web_sign_in(void *u, int token, const char *url, const char *scheme) {
+  (void)u;
+  file_token = token;
+  note("web-sign-in %d url=%s scheme=%s", token, url, scheme);
+}
+
 static void text_input(void *u, const bolt_text_input *input) {
   static const char *keyboards[] = {"default", "email", "number", "phone", "url", "decimal"};
   static const char *returns[] = {"default", "done", "go", "next", "search", "send"};
@@ -253,6 +290,8 @@ static const bolt_callbacks callbacks = {
     .image_draw = image_draw, .images_reset = images_reset, .instances = instance_memory,
     .frame_begin = frame_begin, .draw_run = draw_run, .frame_end = frame_end, .haptic = haptic,
     .clipboard_get = clipboard_get, .clipboard_set = clipboard_set, .choose_file = choose_file,
+    .choose_photo = choose_photo, .share = share, .alert = alert, .pick_date = pick_date,
+    .web_sign_in = web_sign_in,
     .text_input = text_input, .announce = announce,
     .accessibility_changed = accessibility_changed};
 
@@ -392,7 +431,9 @@ static void command(const char *line) {
     bolt_host_touch(host, 0, 1, x, y, 0, 1);
     bolt_host_touch(host, 3, 1, x, y, 0, 0);
   } else if (!strcmp(name, "chosen")) {
-    bolt_host_file_chosen(host, file_token, after(line, 1));
+    bolt_host_answer(host, file_token, after(line, 1));
+  } else if (!strcmp(name, "cancelled")) {
+    bolt_host_answer(host, file_token, NULL);
   } else if (!strcmp(name, "resize")) {
     sscanf(line, "%*s %d %d %d", &a, &b, &c);
     bolt_host_resize(host, a, b, c);

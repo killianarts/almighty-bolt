@@ -1,0 +1,30 @@
+create panels 360 480 2
+frame
+tap Photo
+frame
+chosen /tmp/picture.png
+frame
+dump
+tap Share
+frame
+dump
+tap Alert
+frame
+chosen 1
+frame
+dump
+tap Date
+frame
+chosen 2027-03-04
+frame
+dump
+tap Sign in
+frame
+chosen boltsample:done?code=1
+frame
+dump
+tap Alert
+frame
+cancelled
+frame
+dump

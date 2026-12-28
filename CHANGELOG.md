@@ -24,6 +24,7 @@ are not listed.
 - `scroll` and `lazy-list` take `:on-refresh` and `:refreshing`, to pull a list to refresh it ([notes](docs/releases/dev.md#screens-tabs-and-sheets)).
 - A finger selects text: knobs under the ends of a selection, and a bar with Cut, Copy, Paste and Select All, in fields, text areas and selectable text ([notes](docs/releases/dev.md#touch-and-phones)).
 - A finger held still on a `context-menu` opens its menu ([notes](docs/releases/dev.md#screens-tabs-and-sheets)).
+- `open-photo-dialog`, `share-dialog`, `alert-dialog`, `date-dialog` and `web-sign-in-dialog`: a phone's photo library, share sheet, alert, date picker and sign-in sheet ([notes](docs/releases/dev.md#the-systems-pickers-and-sheets)).
 - `spring` and `tween` for numbers that move over time ([notes](docs/releases/dev.md#numbers-that-move)).
 - `text-field` takes `:secure`, `:keyboard`, `:return-key` and `:autocorrect`, and `canvas` takes `:multi-touch` ([notes](docs/releases/dev.md#touch-and-phones)).
 - The part of the library that needs no system (apps, widgets, layout, painting, replay) loads and passes its tests on ECL, which iOS uses ([notes](docs/releases/dev.md#the-core-on-ecl)).

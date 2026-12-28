@@ -40,12 +40,13 @@ import kotlin.math.max
 class BoltView(private val activity: Activity, appName: String) :
     SurfaceView(activity), SurfaceHolder.Callback2 {
 
+    private val panels = BoltPanels(this, activity)
+
     var host = 0
         private set
     private val density get() = resources.displayMetrics.density
     internal val input = TextModel(this)
     private val accessibility = BoltAccessibility(this)
-    private var fileToken = 0
     private var downX = 0f
     private var downY = 0f
 
@@ -80,6 +81,7 @@ class BoltView(private val activity: Activity, appName: String) :
     }
 
     fun close() {
+        panels.close()
         unregisterBack()
         BoltNative.destroy(host)
         host = 0
@@ -377,46 +379,42 @@ class BoltView(private val activity: Activity, appName: String) :
     @Suppress("unused")
     private fun onAccessibilityChanged() = accessibility.changed()
 
-    // Files. The library reads and writes paths, so what is chosen is copied among the app's own,
-    // and what is saved goes there (as on iOS).
+    // What the system shows over the app (BoltPanels).
 
     @Suppress("unused")
-    private fun chooseFile(token: Int, save: Boolean, types: ByteArray, name: ByteArray) {
-        if (save) {
-            val wanted = String(name, Charsets.UTF_8).ifEmpty { "Untitled" }
-            val path = File(context.filesDir, File(wanted).name).path
-            post { BoltNative.fileChosen(host, token, path.toByteArray()) }
-            return
-        }
-        fileToken = token
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
-            .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("*/*")
-        post { activity.startActivityForResult(intent, FILE_REQUEST) }
-    }
+    private fun chooseFile(token: Int, save: Boolean, types: ByteArray, name: ByteArray) =
+        panels.chooseFile(token, save, String(name, Charsets.UTF_8))
+
+    @Suppress("unused")
+    private fun choosePhoto(token: Int) = panels.choosePhoto(token)
+
+    @Suppress("unused")
+    private fun share(text: ByteArray, url: ByteArray) =
+        panels.share(String(text, Charsets.UTF_8), String(url, Charsets.UTF_8))
+
+    @Suppress("unused")
+    private fun alert(token: Int, title: ByteArray, message: ByteArray, buttons: ByteArray, destructive: Int) =
+        panels.alert(
+            token, String(title, Charsets.UTF_8), String(message, Charsets.UTF_8),
+            String(buttons, Charsets.UTF_8).split("\n"), destructive,
+        )
+
+    @Suppress("unused")
+    private fun pickDate(token: Int, year: Int, month: Int, day: Int) = panels.pickDate(token, year, month, day)
+
+    @Suppress("unused")
+    private fun webSignIn(token: Int, url: ByteArray, scheme: ByteArray) =
+        panels.signIn(token, String(url, Charsets.UTF_8), String(scheme, Charsets.UTF_8))
+
+    /** For the activity's onPause and onResume: a sign-in's page closed without a redirect. */
+    fun paused() = panels.paused()
+
+    fun resumed() = panels.resumed()
 
     /** For the activity's onActivityResult: true if the result was this view's. */
-    fun onActivityResult(request: Int, result: Int, data: Intent?): Boolean {
-        if (request != FILE_REQUEST) return false
-        val path = data?.data?.takeIf { result == Activity.RESULT_OK }?.let { copy(it) }
-        BoltNative.fileChosen(host, fileToken, path?.toByteArray())
-        return true
-    }
-
-    private fun copy(uri: Uri): String? {
-        val resolver = context.contentResolver
-        var name = "file"
-        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) it.getString(0)?.let { n -> name = File(n).name }
-        }
-        val file = File(File(context.cacheDir, "chosen").apply { mkdirs() }, name)
-        return resolver.openInputStream(uri)?.use { from ->
-            file.outputStream().use { from.copyTo(it) }
-            file.path
-        }
-    }
+    fun onActivityResult(request: Int, result: Int, data: Intent?): Boolean =
+        panels.onActivityResult(request, result, data)
 
     private companion object {
-        const val FILE_REQUEST = 0x801
     }
 }

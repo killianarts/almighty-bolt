@@ -23,7 +23,7 @@
            #:mobile-host-items
            #:resize
            #:frame
-           #:choose-file-done
+           #:answer-done
            #:accessibility-items
            #:accessibility-perform))
 
@@ -259,13 +259,14 @@ changed, and hide it if nothing does."
       (n:native-accessibility-changed (mobile-host-native host)))
     again))
 
-(defun choose-file-done (host token path)
-  "The file picker of TOKEN is done: PATH was chosen, or NIL."
-  (let* ((choices (context:mobile-context-file-choices (host:host-context host)))
-         (callback (gethash token choices)))
+(defun answer-done (host token answer)
+  "The panel of the system's that TOKEN stands for is done: ANSWER, a string, or NIL if the person
+cancelled."
+  (let* ((answers (context:mobile-context-answers (host:host-context host)))
+         (callback (gethash token answers)))
     (when callback
-      (remhash token choices)
-      (funcall callback path)
+      (remhash token answers)
+      (funcall callback answer)
       (host:request-host-frame host))))
 
 ;;; --- the screen reader ---

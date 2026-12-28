@@ -91,7 +91,8 @@ test-ecl:
 # apps built into a static library by ECL, linked with a C shell that has no screen (harness.c), and
 # what it sees held against the same scripts run through the same entry points on SBCL.
 ECL_CONFIG = $(patsubst %ecl,%ecl-config,$(ECL))
-MOBILE_SCRIPTS = native/test/scripts/counter.txt native/test/scripts/todo.txt native/test/scripts/probe.txt
+MOBILE_SCRIPTS = native/test/scripts/counter.txt native/test/scripts/todo.txt native/test/scripts/probe.txt \
+                 native/test/scripts/panels.txt
 test-mobile:
 	$(ECL) -norc -shell native/build.lisp
 	$(CC) -O1 -g -w $$($(ECL_CONFIG) --cflags) -Inative/include -Inative/src native/test/harness.c \

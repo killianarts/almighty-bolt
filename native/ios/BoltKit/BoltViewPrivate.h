@@ -29,7 +29,23 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, weak, nullable) id<UITextInputDelegate> inputDelegate;
 /* The elements VoiceOver was last given, or nil if the screen has changed since. */
 @property(nonatomic, nullable) NSArray *elements;
+/* The system's panels that are up and not yet answered, by their tokens. */
+@property(nonatomic, readonly) NSMutableDictionary<NSNumber *, id> *panels;
 - (void)requestFrame;
+@end
+
+@interface BoltView (Panels)
+- (void)answer:(int)token with:(nullable NSString *)answer;
+- (void)chooseFile:(int)token save:(BOOL)save types:(NSString *)types name:(NSString *)name;
+- (void)choosePhoto:(int)token;
+- (void)shareText:(NSString *)text url:(NSString *)url;
+- (void)alert:(int)token
+          title:(NSString *)title
+        message:(NSString *)message
+        buttons:(NSArray<NSString *> *)buttons
+    destructive:(int)destructive;
+- (void)pickDate:(int)token year:(int)year month:(int)month day:(int)day;
+- (void)webSignIn:(int)token url:(NSString *)url scheme:(NSString *)scheme;
 @end
 
 @interface BoltView (TextInput) <UITextInput>

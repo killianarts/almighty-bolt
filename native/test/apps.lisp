@@ -35,6 +35,28 @@ inside the safe area."
               (bolt:paragraph "Milk 🥛 and eggs, bread and butter, apples and pears and a bag of flour."
                               :id :long))))))))
 
+(defun make-panels ()
+  "A button for each thing the system shows over an app, and what came back of the last."
+  (bolt:session-let ((answer "nothing"))
+    (lambda ()
+      (bolt:column ()
+        (bolt:label answer :id :answer)
+        (flet ((got (value)
+                 (when value
+                   (setf answer (format nil "~(~s~)" value)))))
+          (got (bolt:open-photo-dialog :id :photo :show (bolt:button "Photo" :id :photo-button)))
+          (when (bolt:share-dialog :id :share :show (bolt:button "Share" :id :share-button)
+                                   :text "Bread" :url "https://example.com/")
+            (setf answer "shared"))
+          (got (bolt:alert-dialog :id :alert :show (bolt:button "Alert" :id :alert-button)
+                                  :title "Delete it?" :message "It is gone for good."
+                                  :buttons '("Keep" "Delete") :destructive "Delete"))
+          (got (bolt:date-dialog :id :date :show (bolt:button "Date" :id :date-button)
+                                 :date '(2026 12 29)))
+          (got (bolt:web-sign-in-dialog :id :web :show (bolt:button "Sign in" :id :web-button)
+                                        :url "https://example.com/sign-in" :scheme "boltsample")))))))
+
+(api:register-app "panels" 'make-panels)
 (api:register-app "counter" 'counter:make-counter)
 (api:register-app "todo" 'todo:make-todo)
 (api:register-app "probe" 'make-probe)

@@ -20,6 +20,11 @@
            #:native-clipboard-text
            #:native-set-clipboard-text
            #:native-choose-file
+           #:native-choose-photo
+           #:native-share
+           #:native-alert
+           #:native-pick-date
+           #:native-web-sign-in
            #:native-text-input
            #:native-announce
            #:native-accessibility-changed
@@ -119,7 +124,25 @@ pixels, copying the frame drawn so far first if BACKDROP, for the blur it starts
 
 (defgeneric native-choose-file (native token kind types name)
   (:documentation "Show the system's file picker, for KIND :open or :save, of the extensions TYPES,
-offering NAME; say what was chosen with TOKEN later (host-file-chosen)."))
+offering NAME; say what was chosen with TOKEN later (host-answer)."))
+
+(defgeneric native-choose-photo (native token)
+  (:documentation "Show the system's photo picker; answer TOKEN with the path of a copy of the picture."))
+
+(defgeneric native-share (native text url)
+  (:documentation "Show the system's share sheet for TEXT and URL, either of which may be \"\"."))
+
+(defgeneric native-alert (native token title message buttons destructive)
+  (:documentation "Show the system's alert with BUTTONS, strings, of which the one numbered
+DESTRUCTIVE (or NIL) is marked so; answer TOKEN with the number of the one pressed, in digits."))
+
+(defgeneric native-pick-date (native token date)
+  (:documentation "Show the system's date picker on DATE, (year month day), or on today if NIL;
+answer TOKEN with the date, as \"2026-12-29\"."))
+
+(defgeneric native-web-sign-in (native token url scheme)
+  (:documentation "Show URL in the system's sign-in sheet; answer TOKEN with the address of SCHEME
+that it was sent to."))
 
 (defgeneric native-text-input (native shown keyboard return-key secure autocorrect text
                                selection-start selection-end revision x y width height)

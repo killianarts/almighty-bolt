@@ -15,5 +15,16 @@
             android:windowSoftInputMode="adjustNothing"
             android:theme="@style/Full"
             android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|locale|layoutDirection|colorMode" />
+        <activity
+            android:name="com.almightylisp.bolt.BoltRedirectActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="boltsample" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

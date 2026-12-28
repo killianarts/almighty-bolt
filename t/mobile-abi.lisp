@@ -127,3 +127,29 @@
       (assert-true (saw "label=Count value= " read))
       (assert-true (saw " id=count-button" read))
       (assert-true (saw " id=count" (lines-with "value=0" read))))))
+
+(define-test what-the-system-shows-over-an-app-is-asked-for-and-answered ()
+  (with-shell (shell)
+    (said shell "create panels 360 480 2" "frame")
+    (flet ((answer (&rest commands)
+             ;; What the app's label says once COMMANDS are done.
+             (let ((read (apply #'said shell (append commands '("frame" "dump")))))
+               (first (lines-with "id=answer" read)))))
+      (assert-true (saw "photo 1" (said shell "tap Photo" "frame")))
+      (assert-true (search "value=\"/tmp/picture.png\"" (answer "chosen /tmp/picture.png")))
+      (assert-true (saw "share text=Bread url=https://example.com/" (said shell "tap Share" "frame")))
+      (assert-true (search "value=shared " (answer)))
+      (assert-true (saw "alert 2 title=Delete it? message=It is gone for good. destructive=1 buttons=Keep|Delete"
+                        (said shell "tap Alert" "frame")))
+      (assert-true (search "value=\"delete\"" (answer "chosen 1")))
+      (assert-true (saw "pick-date 3 on 2026 12 29" (said shell "tap Date" "frame")))
+      (assert-true (search "value=(2027 3 4) " (answer "chosen 2027-03-04")))
+      (assert-true (saw "web-sign-in 4 url=https://example.com/sign-in scheme=boltsample"
+                        (said shell "tap Sign in" "frame")))
+      (assert-true (search "value=\"boltsample:done?code=1\""
+                           (answer "chosen boltsample:done?code=1")))
+      ;; Cancelled, nothing comes back and it can be asked for again.
+      (said shell "tap Alert" "frame")
+      (assert-true (search "value=\"boltsample:done?code=1\"" (answer "cancelled")))
+      (assert-true (saw "alert 6 " (said shell "tap Alert" "frame"))))))
+

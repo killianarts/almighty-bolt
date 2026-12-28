@@ -181,6 +181,41 @@
                                         (const char *)(#3)->vector.self.b8)"
                 :one-liner t :side-effects t))
 
+(defmethod n:native-choose-photo ((native c-native) token)
+  (ffi:c-inline (token) (:int) :void "bolt_shell.choose_photo(bolt_userdata, #0)"
+                :one-liner t :side-effects t))
+
+(defmethod n:native-share ((native c-native) text url)
+  (ffi:c-inline ((encode text) (encode url)) (:object :object) :void
+                "bolt_shell.share(bolt_userdata, (const char *)(#0)->vector.self.b8,
+                                  (const char *)(#1)->vector.self.b8)"
+                :one-liner t :side-effects t))
+
+(defmethod n:native-alert ((native c-native) token title message buttons destructive)
+  ;; The buttons go a line each.
+  (ffi:c-inline (token (encode title) (encode message)
+                 (encode (format nil "~{~a~^~%~}"
+                                 (mapcar (lambda (button) (substitute #\Space #\Newline button))
+                                         buttons)))
+                 (or destructive -1))
+                (:int :object :object :object :int) :void
+                "bolt_shell.alert(bolt_userdata, #0, (const char *)(#1)->vector.self.b8,
+                                  (const char *)(#2)->vector.self.b8,
+                                  (const char *)(#3)->vector.self.b8, #4)"
+                :one-liner t :side-effects t))
+
+(defmethod n:native-pick-date ((native c-native) token date)
+  (destructuring-bind (year month day) (or date '(0 0 0))
+    (ffi:c-inline (token year month day) (:int :int :int :int) :void
+                  "bolt_shell.pick_date(bolt_userdata, #0, #1, #2, #3)"
+                  :one-liner t :side-effects t)))
+
+(defmethod n:native-web-sign-in ((native c-native) token url scheme)
+  (ffi:c-inline (token (encode url) (encode scheme)) (:int :object :object) :void
+                "bolt_shell.web_sign_in(bolt_userdata, #0, (const char *)(#1)->vector.self.b8,
+                                        (const char *)(#2)->vector.self.b8)"
+                :one-liner t :side-effects t))
+
 (defmethod n:native-text-input ((native c-native) shown keyboard return-key secure autocorrect text
                                 selection-start selection-end revision x y width height)
   (if shown

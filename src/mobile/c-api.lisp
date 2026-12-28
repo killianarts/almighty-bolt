@@ -27,7 +27,7 @@
            #:host-composition
            #:host-back
            #:host-lifecycle
-           #:host-file-chosen
+           #:host-answer
            #:host-frame
            #:takes-back
            #:msl-source
@@ -201,9 +201,9 @@ reported."
         (remhash handle *hosts*))
       1)))
 
-(define-entry host-file-chosen (handle token path) 0
+(define-entry host-answer (handle token answer) 0
   (with-host (host handle)
-    (mobile:choose-file-done host token (and (plusp (length path)) path))
+    (mobile:answer-done host token (and (plusp (length answer)) answer))
     1))
 
 (define-entry host-frame (handle timestamp) 0

@@ -150,7 +150,12 @@
                 #:dialog
                 #:toast
                 #:open-file-dialog
-                #:save-file-dialog)
+                #:save-file-dialog
+                #:open-photo-dialog
+                #:share-dialog
+                #:alert-dialog
+                #:date-dialog
+                #:web-sign-in-dialog)
   (:import-from #:almighty-bolt/ui/drag
                 #:drag-source
                 #:drop-target
@@ -330,6 +335,7 @@
            #:switch #:tabs #:spinner #:dropdown #:menu-button #:context-menu #:popover
            #:dialog #:toast #:shortcut #:spacer #:divider #:on-change #:sync #:press-modifiers
            #:build-again #:grid #:pressable #:open-file-dialog #:save-file-dialog #:list-box
+           #:open-photo-dialog #:share-dialog #:alert-dialog #:date-dialog #:web-sign-in-dialog
            #:progress #:canvas #:scrim #:design-surface #:*mark-color* #:*tag-font* #:app-menu #:drag-source #:drop-target #:dragging
            #:split #:tree #:dock #:dock-panes #:remove-pane #:show-pane #:place-pane #:pane-group
            #:app-pane #:app-pane-frames #:app-pane-variables #:app-pane-last-press #:app-pane-events

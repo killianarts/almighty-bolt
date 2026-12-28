@@ -166,6 +166,95 @@ static const NSTimeInterval patience = 20;
   [self waitFor:app.buttons[@"actions"]];
 }
 
+/* What the app says came back from the last of the system's panels. */
+- (void)waitForAnswer:(NSString *)answer in:(XCUIApplication *)app {
+  XCUIElement *label = app.staticTexts[@"answer"];
+  [self waitFor:label];
+  NSPredicate *says = [NSPredicate predicateWithFormat:@"label CONTAINS %@", answer];
+  XCTNSPredicateExpectation *told = [[XCTNSPredicateExpectation alloc] initWithPredicate:says
+                                                                                  object:label];
+  XCTAssertEqual([XCTWaiter waitForExpectations:@[ told ] timeout:patience],
+                 XCTWaiterResultCompleted, @"%@, not %@", label.label, answer);
+}
+
+- (void)testAnswersFromTheAlertAndTheDatePicker {
+  XCUIApplication *app = [self open:@"panels"];
+  [self waitFor:app.buttons[@"alert-button"]];
+
+  [app.buttons[@"alert-button"] tap];
+  XCUIElement *alert = app.alerts[@"Delete it?"];
+  [self waitFor:alert];
+  XCTAssertTrue(alert.staticTexts[@"It is gone for good."].exists);
+  [alert.buttons[@"Delete"] tap];
+  [self waitForAnswer:@"Delete" in:app];
+
+  /* Done answers with the date it was opened on. */
+  [app.buttons[@"date-button"] tap];
+  XCUIElement *bar = app.navigationBars.firstMatch;
+  [self waitFor:bar];
+  [self waitFor:app.datePickers.firstMatch];
+  [[bar.buttons elementBoundByIndex:bar.buttons.count - 1] tap];
+  [self waitForAnswer:@"2026-12-29" in:app];
+
+  /* Swiped away, it has answered too, and can be asked for again. */
+  [app.buttons[@"alert-button"] tap];
+  [self waitFor:alert];
+  [alert.buttons[@"Keep"] tap];
+  [self waitForAnswer:@"Keep" in:app];
+  [app.buttons[@"date-button"] tap];
+  [self waitFor:bar];
+  [[bar coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)]
+      pressForDuration:0.05
+      thenDragToCoordinate:[app coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.95)]];
+  XCTAssertTrue([bar waitForNonExistenceWithTimeout:patience]);
+  [self pause:1];
+  [app.buttons[@"date-button"] tap];
+  [self waitFor:bar];
+  [[bar.buttons elementBoundByIndex:bar.buttons.count - 1] tap];
+  [self waitForAnswer:@"2026-12-29" in:app];
+}
+
+/* The person picks a picture, and the app is given a copy it can read. */
+- (void)testAnswersFromThePhotoPicker {
+  XCUIApplication *app = [self open:@"panels"];
+  [self waitFor:app.buttons[@"photo-button"]];
+  [app.buttons[@"photo-button"] tap];
+  /* The pictures in the grid, not the icons above it. */
+  XCUIElement *picture = [app.images matchingIdentifier:@"PXGGridLayout-Info"].firstMatch;
+  [self waitFor:picture];
+  [self pause:1];
+  /* The picker is another process's view, which XCUITest does not take to be hittable. */
+  [[picture coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)] tap];
+  [self waitForAnswer:@"/chosen/" in:app];
+}
+
+/* The share sheet, and the sheet for signing in on the web, which the person turns down. */
+- (void)testShowsTheShareAndSignInSheets {
+  XCUIApplication *app = [self open:@"panels"];
+  [self waitFor:app.buttons[@"share-button"]];
+  [app.buttons[@"share-button"] tap];
+  XCUIElement *sheet = app.otherElements[@"ActivityListView"];
+  [self waitFor:sheet];
+  [self waitForAnswer:@"shared" in:app];
+
+  app = [self open:@"panels"];
+  [self waitFor:app.buttons[@"web-button"]];
+  XCUIApplication *system =
+      [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.springboard"];
+  for (int i = 0; i < 2; i++) {
+    /* The system asks first; turned down, the panel has answered and can be asked for again. */
+    [app.buttons[@"web-button"] tap];
+    XCUIElement *cancel = [system.alerts.firstMatch.buttons
+        matchingPredicate:[NSPredicate predicateWithFormat:@"label IN {'Cancel', 'キャンセル'}"]]
+        .firstMatch;
+    [self waitFor:cancel];
+    [self pause:1]; /* a tap while the alert is still arriving is lost */
+    [cancel tap];
+    XCTAssertTrue([cancel waitForNonExistenceWithTimeout:patience]);
+    [self pause:1];
+  }
+}
+
 /* A swipe from the left edge. It begins at the very edge: a synthesized drag from further in, even
  * a few points, is not taken by UIKit as coming from the edge. */
 - (void)swipeBack:(XCUIApplication *)app {

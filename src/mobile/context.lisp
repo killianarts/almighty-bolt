@@ -8,20 +8,21 @@
            #:make-mobile-context
            #:mobile-context-native
            #:mobile-context-atlases
-           #:mobile-context-file-choices))
+           #:mobile-context-answers))
 
 (in-package #:almighty-bolt/mobile/context)
 
 ;;; What an app can see of a phone: its text, drawn through the shell, and the system's pasteboard,
-;;; haptics and file picker.
+;;; haptics, and what the system shows over an app: its pickers, its alert and its sheets.
 
 (defstruct (mobile-context (:include app-instance:context))
   (native nil)
   (atlases nil)
   ;; Name -> ((size weight tracking) . font), as the desktop's hosts keep fonts.
   (fonts (make-hash-table :test 'equal) :read-only t)
-  ;; The callbacks of the file pickers that are up, by their tokens.
-  (file-choices (make-hash-table) :read-only t)
+  ;; What each panel of the system's that is up is to be told, by its token: a function of the
+  ;; answer, a string, or NIL.
+  (answers (make-hash-table) :read-only t)
   (next-token 0 :type fixnum))
 
 (defun weight-number (weight)
@@ -94,7 +95,45 @@
   (n:native-set-clipboard-text (mobile-context-native context) string)
   string)
 
-(defmethod app-instance:context-choose-file ((context mobile-context) kind types name callback)
+(defun await (context callback)
+  "A token for an answer of the system's, which CALLBACK is to be given."
   (let ((token (incf (mobile-context-next-token context))))
-    (setf (gethash token (mobile-context-file-choices context)) callback)
-    (n:native-choose-file (mobile-context-native context) token kind types name)))
+    (setf (gethash token (mobile-context-answers context)) callback)
+    token))
+
+(defmethod app-instance:context-choose-file ((context mobile-context) kind types name callback)
+  (n:native-choose-file (mobile-context-native context) (await context callback) kind types name))
+
+(defmethod app-instance:context-choose-photo ((context mobile-context) callback)
+  (n:native-choose-photo (mobile-context-native context) (await context callback)))
+
+(defmethod app-instance:context-share ((context mobile-context) text url)
+  (n:native-share (mobile-context-native context) text url)
+  t)
+
+(defmethod app-instance:context-alert ((context mobile-context) title message buttons destructive
+                                       callback)
+  (let ((buttons (copy-list buttons)))
+    (n:native-alert (mobile-context-native context)
+                    (await context (lambda (answer)
+                                     (funcall callback
+                                              (and answer (nth (parse-integer answer) buttons)))))
+                    title message buttons
+                    (and destructive (position destructive buttons :test #'string=)))))
+
+(defun date-of (answer)
+  "The list (year month day) that ANSWER, \"2026-12-29\", says."
+  (let* ((first (position #\- answer))
+         (second (position #\- answer :start (1+ first))))
+    (list (parse-integer answer :end first)
+          (parse-integer answer :start (1+ first) :end second)
+          (parse-integer answer :start (1+ second)))))
+
+(defmethod app-instance:context-pick-date ((context mobile-context) date callback)
+  (n:native-pick-date (mobile-context-native context)
+                      (await context (lambda (answer)
+                                       (funcall callback (and answer (date-of answer)))))
+                      date))
+
+(defmethod app-instance:context-web-sign-in ((context mobile-context) url scheme callback)
+  (n:native-web-sign-in (mobile-context-native context) (await context callback) url scheme))

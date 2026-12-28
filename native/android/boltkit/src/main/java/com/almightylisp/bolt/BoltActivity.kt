@@ -25,9 +25,11 @@ open class BoltActivity : Activity() {
     override fun onResume() {
         super.onResume()
         BoltNative.lifecycle(boltView.host, 0)
+        boltView.resumed()
     }
 
     override fun onPause() {
+        boltView.paused()
         BoltNative.lifecycle(boltView.host, 2)
         super.onPause()
     }

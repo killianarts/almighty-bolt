@@ -98,8 +98,21 @@ typedef struct bolt_callbacks {
                                                4 success, 5 warning, 6 error */
   const char *(*clipboard_get)(void *userdata); /* NULL if it holds no text */
   void (*clipboard_set)(void *userdata, const char *string);
-  /* `types`: the extensions allowed, spaces between. Answer with bolt_host_file_chosen. */
+  /* What the system shows over the app, modally. Each with a `token` is answered, once, with
+   * bolt_host_answer. */
+  /* `types`: the extensions allowed, spaces between. Answer: the path of the file. */
   void (*choose_file)(void *userdata, int token, int save, const char *types, const char *name);
+  /* Answer: the path of a copy of the picture. */
+  void (*choose_photo)(void *userdata, int token);
+  void (*share)(void *userdata, const char *text, const char *url); /* either may be "" */
+  /* `buttons` a line each; `destructive` the number of the one to mark, or -1. Answer: the number of
+   * the button pressed, in digits. */
+  void (*alert)(void *userdata, int token, const char *title, const char *message,
+                const char *buttons, int destructive);
+  /* The date to show, or zeros for today. Answer: "2026-12-29". */
+  void (*pick_date)(void *userdata, int token, int year, int month, int day);
+  /* Show `url` until it redirects to an address of `scheme`. Answer: that address. */
+  void (*web_sign_in)(void *userdata, int token, const char *url, const char *scheme);
   void (*text_input)(void *userdata, const bolt_text_input *input); /* NULL: hide the keyboard */
   void (*announce)(void *userdata, const char *string);
   void (*accessibility_changed)(void *userdata); /* ask again with bolt_a11y_sync */
@@ -150,8 +163,8 @@ void bolt_host_back_gesture(bolt_host host, int phase, float progress, int edge)
 int bolt_host_takes_back(bolt_host host);
 /* 0 foreground, 1 background, 2 inactive, 3 memory warning, 4 terminate. */
 void bolt_host_lifecycle(bolt_host host, int state);
-/* The answer to choose_file: the path, or NULL if the person cancelled. */
-void bolt_host_file_chosen(bolt_host host, int token, const char *path);
+/* The answer to what was shown with `token`, or NULL if the person cancelled. */
+void bolt_host_answer(bolt_host host, int token, const char *answer);
 
 /* Make and draw a frame, for the display's time `timestamp_ns` (0 to use now_ns). Returns 1 if
  * another is wanted, 0 if the display link can stop. */

@@ -820,6 +820,7 @@ at the start, and a button under where the popovers' catchers are that counts it
   '(label paragraph button menu-button text-field combo-box text-area slider choice dropdown checkbox
     switch spinner list-box progress canvas scrim spacer divider row column stack padding sized panel center grid
     pressable scroll lazy-list context-menu popover dialog toast open-file-dialog save-file-dialog
+    open-photo-dialog share-dialog alert-dialog date-dialog web-sign-in-dialog
     image code-view nav-stack tab-bar bottom-sheet))
 
 (defun call-of (operator)

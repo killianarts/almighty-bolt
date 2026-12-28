@@ -118,6 +118,23 @@ ZOOMED, the same at the pane's zoom, which draws."
 (defmethod app-instance:context-choose-file ((context pane-context) kind types name callback)
   (app-instance:context-choose-file (pane-context-outer context) kind types name callback))
 
+(defmethod app-instance:context-choose-photo ((context pane-context) callback)
+  (app-instance:context-choose-photo (pane-context-outer context) callback))
+
+(defmethod app-instance:context-share ((context pane-context) text url)
+  (app-instance:context-share (pane-context-outer context) text url))
+
+(defmethod app-instance:context-alert ((context pane-context) title message buttons destructive
+                                       callback)
+  (app-instance:context-alert (pane-context-outer context) title message buttons destructive
+                              callback))
+
+(defmethod app-instance:context-pick-date ((context pane-context) date callback)
+  (app-instance:context-pick-date (pane-context-outer context) date callback))
+
+(defmethod app-instance:context-web-sign-in ((context pane-context) url scheme callback)
+  (app-instance:context-web-sign-in (pane-context-outer context) url scheme callback))
+
 ;;; --- the pane ---
 
 (defconstant +frames-kept+ 120 "How many of the inner app's frames an app pane keeps the times of.")

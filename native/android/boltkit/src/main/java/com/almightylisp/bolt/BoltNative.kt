@@ -26,7 +26,7 @@ object BoltNative {
     external fun composition(host: Int, kind: Int, string: ByteArray, selectionStart: Int, selectionLength: Int)
     external fun back(host: Int, phase: Int, progress: Float, edge: Int)
     external fun lifecycle(host: Int, state: Int)
-    external fun fileChosen(host: Int, token: Int, path: ByteArray?)
+    external fun answer(host: Int, token: Int, answer: ByteArray?)
 
     /** How many frames have been made since the process started. */
     external fun frameCount(): Long

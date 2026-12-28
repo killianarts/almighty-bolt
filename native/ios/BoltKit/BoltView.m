@@ -1,5 +1,3 @@
-#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
-
 #import "BoltViewPrivate.h"
 
 #define SELF ((__bridge BoltView *)userdata)
@@ -7,7 +5,7 @@
 @implementation BoltInput
 @end
 
-@interface BoltView () <UIDocumentPickerDelegate>
+@interface BoltView ()
 @property(nonatomic) NSString *clipboard;
 - (void)tick:(CADisplayLink *)link;
 @end
@@ -32,7 +30,6 @@
   /* Until the keyboard's resting place has been sent. */
   BOOL _keyboardMoving;
   CGFloat _keyboardHeight;
-  int _fileToken;
   /* The navigation controller whose own ways back have been put aside, if any. */
   __weak UINavigationController *_navigation;
 }
@@ -166,6 +163,31 @@ static void choose_file(void *userdata, int token, int save, const char *types, 
               name:@(name)];
 }
 
+static void choose_photo(void *userdata, int token) {
+  [SELF choosePhoto:token];
+}
+
+static void share(void *userdata, const char *text, const char *url) {
+  [SELF shareText:@(text) url:@(url)];
+}
+
+static void alert(void *userdata, int token, const char *title, const char *message,
+                  const char *buttons, int destructive) {
+  [SELF alert:token
+            title:@(title)
+          message:@(message)
+          buttons:[@(buttons) componentsSeparatedByString:@"\n"]
+      destructive:destructive];
+}
+
+static void pick_date(void *userdata, int token, int year, int month, int day) {
+  [SELF pickDate:token year:year month:month day:day];
+}
+
+static void web_sign_in(void *userdata, int token, const char *url, const char *scheme) {
+  [SELF webSignIn:token url:@(url) scheme:@(scheme)];
+}
+
 static void text_input(void *userdata, const bolt_text_input *input) {
   [SELF takeTextInput:input];
 }
@@ -187,6 +209,7 @@ static void accessibility_changed(void *userdata) {
   self.multipleTouchEnabled = YES;
   self.opaque = YES;
   _fingers = [NSMutableDictionary dictionary];
+  _panels = [NSMutableDictionary dictionary];
   _text = [BoltText new];
   _renderer = [[BoltRenderer alloc] initWithLayer:(CAMetalLayer *)self.layer];
 
@@ -219,6 +242,8 @@ static void accessibility_changed(void *userdata) {
       .image_draw = image_draw, .images_reset = images_reset, .instances = instances,
       .frame_begin = frame_begin, .draw_run = draw_run, .frame_end = frame_end, .haptic = haptic,
       .clipboard_get = clipboard_get, .clipboard_set = clipboard_set, .choose_file = choose_file,
+      .choose_photo = choose_photo, .share = share, .alert = alert, .pick_date = pick_date,
+      .web_sign_in = web_sign_in,
       .text_input = text_input, .announce = announce,
       .accessibility_changed = accessibility_changed};
   /* With no renderer there is nowhere for a frame's instances to be written. */
@@ -258,6 +283,7 @@ static void accessibility_changed(void *userdata) {
   if (_host)
     bolt_host_destroy(_host);
   _host = 0;
+  [_panels removeAllObjects];
   [self shareBackGesture];
 }
 
@@ -448,51 +474,6 @@ static void accessibility_changed(void *userdata) {
 }
 
 /* --- files --- */
-
-- (void)chooseFile:(int)token save:(BOOL)save types:(NSString *)types name:(NSString *)name {
-  if (save) {
-    /* iOS has no panel that names a file still to be written: it goes among the app's own. */
-    NSString *documents =
-        NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-    NSString *path = [documents stringByAppendingPathComponent:name.length ? name : @"Untitled"];
-    dispatch_async(dispatch_get_main_queue(), ^{
-      bolt_host_file_chosen(self.host, token, path.UTF8String);
-    });
-    return;
-  }
-  NSMutableArray<UTType *> *allowed = [NSMutableArray array];
-  for (NSString *extension in [types componentsSeparatedByString:@" "]) {
-    UTType *type = extension.length ? [UTType typeWithFilenameExtension:extension] : nil;
-    if (type)
-      [allowed addObject:type];
-  }
-  if (!allowed.count)
-    [allowed addObject:UTTypeItem];
-  UIDocumentPickerViewController *picker =
-      [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:allowed asCopy:YES];
-  picker.delegate = self;
-  _fileToken = token;
-  dispatch_async(dispatch_get_main_queue(), ^{
-    /* What is on top presents it. Where nothing can, the library is told that nothing was chosen:
-     * it waits for an answer. */
-    UIViewController *top = self.window.rootViewController;
-    while (top.presentedViewController && !top.presentedViewController.isBeingDismissed)
-      top = top.presentedViewController;
-    if (top.viewIfLoaded.window)
-      [top presentViewController:picker animated:YES completion:nil];
-    else
-      bolt_host_file_chosen(self.host, token, NULL);
-  });
-}
-
-- (void)documentPicker:(UIDocumentPickerViewController *)picker
-    didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
-  bolt_host_file_chosen(_host, _fileToken, urls.firstObject.path.UTF8String);
-}
-
-- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)picker {
-  bolt_host_file_chosen(_host, _fileToken, NULL);
-}
 
 @end
 

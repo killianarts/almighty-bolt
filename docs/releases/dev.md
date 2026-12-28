@@ -154,6 +154,18 @@ bring every menu up as a sheet. All of them work with a mouse too. See
 On iOS, `BoltView` in a navigation controller leaves the swipe back to the app while the app has
 somewhere to go back to.
 
+### The system's pickers and sheets
+
+```lisp
+(let ((picture (bolt:open-photo-dialog :id :photo :show (bolt:button "Add a photo" :id :add))))
+  (when picture (attach picture)))
+```
+
+`open-photo-dialog`, `share-dialog`, `alert-dialog`, `date-dialog` and `web-sign-in-dialog` show the
+phone's photo library, share sheet, alert, date picker and sign-in sheet, and are called as
+`open-file-dialog` is. On a desktop, the photo one is the Open panel for images and the rest return
+NIL. See [the reference](../reference.md#widgets).
+
 ### Numbers that move
 
 `(bolt:spring :sheet (if open 300 0))` and `(bolt:tween :fade (if shown 1 0))` give a number on its
