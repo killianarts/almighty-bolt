@@ -12,12 +12,14 @@ See [Upgrading to X.Y](../upgrading.md) if you are moving from X.(Y-1).
 <!-- highlights:start -->
 ## Highlights
 
-- Linux: windows, under Wayland.
+- Linux: windows under Wayland, with the desktop's dark and light, file dialogs and input methods,
+  a menu bar, and screen readers.
 <!-- highlights:end -->
 
 ## Platform and compatibility
 
 - Supported OSes and GPU APIs.
+- Linux is new: Wayland and OpenGL 3.3, tested only on Ubuntu 26.04 on ARM64 in a virtual machine.
 - Supported SBCL (and Coalton) versions.
 
 ## What's new in X.Y

@@ -16,9 +16,15 @@
 ;;;; It runs under sway, whose protocols it uses to stand for a person: a virtual pointer and keyboard,
 ;;;; with swaymsg, grim, wl-copy and wl-paste; the input method is the check's own, the portal is the
 ;;;; system's (xdg-desktop-portal with its GTK backend), and python3 with PyGObject changes the desktop's
-;;;; setting. On a machine with no screen, and to leave your own
-;;;; session alone, run it under a compositor of its own, from the repository root:
+;;;; setting. A screen reader's part is examples/atspi-client.py, with pyatspi. On a machine with no
+;;;; screen, and to leave your own session alone, run it under a compositor of its own, from the
+;;;; repository root:
 ;;;;   scripts/headless-sway.sh sbcl --non-interactive --no-sysinit --no-userinit --load examples/linux-smoke.lisp
+;;;; Under any other compositor, which lets no program stand for a person, it checks what needs none:
+;;;; the window and its frames, its rest, the screen reader, hot reload and the loop. So it runs on a
+;;;; desktop, and under a headless Weston, a second compositor, which leaves a window's frame to the
+;;;; app, so that libdecor is asked for one (and draws it where a libdecor plugin is installed):
+;;;;   scripts/headless-weston.sh sbcl --non-interactive --no-sysinit --no-userinit --load examples/linux-smoke.lisp
 ;;;; It says "The Linux check passed" when every check holds, and exits with 1 when one does not.
 
 (require :asdf)
@@ -48,6 +54,9 @@
 (in-package #:almighty-bolt-examples/linux-smoke)
 
 (defvar *failures* 0)
+
+(defvar *sway* nil
+  "True under a headless sway of the check's own, whose protocols stand for a person.")
 
 (defun check (what ok &optional detail)
   (unless ok (incf *failures*))
@@ -377,13 +386,14 @@ PROPERTIES say."
         (check "and the app's label, whose stems are its colour" (> lit 50) (format nil "~d white" lit))))
     (check "the glyph atlas is rasterized at the window's scale" (= (atlas-scale host) scale)
            (atlas-scale host))
-    (sleep 0.2)
-    ;; At a scale that is not a whole number, this compositor resamples what it shows: values are one
-    ;; or two off, and the window's outermost pixels are blended with what is behind it.
-    (let ((differ (if (= scale (round scale))
-                      (screen-differences host 100 100)
-                      (screen-differences host 100 100 :edge 1 :tolerance 3))))
-      (check "the screen shows that frame where the window is, pixel for pixel" (eql differ 0) differ))))
+    (when *sway*
+      (sleep 0.2)
+      ;; At a scale that is not a whole number, this compositor resamples what it shows: values are one
+      ;; or two off, and the window's outermost pixels are blended with what is behind it.
+      (let ((differ (if (= scale (round scale))
+                        (screen-differences host 100 100)
+                        (screen-differences host 100 100 :edge 1 :tolerance 3))))
+        (check "the screen shows that frame where the window is, pixel for pixel" (eql differ 0) differ)))))
 
 (defun check-pointer (host)
   (move 20 20)
@@ -914,6 +924,55 @@ PROPERTIES say."
     (bolt:close-window host)
     (wait-for (lambda () (not (host:host-open-p host))))))
 
+;;; What a screen reader gets, over the accessibility bus.
+
+(defvar *read-name* "" "What the field of the reading app holds, as of its last frame.")
+
+(defun make-reading-app ()
+  (let ((presses 0) (name ""))
+    (lambda ()
+      (bolt:column (:gap 8)
+        (bolt:label (format nil "~d presses" presses) :id :presses)
+        (when (bolt:button "Press" :id :press)
+          (incf presses))
+        (setf name (bolt:text-field name :id :name :width 200))
+        (setf *read-name* name)))))
+
+(defun check-screen-reader ()
+  "examples/atspi-client.py reads the window and works it, as Orca would."
+  (let ((host (bolt:open-window #'make-reading-app :title "Read aloud" :width 360 :height 200)))
+    (host:wait-for-first-frame host)
+    (when *sway* (place "Read aloud"))
+    (host:wait-for-idle host)
+    (let* ((output (sh "timeout" "60" "python3"
+                       (namestring (asdf:system-relative-pathname "almighty-bolt" "examples/atspi-client.py"))
+                       "Linux check" "Read aloud"))
+           (lines (uiop:split-string output :separator '(#\Newline))))
+      (flet ((said (word)
+               (let* ((start (format nil "~a " word))
+                      (line (find-if (lambda (line) (uiop:string-prefix-p start line)) lines)))
+                 (and line (subseq line (length start)))))
+             (button-place ()
+               (ui (lambda ()
+                     (let ((button (first (semantics:find-nodes
+                                           (app-instance:accessibility-tree (host:host-app host))
+                                           :role :button :name "Press"))))
+                       (format nil "~{~d~^ ~}" (mapcar #'round (semantics:node-bounds button))))))))
+        ;; The keyboard is a person's to give: under a compositor with none, no window has it.
+        (check "a screen reader finds the window, and which has the keyboard"
+               (equal (said "window") (if *sway* "True True" "True False"))
+               output)
+        (check "and reads its label" (equal (said "label") "0 presses") (said "label"))
+        (check "and where its button is" (equal (said "button") (button-place))
+               (list (said "button") (button-place)))
+        (check "and is told a press of it was done" (equal (said "action") "click True") (said "action"))
+        (check "and it hears what the label says after" (equal (said "heard") "1 presses") (said "heard"))
+        (check "what it types goes into the field"
+               (and (equal (said "field") "Ada Lovelace") (equal *read-name* "Ada Lovelace"))
+               (list (said "field") *read-name*))))
+    (bolt:close-window host)
+    (wait-for (lambda () (not (host:host-open-p host))))))
+
 (defun redefined ()
   "Compiled again by the check of hot reload."
   1)
@@ -988,12 +1047,13 @@ PROPERTIES say."
       (check "with status 0" (eql (uiop:wait-process process) 0)))))
 
 (defun run ()
-  (unless (and (uiop:getenv "SWAYSOCK") (search "HEADLESS-1" (sh "swaymsg" "-t" "get_outputs")))
-    (error "Run this under a headless sway of its own: scripts/headless-sway.sh sbcl ... --load ~
-            examples/linux-smoke.lisp"))
+  (setf *sway* (and (uiop:getenv "SWAYSOCK") (search "HEADLESS-1" (sh "swaymsg" "-t" "get_outputs")) t))
   (setf device:*debug-layer* t
         linux-host:*clear-color* '(0.2 0.4 0.6 1))
-  (become-a-person)
+  (if *sway*
+      (become-a-person)
+      (format t "~&     This is not a headless sway of the check's own, so what a person does (the ~
+                 pointer, the keys, resizing, the desktop's dialogs) is left out.~%"))
   (let ((scale (let ((set (uiop:getenv "SCALE")))
                  (if set (let ((*read-eval* nil)) (read-from-string set)) 1))))
     (setf *output-scale* scale)
@@ -1005,9 +1065,11 @@ PROPERTIES say."
       (check "the window draws a frame" (host:wait-for-first-frame host))
       (format t "~&     OpenGL: ~a, debug ~:[off~;on~]~%" (device:device-renderer-name device)
               (device:device-debug-p device))
-      (place "Linux check")
+      (when *sway* (place "Linux check"))
       (host:wait-for-idle host)
       (let ((context (host:host-context host)))
+        ;; A desktop's scale is its own.
+        (unless *sway* (setf scale (app-instance:context-scale context)))
         (check "the window has the output's scale" (wait-for (lambda () (= (app-instance:context-scale context) scale)))
                (app-instance:context-scale context))
         (check "its pixels are the size asked for, at that scale"
@@ -1033,16 +1095,18 @@ PROPERTIES say."
       (check "an error there is signalled in the caller"
              (handler-case (progn (ui (lambda () (error "inside"))) nil)
                (error (condition) (search "inside" (princ-to-string condition)))))
-      (check-pointer host)
-      (check-resize host)
-      (check-scales host scale)
-      (check-hidden host)
-      (check-keyboard)
-      (check-appearance)
-      (check-input-method)
-      (check-dialogs)
-      (check-menus)
-      (check-windows host)
+      (when *sway*
+        (check-pointer host)
+        (check-resize host)
+        (check-scales host scale)
+        (check-hidden host)
+        (check-keyboard)
+        (check-appearance)
+        (check-input-method)
+        (check-dialogs)
+        (check-menus)
+        (check-windows host))
+      (check-screen-reader)
       (let ((read (bolt:load-image (asdf:system-relative-pathname "almighty-bolt"
                                                                   "t/fixtures/images/test-image@2x.png"))))
         (check "load-image reads a PNG, at the scale its name gives"
@@ -1064,7 +1128,7 @@ PROPERTIES say."
         (host:close-host :host again)
         (check "and it closes too" (wait-for (lambda () (null (host:event-loop-state))) 10)))
       (check-no-compositor)
-      (check-run-app))))
+      (when *sway* (check-run-app)))))
 
 (handler-case (run)
   (error (condition)

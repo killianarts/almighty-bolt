@@ -1209,7 +1209,9 @@ run it. x86-64 and ARM64.
   `fonts-lato`, and the `fc-match` command (`fontconfig`). The check that opens windows,
   [`examples/linux-smoke.lisp`](../examples/linux-smoke.lisp), runs under a headless sway
   (`scripts/headless-sway.sh`), with `sway`, `grim` and `wl-clipboard`, the portal
-  (`xdg-desktop-portal` and `-gtk`), `at-spi2-core`, `python3-gi` and `python3-pyatspi`.
+  (`xdg-desktop-portal` and `-gtk`), `at-spi2-core`, `python3-gi` and `python3-pyatspi`. Under
+  another compositor, such as a headless Weston (`scripts/headless-weston.sh`), it runs the checks
+  that need no one at the pointer and keys.
 
 It has been tested on Ubuntu 26.04 on ARM64, in a virtual machine, with Mesa's software renderer,
 and its windows under sway 1.11 only, with the GTK portal, and with fcitx5 and Mozc tried by hand.

@@ -5,9 +5,11 @@
 ;;;; in its window at once; Quit closing them all and leaving the Lisp (on Windows, which has no Quit,
 ;;;; every window closed); and the loop starting again. From the repository root:
 ;;;;   make windows-smoke
-;;;; and on Windows, which has no make, as the Makefile's WINDOWS-SMOKE target runs it. The app's
-;;;; menus in the menu bar are a Mac's here; examples/win32-smoke.lisp checks each window's own on
-;;;; Windows.
+;;;; on Linux under a compositor of its own (scripts/headless-sway.sh make windows-smoke), and on
+;;;; Windows, which has no make, as the Makefile's WINDOWS-SMOKE target runs it. The app's menus in
+;;;; the menu bar are a Mac's here; examples/win32-smoke.lisp and linux-smoke.lisp check each window's
+;;;; own. Wayland does not say where a window is and lets no app place one, so on Linux the checks of
+;;;; where windows open are left out.
 ;;;; The main thread waits, as a REPL's waits for the editor, and another thread does what the
 ;;;; editor's forms do. It says "The windows check passed" when every check holds.
 
@@ -132,9 +134,9 @@ with it."
                            (objc:msg-send :void (objc:msg-send :id (objc:objc-class "NSApplication") "sharedApplication")
                                           "terminate:" (:id 0)))))
 
-#+win32
+#-darwin
 (defun quit ()
-  "Windows has no Quit: every window closed, as a person closes each."
+  "Windows and Linux have no Quit: every window closed, as a person closes each."
   (dolist (window (host:open-hosts))
     (bolt:close-window window)))
 
@@ -307,6 +309,7 @@ there reaches it."
   (m:click (host-session:open-session *second*) :id :below)
   (check "a window opened beside THIS-WINDOW opens"
          (wait-for (lambda () (and *below* (plusp (frames *below*))))))
+  #-linux
   (destructuring-bind (sx sy sw sh) (frame-of *second*)
     (declare (ignore sw))
     (destructuring-bind (bx by bw bh) (frame-of *below*)
@@ -330,6 +333,7 @@ there reaches it."
     (check "two windows are open, and the first is still the app's"
            (and (= 2 (length (host:open-hosts))) (eq first (host:running-host))))
     (check "the second shows what the first holds" (equal "0" (count-in *second*)))
+    #-linux
     (destructuring-bind (fx fy fw fh) (frame-of first)
       (declare (ignore fw fh))
       (destructuring-bind (sx sy sw sh) (frame-of *second*)
@@ -354,6 +358,7 @@ there reaches it."
     (let ((third (bolt:open-window 'make-third :title "Third" :width 200 :height 80
                                                :top 0 :right 0)))
       (check "a window opened from the REPL draws" (wait-for (lambda () (plusp (frames third)))))
+      #-linux
       (destructuring-bind (tx ty tw th) (frame-of third)
         (declare (ignore th))
         (destructuring-bind (left width) (butlast (usable-area third))

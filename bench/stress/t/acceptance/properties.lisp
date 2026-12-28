@@ -9,7 +9,10 @@
                     (#:host #:almighty-bolt/host)
                     #+darwin (#:macos-host #:almighty-bolt/platform/macos/host)
                     #+darwin (#:device #:almighty-bolt/render/metal/device)
-                    #+darwin (#:target #:almighty-bolt/render/metal/target)))
+                    #+darwin (#:target #:almighty-bolt/render/metal/target)
+                    #+linux (#:linux-host #:almighty-bolt/platform/linux/host)
+                    #+linux (#:device #:almighty-bolt/render/gl/device)
+                    #+linux (#:posix #:almighty-bolt/platform/linux/posix)))
 
 (in-package #:almighty-bolt-stress/t/acceptance/properties)
 
@@ -48,35 +51,46 @@
 (defun script-path (system relative)
   (asdf:system-relative-pathname (format nil "almighty-bolt-~a" system) relative))
 
-;; The real text engine and GPU, which only macOS has a host for yet.
-#+darwin
+;; The real text engine and GPU, through a host with no window: macOS's and Linux's.
+
+#+(or darwin linux)
+(defmacro with-platform (&body body)
+  "Run BODY as the platform's code is called."
+  #+darwin `(objc:with-masked-float-traps (objc:with-autorelease-pool ,@body))
+  #+linux `(posix:with-traps-masked ,@body))
+
+#+(or darwin linux)
+(defun make-play-host ()
+  #+darwin (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
+                                 target:+pixel-format-bgra8-unorm+ :capacity 1024 :scale 2)
+  #+linux (linux-host:make-host (make-instance 'core:app-instance) (device:default-device)
+                                :capacity 1024 :scale 2))
+
+#+(or darwin linux)
 (defun play (path &key measure)
   "Play the script at PATH into a new app of its task, with the real text engine. Returns the
 replay result. The first two plays of a script are warm-ups, and the third is returned: the app
 builds its tables in the first frame of its first play."
   (let* ((script (core:load-script path))
          (task (getf (core:script-header script) :app)))
-    (objc:with-masked-float-traps
-      (objc:with-autorelease-pool
-        (let* ((host (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
-                                     target:+pixel-format-bgra8-unorm+ :capacity 1024 :scale 2))
-               (context (host:host-context host)))
-          (flet ((once (measure)
-                   (core:replay script
-                                (registry:make-app-object (registry:find-app task))
-                                context :measure measure)))
-            (once nil)
-            (once nil)
-            ;; Garbage from what ran before, such as a compile in this process, is not the
-            ;; frames' to pay for.
-            (when measure (sb-ext:gc :full t))
-            (once measure)))))))
+    (with-platform
+      (let ((context (host:host-context (make-play-host))))
+        (flet ((once (measure)
+                 (core:replay script
+                              (registry:make-app-object (registry:find-app task))
+                              context :measure measure)))
+          (once nil)
+          (once nil)
+          ;; Garbage from what ran before, such as a compile in this process, is not the
+          ;; frames' to pay for.
+          (when measure (sb-ext:gc :full t))
+          (once measure))))))
 
 (defun mean-bytes-after-the-first-frame (result)
   (let ((frames (rest (coerce (core:replay-result-samples result) 'list))))
     (/ (reduce #'+ (mapcar #'third frames)) (max 1 (length frames)) 1.0)))
 
-#+darwin
+#+(or darwin linux)
 (defun least-bytes-per-frame (path)
   "The bytes a frame conses after the first, the least of three plays. What the frames cons they
 cons in every play; a stray allocation of something else (a thread of the system, a collection)
@@ -88,14 +102,14 @@ frame that allocates."
 (defun hashes (result)
   (map 'vector #'cdr (core:replay-result-hashes result)))
 
-#+darwin
+#+(or darwin linux)
 (define-test every-script-settles ()
   (loop :for (system relative) :in +scripts+
         :do (let ((result (play (script-path system relative))))
               (assert-eql 0 (core:replay-result-capped result) relative)
               (assert-true (core:replay-ok-p result) relative))))
 
-#+darwin
+#+(or darwin linux)
 (define-test every-script-replays-to-the-same-frames-every-time ()
   (loop :for (system relative) :in +scripts+
         :do (let ((first (play (script-path system relative)))
@@ -103,7 +117,7 @@ frame that allocates."
               (assert-true (plusp (length (core:replay-result-hashes first))) relative)
               (assert-equalp (hashes first) (hashes second) relative))))
 
-#+darwin
+#+(or darwin linux)
 (define-test the-scripts-allocate-what-they-did-after-the-first-frame ()
   (loop :for (system relative) :in +scripts+
         :do (let* ((name (pathname-name relative))

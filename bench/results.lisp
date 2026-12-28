@@ -43,6 +43,7 @@
 ;;; window and are not to be compared with them. On Windows nothing waits for the GPU either:
 ;;; Direct3D queues the commands, and the host has no GPU time to report, so a frame there is the
 ;;; build and the encoding, and the wait and the GPU are 0.
+;;; The same is so on Linux, where a software OpenGL (llvmpipe) does its drawing in the encoding.
 
 (defun environment-number (name default)
   (let ((value (uiop:getenv name)))
