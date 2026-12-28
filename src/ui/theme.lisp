@@ -1,6 +1,7 @@
 (defpackage #:almighty-bolt/ui/theme
   (:use #:cl)
-  (:local-nicknames (#:core #:almighty-bolt/internals)
+  (:local-nicknames (#:compat #:almighty-bolt/compat)
+                    (#:core #:almighty-bolt/internals)
                     (#:hash #:almighty-bolt/ui/hash))
   (:export #:theme
            #:theme-p
@@ -269,10 +270,10 @@ seed works out again the colours that come from it, and keeps its base's others.
          ;; What was given rather than worked out, for writing the theme down again (THEME-FORM).
          (given '() :type list :read-only t)
          ;; A hash of everything above, for the hashes of the boxes drawn in it.
-         (id 0 :type (unsigned-byte 62) :read-only t)
+         (id 0 :type compat:hash :read-only t)
          ;; The fonts worked out in it, by what they were asked as (see RESOLVE-FACE), so that a frame
          ;; that asks again makes nothing.
-         (faces (make-hash-table :test 'equal #+sbcl :synchronized #+sbcl t) :read-only t)
+         (faces (make-hash-table :test 'equal :synchronized t) :read-only t)
          ;; The face of each role, in the order of +FONT-ROLES+, once worked out.
          (role-faces (make-array 5 :initial-element nil) :read-only t))
        (defun theme-setting (theme setting)
@@ -444,7 +445,7 @@ the nearest whole point (a half up)."
     (dolist (value values hash)
       (setf hash (hash:mix hash (hash-tree value))))))
 
-(defvar *themes* (make-hash-table :test 'eq #+sbcl :synchronized #+sbcl t)
+(defvar *themes* (make-hash-table :test 'eq :synchronized t)
   "The themes that have names, by name. The window's thread reads it every frame while a REPL may
 define a theme, so it is synchronized.")
 
@@ -705,7 +706,7 @@ another role (a role's font is not another's)."
         (error "~s is ~s: a theme's font for a role is a family and what differs, not another role."
                key value)))))
 
-(defvar *typefaces* (make-hash-table :test 'equal #+sbcl :synchronized #+sbcl t)
+(defvar *typefaces* (make-hash-table :test 'equal :synchronized t)
   "The fonts TYPEFACE has made, by its arguments.")
 
 (defun typeface (&rest arguments)

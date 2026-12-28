@@ -1,6 +1,7 @@
 (defpackage #:almighty-bolt/ui/box
   (:use #:cl)
-  (:local-nicknames (#:theme #:almighty-bolt/ui/theme))
+  (:local-nicknames (#:compat #:almighty-bolt/compat)
+                    (#:theme #:almighty-bolt/ui/theme))
   (:export #:box
            #:make-box
            #:box-key
@@ -133,8 +134,8 @@
   (y 0f0 :type single-float)
   (w 0f0 :type single-float)
   (h 0f0 :type single-float)
-  (layout-hash 0 :type (unsigned-byte 62))
-  (paint-hash 0 :type (unsigned-byte 62))
+  (layout-hash 0 :type compat:hash)
+  (paint-hash 0 :type compat:hash)
   ;; True when laid-out content extends past this box's own width or height.
   (overflows nil :type boolean))
 

@@ -1,5 +1,6 @@
 (defpackage #:almighty-bolt/redefinition
   (:use #:cl)
+  (:local-nicknames (#:compat #:almighty-bolt/compat))
   (:export #:watch-redefinitions
            #:stop-watching-redefinitions
            #:call-with-redefinitions-held
@@ -24,15 +25,15 @@
   (function nil :type function :read-only t)
   ;; How long the definitions must be quiet before FUNCTION is called, in internal time units.
   (quiet 0 :type (integer 0) :read-only t)
-  (lock (sb-thread:make-mutex :name "redefinition watcher") :read-only t)
-  (queue (sb-thread:make-waitqueue) :read-only t)
+  (lock (compat:make-lock "redefinition watcher") :read-only t)
+  (queue (compat:make-waitqueue "redefinition") :read-only t)
   ;; When the latest definition that FUNCTION has not been told of was made, or NIL.
   (changed nil)
   (stopped nil)
   (hook nil)
   (thread nil))
 
-(defvar *hook-lock* (sb-thread:make-mutex :name "redefinition hooks")
+(defvar *hook-lock* (compat:make-lock "redefinition hooks")
   "Guards the list of hooks, which a watcher starting and one stopping both change, and the
 number of holds.")
 
@@ -42,10 +43,10 @@ number of holds.")
 (defun call-with-redefinitions-held (function)
   "Call FUNCTION. While it runs no watcher calls its function, however long the definitions
 are quiet; after it, a watcher that saw a definition calls its function once."
-  (sb-thread:with-mutex (*hook-lock*)
+  (compat:with-lock (*hook-lock*)
     (incf *holds*))
   (unwind-protect (funcall function)
-    (sb-thread:with-mutex (*hook-lock*)
+    (compat:with-lock (*hook-lock*)
       (decf *holds*))))
 
 (defmacro with-redefinitions-held (&body body)
@@ -70,9 +71,9 @@ a program runs, as it first calls a generic function, and none of them is the pr
     (t t)))
 
 (defun note-definition (watcher)
-  (sb-thread:with-mutex ((watcher-lock watcher))
+  (compat:with-lock ((watcher-lock watcher))
     (setf (watcher-changed watcher) (get-internal-real-time))
-    (sb-thread:condition-broadcast (watcher-queue watcher))))
+    (compat:condition-broadcast (watcher-queue watcher))))
 
 (defun wait-until-quiet (watcher)
   "Wait for a definition and then for the quiet time after the last one. True when it has
@@ -81,9 +82,9 @@ passed, false if the watcher was stopped first."
         (queue (watcher-queue watcher)))
     (loop
       (let ((remaining
-              (sb-thread:with-mutex (lock)
+              (compat:with-lock (lock)
                 (loop :until (or (watcher-stopped watcher) (watcher-changed watcher))
-                      :do (sb-thread:condition-wait queue lock))
+                      :do (compat:condition-wait queue lock))
                 (when (watcher-stopped watcher)
                   (return-from wait-until-quiet nil))
                 (let ((remaining (- (+ (watcher-changed watcher) (watcher-quiet watcher))
@@ -112,28 +113,35 @@ passed, false if the watcher was stopped first."
 (defun watch-redefinitions (function &key (quiet 0.15))
   "Call FUNCTION, with no arguments, on a thread of its own, once after functions are defined
 or redefined and none has been for QUIET seconds. Returns the watcher, for
-STOP-WATCHING-REDEFINITIONS. SBCL's own definitions do not count (SBCL-NAME-P)."
+STOP-WATCHING-REDEFINITIONS. SBCL's own definitions do not count (SBCL-NAME-P). NIL, and FUNCTION
+is never called, on a Lisp that does not say when a function is defined (ECL: what it runs on a
+phone is compiled ahead of time)."
+  #-sbcl (progn function quiet nil)
+  #+sbcl
   (let* ((watcher (%make-watcher function (round (* quiet internal-time-units-per-second))))
          (hook (lambda (name new-definition)
                  (declare (ignore new-definition))
                  (unless (sbcl-name-p name)
                    (note-definition watcher)))))
     (setf (watcher-hook watcher) hook
-          (watcher-thread watcher) (sb-thread:make-thread #'watch :arguments (list watcher)
-                                                                  :name "redefinition watcher"))
-    (sb-thread:with-mutex (*hook-lock*)
+          (watcher-thread watcher) (compat:make-thread #'watch :arguments (list watcher)
+                                                              :name "redefinition watcher"))
+    (compat:with-lock (*hook-lock*)
       (push hook sb-int:*setf-fdefinition-hook*))
     watcher))
 
 (defun stop-watching-redefinitions (watcher)
   "Stop WATCHER: its function is not called again, and the thread ends."
-  (sb-thread:with-mutex (*hook-lock*)
-    (setf sb-int:*setf-fdefinition-hook*
-          (remove (watcher-hook watcher) sb-int:*setf-fdefinition-hook*)))
-  (sb-thread:with-mutex ((watcher-lock watcher))
-    (setf (watcher-stopped watcher) t)
-    (sb-thread:condition-broadcast (watcher-queue watcher)))
-  ;; The function may be the one that stops it, and a thread cannot wait for itself.
-  (unless (eq (watcher-thread watcher) sb-thread:*current-thread*)
-    (sb-thread:join-thread (watcher-thread watcher) :default nil :timeout 2))
-  nil)
+  #-sbcl (progn watcher nil)
+  #+sbcl
+  (progn
+    (compat:with-lock (*hook-lock*)
+      (setf sb-int:*setf-fdefinition-hook*
+            (remove (watcher-hook watcher) sb-int:*setf-fdefinition-hook*)))
+    (compat:with-lock ((watcher-lock watcher))
+      (setf (watcher-stopped watcher) t)
+      (compat:condition-broadcast (watcher-queue watcher)))
+    ;; The function may be the one that stops it, and a thread cannot wait for itself.
+    (unless (eq (watcher-thread watcher) (compat:current-thread))
+      (sb-thread:join-thread (watcher-thread watcher) :default nil :timeout 2))
+    nil))

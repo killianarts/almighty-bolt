@@ -1,6 +1,7 @@
 (defpackage #:almighty-bolt/ui/immediate
   (:use #:cl)
-  (:local-nicknames (#:app-instance #:almighty-bolt/app-instance)
+  (:local-nicknames (#:compat #:almighty-bolt/compat)
+                    (#:app-instance #:almighty-bolt/app-instance)
                     (#:core #:almighty-bolt/internals)
                     (#:theme #:almighty-bolt/ui/theme)
                     (#:hash #:almighty-bolt/ui/hash)
@@ -137,7 +138,7 @@ counting its children."
   (let* ((kind (box:box-kind box))
          (theme-id (the fixnum (theme:theme-id (box:box-theme box))))
          (h (hash:mix (hash:mix hash:+seed+ theme-id) (the fixnum (style:style-revision)))))
-    (declare (type (unsigned-byte 62) h))
+    (declare (type compat:hash h))
     (setf h (hash:mix h (kind-tag kind)))
     ;; Fast path for pure compositional layout wrappers (zero text/font/border/shadow hashing).
     (when (or (eq kind :padding) (eq kind :sized) (eq kind :center) (eq kind :stack) (eq kind :spacer))
@@ -269,7 +270,7 @@ each folded with those of its children, which come later in the order the boxes 
           :do (let ((box (svref boxes i)))
                 (declare (type box:box box))
                 (multiple-value-bind (layout paint) (own-hashes box)
-                  (declare (type (unsigned-byte 62) layout paint))
+                  (declare (type compat:hash layout paint))
                   (let* ((children (box:box-children box))
                          (child-count (length children)))
                     (declare (type fixnum child-count))
@@ -284,7 +285,7 @@ each folded with those of its children, which come later in the order the boxes 
       (when root
         (let ((layout (box:box-layout-hash root))
               (paint (box:box-paint-hash root)))
-          (declare (type (unsigned-byte 62) layout paint))
+          (declare (type compat:hash layout paint))
           ;; What floats above the screen is part of the frame too.
           (loop :for float :across (ui:ui-floats ui)
                 :do (setf layout (hash:mix layout (box:box-layout-hash float))

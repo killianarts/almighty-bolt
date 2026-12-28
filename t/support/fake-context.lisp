@@ -20,8 +20,17 @@
 (defconstant +descent+ 4f0)
 
 (defstruct (fake-context (:include core:context)
-                         (:constructor make-fake-context
-                             (&key (width 400f0) (height 300f0) (scale 1f0)))))
+                         (:constructor %make-fake-context ())))
+
+(defun make-fake-context (&key (width 400f0) (height 300f0) (scale 1f0))
+  "A context for a window of WIDTH by HEIGHT points at SCALE pixels a point."
+  ;; Not a constructor with these as its keywords: they are slots of CORE:CONTEXT, whose names are
+  ;; in another package, which SBCL matches by name and ECL does not.
+  (let ((context (%make-fake-context)))
+    (setf (core:context-width context) width
+          (core:context-height context) height
+          (core:context-scale context) scale)
+    context))
 
 (defmethod core:context-font ((context fake-context) name size &optional weight tracking)
   (list name size (or weight :regular) (or tracking 0)))

@@ -14,6 +14,8 @@ are not listed.
 
 ### Added
 
+- The part of the library that needs no system (apps, widgets, layout, painting, replay) loads and passes its tests on ECL, the start of iOS and Android support. There is no mobile support yet ([notes](docs/releases/dev.md#the-core-on-ecl)).
+
 ### Changed
 
 ### Deprecated
@@ -22,6 +24,7 @@ are not listed.
 
 ### Fixed
 
+- A replay script with typed text could be written as `#A((7) base-char . "…")`, which only SBCL reads. Strings are now written as `"…"` ([notes](docs/releases/dev.md#the-core-on-ecl)).
 - On Linux, a click in the space that wide tracking leaves between letters goes to the nearer caret, where it could go several characters on ([notes](docs/releases/dev.md#text)).
 - On Linux, a line with a return or a line or paragraph separator in it keeps the text after it, and a line break in a line has no width, as on macOS ([notes](docs/releases/dev.md#text)).
 - On Linux, text can be measured and fonts loaded on any thread while another is using the text engine, which could corrupt memory ([notes](docs/releases/dev.md#text)).

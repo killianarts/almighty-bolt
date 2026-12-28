@@ -138,7 +138,10 @@ by now (see the player, which turns a :TARGET into them)."
 (defun write-script (script stream)
   "Write SCRIPT to STREAM, the header on the first line and an entry on each of the others."
   (with-standard-io-syntax
-    (let ((*print-pretty* nil)
+    ;; Not readably: SBCL then writes a base string as #A((n) base-char . "..."), which only it
+    ;; reads back.
+    (let ((*print-readably* nil)
+          (*print-pretty* nil)
           (*print-case* :downcase))
       (prin1 `(:almighty-bolt-replay ,+script-version+ ,@(script-header script)) stream)
       (terpri stream)

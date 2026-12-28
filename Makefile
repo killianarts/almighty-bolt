@@ -1,4 +1,4 @@
-.PHONY: deps third-party test compile-clean bench-null image bench-run bench-overhead bench-app bench-compile bench-report snapshots replay 7guis 7guis-smoke 7guis-repl-smoke 7guis-hot-smoke examples-smoke windows-smoke accessibility-smoke smoke clean
+.PHONY: deps third-party test test-ecl bench-portable compile-clean bench-null image bench-run bench-overhead bench-app bench-compile bench-report snapshots replay 7guis 7guis-smoke 7guis-repl-smoke 7guis-hot-smoke examples-smoke windows-smoke accessibility-smoke smoke clean
 
 # ASDF looks only in this tree (project and vendored/), never in ~/common-lisp/.
 SBCL = sbcl --noinform --non-interactive --no-sysinit --no-userinit
@@ -79,6 +79,20 @@ bench-overhead:
 # task in a window (make image first). TASKS=counter,cells IDLE=10 REPS=5.
 bench-app:
 	WHICH=app $(SBCL) $(REGISTRY) --load bench/run.lisp
+
+# The core's tests under ECL (see scripts/test-ecl.lisp), and what a frame of the stress apps costs
+# to build on any Lisp the core runs on (see bench/portable.lisp): LISP=ecl for ECL.
+ECL = ecl
+LISP = sbcl
+test-ecl:
+	$(ECL) -norc -shell scripts/test-ecl.lisp
+
+bench-portable:
+ifeq ($(LISP),ecl)
+	$(ECL) -norc -shell bench/portable.lisp
+else
+	$(SBCL) --load bench/portable.lisp
+endif
 
 # How long the library takes to compile from nothing and after a change to one file, in new
 # processes with empty fasl caches (REPS=3).

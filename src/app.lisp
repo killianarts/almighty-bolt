@@ -1,12 +1,13 @@
 (defpackage #:almighty-bolt/app
   (:use #:cl)
   (:local-nicknames (#:kept #:almighty-bolt/kept)
+                    (#:compat #:almighty-bolt/compat)
                     (#:host #:almighty-bolt/host)
                     (#:theme #:almighty-bolt/ui/theme)
                     (#:style #:almighty-bolt/ui/style)
                     (#:views #:almighty-bolt/ui/views)
                     (#:immediate #:almighty-bolt/ui/immediate)
-                    (#:sources #:almighty-bolt/sources))
+                    #+sbcl (#:sources #:almighty-bolt/sources))
   (:export #:make-app-instance
            #:run-app
            #:open-app
@@ -67,7 +68,8 @@ opens, as for OPEN-APP."
   (setf *development* (and (or hot watch-systems) t))
   (let* ((state (kept:make-kept-state))
          (instance (kept:with-kept-state (state) (make-app-instance constructor)))
-         (watcher (and watch-systems (sources:watch-sources watch-systems))))
+         (watcher #+sbcl (and watch-systems (sources:watch-sources watch-systems))
+                  #-sbcl nil))
     (unwind-protect
          (host:run-host instance :title title :width width :height height
                               :kept-state state :driver driver
@@ -75,7 +77,7 @@ opens, as for OPEN-APP."
                               :rebuild (and (or hot watch-systems)
                                             (lambda () (make-app-instance constructor))))
       (when watcher
-        (sources:stop-watching-files watcher)))))
+        #+sbcl (sources:stop-watching-files watcher)))))
 
 (defun open-app (constructor &key (title "almighty-bolt") (width 800) (height 600)
                                top left bottom right beside (side :right) (gap 12))

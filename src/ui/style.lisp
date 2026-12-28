@@ -1,7 +1,8 @@
 (defpackage #:almighty-bolt/ui/style
   (:use #:cl)
   (:local-nicknames (#:core #:almighty-bolt/internals)
-                    (#:theme #:almighty-bolt/ui/theme))
+                    (#:theme #:almighty-bolt/ui/theme)
+                    (#:compat #:almighty-bolt/compat))
   (:export #:widget-style
            #:style-name
            #:style-generic-function
@@ -90,7 +91,7 @@
   (print-unreadable-object (style stream :type t)
     (format stream "~s" (style-name style))))
 
-(defvar *styles* (make-hash-table :test 'eq #+sbcl :synchronized #+sbcl t)
+(defvar *styles* (make-hash-table :test 'eq :synchronized t)
   "Registered singleton style instances, keyed by keyword name.")
 
 (declaim (type fixnum *style-revision*))
@@ -113,7 +114,8 @@ windows repaint immediately when a style is edited.")
   *style-revision*)
 
 (defclass style-generic-function (standard-generic-function) ()
-  (:metaclass sb-mop:funcallable-standard-class)
+  #+sbcl (:metaclass sb-mop:funcallable-standard-class)
+  #+ecl (:metaclass clos:funcallable-standard-class)
   (:documentation "Generic function class for style hooks that invalidates cached frames whenever
 a method is added or removed."))
 

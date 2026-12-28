@@ -17,24 +17,24 @@
                     (#:style #:almighty-bolt/ui/style)
                     (#:host #:almighty-bolt/host)
                     ;; The tests that read what VoiceOver reads, press keys through AppKit or draw
-                    ;; with Metal are the Mac's (#+darwin); the rest run on every platform.
-                    #+darwin (#:macos-host #:almighty-bolt/platform/macos/host)
-                    #+darwin (#:device #:almighty-bolt/render/metal/device)
-                    #+darwin (#:target #:almighty-bolt/render/metal/target)
-                    #+darwin (#:renderer #:almighty-bolt/render/metal/renderer)
-                    #+darwin (#:atlas #:almighty-bolt/render/metal/glyph-atlas)
-                    #+darwin (#:image-atlas #:almighty-bolt/render/metal/image-atlas)
-                    #+darwin (#:objc #:almighty-bolt/platform/macos/objc)
-                    #+darwin (#:window #:almighty-bolt/platform/macos/window)
-                    #+darwin (#:view #:almighty-bolt/platform/macos/view)
-                    #+darwin (#:a11y #:almighty-bolt/platform/macos/accessibility)
+                    ;; with Metal are the Mac's (#+(and darwin sbcl)); the rest run on every platform.
+                    #+(and darwin sbcl) (#:macos-host #:almighty-bolt/platform/macos/host)
+                    #+(and darwin sbcl) (#:device #:almighty-bolt/render/metal/device)
+                    #+(and darwin sbcl) (#:target #:almighty-bolt/render/metal/target)
+                    #+(and darwin sbcl) (#:renderer #:almighty-bolt/render/metal/renderer)
+                    #+(and darwin sbcl) (#:atlas #:almighty-bolt/render/metal/glyph-atlas)
+                    #+(and darwin sbcl) (#:image-atlas #:almighty-bolt/render/metal/image-atlas)
+                    #+(and darwin sbcl) (#:objc #:almighty-bolt/platform/macos/objc)
+                    #+(and darwin sbcl) (#:window #:almighty-bolt/platform/macos/window)
+                    #+(and darwin sbcl) (#:view #:almighty-bolt/platform/macos/view)
+                    #+(and darwin sbcl) (#:a11y #:almighty-bolt/platform/macos/accessibility)
                     ;; A Linux host draws with no window, so the tests that draw through a host run
-                    ;; there too (#+(or darwin linux)).
-                    #+linux (#:linux-host #:almighty-bolt/platform/linux/host)
-                    #+linux (#:device #:almighty-bolt/render/gl/device)
-                    #+linux (#:renderer #:almighty-bolt/render/gl/renderer)
-                    #+linux (#:atlas #:almighty-bolt/render/gl/glyph-atlas)
-                    #+linux (#:image-atlas #:almighty-bolt/render/gl/image-atlas)
+                    ;; there too (#+(and sbcl (or darwin linux))).
+                    #+(and linux sbcl) (#:linux-host #:almighty-bolt/platform/linux/host)
+                    #+(and linux sbcl) (#:device #:almighty-bolt/render/gl/device)
+                    #+(and linux sbcl) (#:renderer #:almighty-bolt/render/gl/renderer)
+                    #+(and linux sbcl) (#:atlas #:almighty-bolt/render/gl/glyph-atlas)
+                    #+(and linux sbcl) (#:image-atlas #:almighty-bolt/render/gl/image-atlas)
                     #+win32 (#:uia #:almighty-bolt/platform/windows/uia)
                     #+win32 (#:com #:almighty-bolt/platform/windows/com)
                     (#:screen-reader #:almighty-bolt/screen-reader)))
@@ -48,19 +48,19 @@
 
 ;;; --- what a test that draws through a host needs of the platform ---
 
-#+(or darwin linux)
+#+(and sbcl (or darwin linux))
 (defmacro with-drawing (&body body)
   "Run BODY as the platform's drawing code is called: on macOS with the floating-point traps masked
 and in an autorelease pool."
-  #+darwin `(objc:with-masked-float-traps (objc:with-autorelease-pool ,@body))
-  #+linux `(progn ,@body))
+  #+(and darwin sbcl) `(objc:with-masked-float-traps (objc:with-autorelease-pool ,@body))
+  #+(and linux sbcl) `(progn ,@body))
 
-#+(or darwin linux)
+#+(and sbcl (or darwin linux))
 (defun make-drawing-host (&rest arguments)
   "A host with no window, on the default device, given the platform's MAKE-HOST's keyword ARGUMENTS."
-  (apply #+darwin #'macos-host:make-host #+linux #'linux-host:make-host
+  (apply #+(and darwin sbcl) #'macos-host:make-host #+(and linux sbcl) #'linux-host:make-host
          (make-instance 'core:app-instance) (device:default-device)
-         (append #+darwin (list target:+pixel-format-bgra8-unorm+) arguments)))
+         (append #+(and darwin sbcl) (list target:+pixel-format-bgra8-unorm+) arguments)))
 
 (define-test the-counter-shows-its-count-and-counts-clicks ()
   (let ((screen (show 'counter:make-counter)))
@@ -381,7 +381,7 @@ its presses, a label outside the area, and what was chosen last."
     (m:click session :role :menu-item :name "Copy")
     (assert-equal "Copy" (s:node-name (node-of screen :last)))))
 
-#+darwin                                ; elsewhere a press with Control down is a press
+#+(and darwin sbcl)                                ; elsewhere a press with Control down is a press
 
 (define-test a-control-press-on-a-button-in-the-area-opens-the-menu-and-does-not-press-it ()
   (let ((screen (show 'make-actions)))
@@ -832,7 +832,7 @@ mean nothing was given (the id that is required, and a pressable that is not a t
                                (string= (first (second parameter)) "REQUIRED-ID"))))
                  (first parameter)
                  parameter)))
-    (let* ((list (sb-introspect:function-lambda-list (or (macro-function operator) (fdefinition operator))))
+    (let* ((list (#+sbcl sb-introspect:function-lambda-list #+ecl ext:function-lambda-list (or (macro-function operator) (fdefinition operator))))
            (list (if (consp (first list))
                      (cons (mapcar #'tidy (first list)) (rest list))
                      (mapcar #'tidy list)))
@@ -1602,7 +1602,7 @@ says the line its caret is on, and Mark marks its third line as an error, which 
   ;; The texts that it was asked to have read out, newest first.
   (spoken '()))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun call-with-reader (screen function)
   "Call FUNCTION with a reader of SCREEN, whose bridge says that a screen reader is running and
@@ -1655,12 +1655,12 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
           (setf (screen-after-draw screen) nil)
           (screen-reader:release-bridge bridge))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defmacro with-reader ((reader screen) &body body)
   `(call-with-reader ,screen (lambda (,reader) ,@body)))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun ns-list (array)
   (if (zerop array)
@@ -1668,7 +1668,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
       (loop :for index :below (objc:msg-send :ulong array "count")
             :collect (objc:msg-send :id array "objectAtIndex:" (:ulong index)))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun ns-value (object)
   "What an NSString (a Lisp string) or an NSNumber (a double) holds, or NIL for nothing."
@@ -1679,13 +1679,13 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
          (objc:msg-send :double object "doubleValue"))
         (t :something-else)))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun elements (reader)
   "What the view says its accessibility children are."
   (ns-list (objc:msg-send :id (reader-view reader) "accessibilityChildren")))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun element-named (reader id)
   "The child of the view with the accessibility identifier of ID (an id of the app)."
@@ -1695,7 +1695,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
                  (ns-value (objc:msg-send :id element "accessibilityIdentifier")))
           :test #'equal)))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun says (element what)
   (ns-value (objc:msg-send :id element (ecase what
@@ -1704,12 +1704,12 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
                                          (:value "accessibilityValue")
                                          (:help "accessibilityHelp")))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun enabled-p (element)
   (objc:msg-send :bool element "isAccessibilityEnabled"))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun press (element)
   (objc:msg-send :bool element "accessibilityPerformPress"))
@@ -1722,7 +1722,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
   "What was asked to be read out since this was last asked, oldest first."
   (reverse (prog1 (reader-spoken reader) (setf (reader-spoken reader) '()))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-reads-the-counter-as-a-number-and-a-button ()
   (let ((screen (show 'counter:make-counter)))
@@ -1736,7 +1736,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
         (assert-equal "Count" (says button :label))
         (assert-true (enabled-p button))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test the-window-reaches-the-elements-through-appkit ()
   (let ((screen (show 'counter:make-counter)))
@@ -1754,7 +1754,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
         (assert-true (member "count" identifiers :test #'equal))
         (assert-true (member "count-button" identifiers :test #'equal))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test pressing-the-button-as-a-screen-reader-does-counts ()
   (let ((screen (show 'counter:make-counter)))
@@ -1767,7 +1767,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
         (assert-equal "3" (says (element-named reader :count) :value))
         (assert-equal "3" (text-in screen :count))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test the-elements-are-where-the-widgets-are-on-the-screen ()
   (let ((screen (show 'counter:make-counter)))
@@ -1794,7 +1794,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
                                           expected (list ex ey ew eh))
                                    id expected (list ex ey ew eh)))))))))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-point-on-the-screen-finds-the-element-under-it ()
   (let ((screen (show 'counter:make-counter)))
@@ -1807,7 +1807,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
           (assert-eql view (objc:msg-send :id view "accessibilityHitTest:"
                                           (:point (- x 5) (- y 5)))))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-keeps-the-same-elements-from-frame-to-frame-and-reload-to-reload ()
   (let ((screen (show 'counter:make-counter)))
@@ -1833,7 +1833,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
       (label "Nothing to do" :id :note)
       (button "Nope" :id :nope :enabled nil))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-button-that-is-not-enabled-says-so-and-refuses-to-be-pressed ()
   (let ((screen (show 'make-disabled)))
@@ -1857,7 +1857,7 @@ screen reader was given are taken away and their places are used again."
         (when (button "Next" :id :next)
           (incf stage))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test an-element-whose-widget-went-away-answers-with-nothing-and-cannot-be-pressed ()
   (let ((screen (show 'make-vanishing)))
@@ -1881,7 +1881,7 @@ screen reader was given are taken away and their places are used again."
                (assert-false (press here)))
           (objc:release here))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test the-list-is-read-as-a-field-and-check-boxes-and-what-is-typed-is-read-back ()
   (let ((screen (show 'todo:make-todo)))
@@ -1902,7 +1902,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal 1d0 (says open-window :value))
         (assert-equal "1 left" (text-in screen :left))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-is-told-what-changed-and-nothing-else ()
   (let ((screen (show 'counter:make-counter)))
@@ -1921,7 +1921,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal '() (told reader))
         (assert-equal "2" (says (element-named reader :count) :value))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-is-told-when-things-come-and-when-the-keyboard-moves ()
   (let ((screen (show 'todo:make-todo)))
@@ -1941,7 +1941,7 @@ screen reader was given are taken away and their places are used again."
                                                  (equal (says element :role) "AXCheckBox"))
                                                (elements reader))))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test with-nothing-holding-the-keyboard-the-view-names-nothing-as-focused ()
   (let ((screen (show 'counter:make-counter)))
@@ -1949,7 +1949,7 @@ screen reader was given are taken away and their places are used again."
       ;; Not the view itself, which is no element: VoiceOver, put there, said "unknown" and was stuck.
       (assert-eql 0 (objc:msg-send :id (reader-view reader) "accessibilityFocusedUIElement")))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-that-asks-for-the-focus-of-a-field-gives-it-the-keyboard ()
   (let ((screen (show 'todo:make-todo)))
@@ -1962,7 +1962,7 @@ screen reader was given are taken away and their places are used again."
         (type-text screen "Hello")
         (assert-equal "Hello" (says field :value))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-reads-a-text-area-and-can-give-it-the-keyboard ()
   (let ((screen (show (lambda () (make-notes (format nil "one~%two"))))))
@@ -1975,7 +1975,7 @@ screen reader was given are taken away and their places are used again."
         (type-text screen "!")
         (assert-equal (format nil "one~%two!") (says notes :value))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-reads-a-code-view-as-a-text-area-with-what-its-marks-say ()
   (let* ((screen (show (lambda () (make-code (format nil "a~%b~%c")))))
@@ -1987,7 +1987,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal (format nil "a~%b~%c") (says code :value))
         (assert-equal "Line 3: Unbound variable X." (says code :help))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-reads-a-switch-as-a-check-box-and-a-spinner-as-busy ()
   (let ((screen (show 'make-settings)))
@@ -2001,7 +2001,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal 1d0 (says wifi :value))
         (assert-equal "AXBusyIndicator" (says working :role))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-reads-a-dropdown-and-the-rows-of-its-menu-and-presses-one ()
   (let ((screen (show 'make-picker)))
@@ -2017,7 +2017,7 @@ screen reader was given are taken away and their places are used again."
           (press (third rows))
           (assert-equal "Large" (says (element-named reader :size) :value)))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-reads-a-menu-button-and-presses-it-open ()
   (let ((screen (show 'make-actions)))
@@ -2031,7 +2031,7 @@ screen reader was given are taken away and their places are used again."
                               (remove "AXMenuItem" (elements reader)
                                       :key (lambda (e) (says e :role)) :test-not #'equal)))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-gives-a-tooltip-as-the-help-of-its-widget ()
   (let ((screen (show 'make-tips)))
@@ -2039,7 +2039,7 @@ screen reader was given are taken away and their places are used again."
       (assert-equal "Save the document"
                     (ns-value (objc:msg-send :id (element-named reader :save) "accessibilityHelp"))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-reads-a-toast-out-as-it-comes ()
   (let ((screen (show 'make-saver)))
@@ -2048,7 +2048,7 @@ screen reader was given are taken away and their places are used again."
       (press (element-named reader :save))
       (assert-true (member "Saved 1" (spoken reader) :test #'equal)))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-reads-a-combo-box-and-can-give-it-the-keyboard ()
   (let ((screen (show 'make-city)))
@@ -2059,7 +2059,7 @@ screen reader was given are taken away and their places are used again."
         (type-text screen "Ly")
         (assert-equal "Ly" (says (element-named reader :city) :value))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-window-that-was-closed-has-nothing-to-read ()
   (let ((screen (show 'counter:make-counter)))
@@ -2077,7 +2077,7 @@ screen reader was given are taken away and their places are used again."
                (assert-false (press button)))
           (objc:release button))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test what-goes-wrong-in-telling-a-screen-reader-does-not-stop-the-frame ()
   (let ((screen (show 'counter:make-counter)))
@@ -2094,7 +2094,7 @@ screen reader was given are taken away and their places are used again."
       (click screen :count-button)
       (assert-equal "2" (says (element-named reader :count) :value)))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test an-unchanged-frame-does-not-rebuild-the-accessibility-tree ()
   (let ((screen (show 'counter:make-counter)))
@@ -2150,44 +2150,44 @@ screen reader was given are taken away and their places are used again."
       (slider 10 0 100 :id :volume :enabled nil)
       (choice '("A" "B") 0 :id :pair :enabled nil))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun parts-of (element)
   (ns-list (objc:msg-send :id element "accessibilityChildren")))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun chosen-p (element)
   (objc:msg-send :bool element "isAccessibilitySelected"))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun end-of (element which)
   (ns-value (objc:msg-send :id element (ecase which
                                          (:minimum "accessibilityMinValue")
                                          (:maximum "accessibilityMaxValue")))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun chosen-parts (element)
   (ns-list (objc:msg-send :id element "accessibilitySelectedChildren")))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun increment (element)
   (objc:msg-send :bool element "accessibilityPerformIncrement"))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun decrement (element)
   (objc:msg-send :bool element "accessibilityPerformDecrement"))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun frame-of (element)
   (multiple-value-list (objc:msg-send :rect element "accessibilityFrame")))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-reads-sliders-bars-choices-lists-and-drawings ()
   (let ((screen (show 'make-gallery)))
@@ -2226,7 +2226,7 @@ screen reader was given are taken away and their places are used again."
   "True if GOT is WANT, to within what a press on a slider (a point in single precision) can say."
   (< (abs (- want got)) 1d-3))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-moves-a-slider-up-and-down-a-step-at-a-time ()
   (let ((screen (show 'make-gallery)))
@@ -2249,7 +2249,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal 0d0 (says volume :value))
         (assert-false (decrement volume))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-picks-an-option-and-a-row-by-pressing-them ()
   (let ((screen (show 'make-gallery)))
@@ -2267,7 +2267,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal (list two) (chosen-parts numbers))
         (assert-equal '(nil t nil) (mapcar #'chosen-p (parts-of numbers)))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-list-shows-a-screen-reader-the-rows-that-show-and-keeps-them-when-it-scrolls ()
   (let ((screen (show 'make-gallery)))
@@ -2299,7 +2299,7 @@ screen reader was given are taken away and their places are used again."
                (assert-eq nil (says one :label)))
           (objc:release one))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-is-told-when-a-slider-moves-and-when-a-choice-is-made ()
   (let ((screen (show 'make-gallery)))
@@ -2321,7 +2321,7 @@ screen reader was given are taken away and their places are used again."
           (assert-true (member (list numbers :selection-changed) told :test #'equal))
           (assert-eql 1 (count-if (lambda (each) (eq (second each) :selection-changed)) told)))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test the-parts-are-inside-what-they-are-parts-of-and-a-point-finds-the-part ()
   (let ((screen (show 'make-gallery)))
@@ -2345,7 +2345,7 @@ screen reader was given are taken away and their places are used again."
                         (objc:msg-send :id view "accessibilityHitTest:"
                                        (:point (+ x (/ width 2)) (+ y (/ height 2)))))))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-slider-and-a-choice-that-are-not-enabled-say-so-and-refuse ()
   (let ((screen (show 'make-locked)))
@@ -2407,7 +2407,7 @@ screen reader was given are taken away and their places are used again."
             (assert-equal "9" (text-in screen :whole-value))))
         (assert-false warned)))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test the-system-is-told-once-something-has-asked-for-the-screen-and-not-before ()
   (let ((screen (show 'counter:make-counter)))
@@ -2441,7 +2441,7 @@ and another live label that comes with the first press."
         (when (button "Press" :id :press)
           (incf presses))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-live-text-is-read-out-when-it-changes-and-nothing-else-is ()
   (let ((screen (show 'make-notices)))
@@ -2464,7 +2464,7 @@ and another live label that comes with the first press."
       (click screen :press)
       (assert-equal '("Saved 2" "Message 2") (spoken reader)))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test the-count-is-read-out-when-a-screen-reader-presses-the-button ()
   (let ((screen (show 'counter:make-counter)))
@@ -2475,7 +2475,7 @@ and another live label that comes with the first press."
         (press button)
         (assert-equal '("1" "2") (spoken reader))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test the-system-takes-every-kind-of-notification-for-an-element ()
   (let ((screen (show 'counter:make-counter)))
@@ -2492,7 +2492,7 @@ and another live label that comes with the first press."
         (press (element-named reader :count-button))
         (assert-equal "1" (says count :value))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test the-system-takes-an-announcement-through-the-window ()
   (let ((screen (show 'counter:make-counter)))
@@ -2507,7 +2507,7 @@ and another live label that comes with the first press."
         (press (element-named reader :count-button))
         (assert-equal "1" (says (element-named reader :count) :value))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-is-told-where-things-went-when-the-layout-shifts ()
   (let ((screen (show 'counter:make-counter)))
@@ -2541,7 +2541,7 @@ and another live label that comes with the first press."
             (assert-true (member button (third layout)))
             (assert-true (member count (third layout)))))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-thing-that-comes-is-not-told-to-have-moved-and-the-ones-it-pushes-are ()
   (let ((screen (show 'make-notices)))
@@ -2722,7 +2722,7 @@ and another live label that comes with the first press."
 
 (defparameter *label-theme* :almighty-dark)
 
-#+(or darwin linux)
+#+(and sbcl (or darwin linux))
 
 (define-test a-theme-with-another-font-lays-its-text-out-again ()
   ;; With the real text engine (the fake one measures every font alike): only the font's name
@@ -3179,7 +3179,7 @@ the theme's.")
       (with-theme ((make-theme :base :almighty-dark :font-size *typed-size*))
         (paragraph "The quick brown fox jumps over the lazy dog, 0123456789." :id :typed)))))
 
-#+(or darwin linux)
+#+(and sbcl (or darwin linux))
 
 (defun draw-on-host (host instance)
   "Build a frame of INSTANCE on HOST and draw it into a texture of its own; its pixels."
@@ -3189,15 +3189,15 @@ the theme's.")
           (core:context-height context) 240f0
           (core:context-scale context) 2f0)
     (core:settle-frame instance context list)
-    #+darwin (let ((target (target:make-offscreen-target (device:default-device) 720 480)))
+    #+(and darwin sbcl) (let ((target (target:make-offscreen-target (device:default-device) 720 480)))
                (renderer:render-display-list (host:host-renderer host) list
                                              (target:offscreen-target-descriptor target) 0 360f0 240f0 2f0)
                (renderer:wait-for-last-frame (host:host-renderer host))
                (target:read-pixels target))
     ;; As the host's screenshots are taken.
-    #+linux (nth-value 2 (host:frame-pixels host))))
+    #+(and linux sbcl) (nth-value 2 (host:frame-pixels host))))
 
-#+(or darwin linux)
+#+(and sbcl (or darwin linux))
 
 (define-test an-atlas-that-fills-up-starts-again-and-draws-the-same ()
   ;; A small atlas, so that a few sizes fill it, as each letter of a long font name typed into the
@@ -3663,7 +3663,7 @@ left, left to right. What is as wide as the control is the shade inside its edge
     (key screen #\Tab)
     (assert-false (text-input-rect screen))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun ns-key-down (characters key-code)
   "An NSEvent of a key going down that typed CHARACTERS, with no modifier."
@@ -3673,7 +3673,7 @@ left, left to right. What is as wide as the control is the shade inside its edge
                  (:id (objc:ns-string characters)) (:id (objc:ns-string characters)) (:bool nil)
                  (:ushort key-code)))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-key-pressed-in-a-window-reaches-a-field-through-the-input-method ()
   ;; The view of a window that is not shown, asking the app's context whether it takes text, as a
@@ -3773,7 +3773,7 @@ left, left to right. What is as wide as the control is the shade inside its edge
                           (canvas 10 10 (lambda (&rest arguments) (declare (ignore arguments)))
                                   :id :bad :cursor :hourglass))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test the-view-shows-each-cursor-the-system-has ()
   (objc:with-masked-float-traps
@@ -3827,7 +3827,7 @@ left, left to right. What is as wide as the control is the shade inside its edge
     (key screen #\z :shortcut)
     (assert-equal "" (value-of screen :field))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test the-edit-menu-gives-the-app-the-keys-of-its-commands ()
   (objc:with-masked-float-traps
@@ -4638,7 +4638,7 @@ left, left to right. What is as wide as the control is the shade inside its edge
       (m:press-key session :left :modifiers '(:control :shift))
       (assert-true (search "(:tabs :alpha :gamma :alpha)" (layout)) (layout)))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun every-element (reader)
   "Every element of the reader's view, at any depth."
@@ -4649,7 +4649,7 @@ left, left to right. What is as wide as the control is the shade inside its edge
       (mapc #'walk (elements reader)))
     (nreverse all)))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun element-anywhere (reader id)
   (let ((name (string-downcase (princ-to-string id))))
@@ -4657,7 +4657,7 @@ left, left to right. What is as wide as the control is the shade inside its edge
           :key (lambda (element) (ns-value (objc:msg-send :id element "accessibilityIdentifier")))
           :test #'equal)))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun show-menu (element)
   "Ask ELEMENT to show its menu, if it is of the class that has one. (NSAccessibilityElement's own
@@ -4667,7 +4667,7 @@ process.)"
               (ns-value (objc:msg-send :id element "className")))
        (objc:msg-send :bool element "accessibilityPerformShowMenu")))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-shows-a-tab-s-menu-and-moves-the-pane-with-it ()
   (let ((screen (show 'make-docked)))
@@ -5429,6 +5429,7 @@ ID's, in the order they were drawn."
     (assert-eql 400 (theme:face-weight (theme:resolve-face '(:tracking 3) :body theme)))
     (assert-eql 700 (theme:face-weight (theme:resolve-face '(:tracking 3) :button theme))))
   (typeface "Mohave" :weight 500)
+  #+sbcl                                  ; what ECL conses is not held to a number
   (let ((before (sb-ext:get-bytes-consed)))
     (dotimes (i 10000) (typeface "Mohave" :weight 500))
     (assert-true (< (- (sb-ext:get-bytes-consed) before) 10000)))
@@ -5656,7 +5657,7 @@ app pane lays out its app in the frame after the one it first appears in, when i
       (m:set-value session "L" :id :size)
       (assert-equal "L" (s:node-value (inner-node :size))))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (defun element-inside (element id)
   "The element inside ELEMENT, at any depth, with the accessibility identifier of ID."
@@ -5669,7 +5670,7 @@ app pane lays out its app in the frame after the one it first appears in, when i
       (search-in element)
       nil)))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-screen-reader-reads-and-works-what-is-in-an-app-in-a-pane ()
   (let ((screen (show-with-pane 'make-gauges-outer)))
@@ -6062,7 +6063,7 @@ rectangle that is its rectangle."
                                 #x00ff00ff))
                     (image-commands screen)))))
 
-#+(or darwin linux)
+#+(and sbcl (or darwin linux))
 
 (define-test an-image-drawn-in-a-window-starts-on-a-whole-pixel ()
   ;; As a glyph does, so that at its own size it is its pixels one for one: at two pixels a point,
@@ -6097,7 +6098,7 @@ rectangle that is its rectangle."
       (pressable (:id :run)
         (image *icon* :id :run-icon :tint "#000000" :label "Run")))))
 
-#+darwin
+#+(and darwin sbcl)
 
 (define-test a-labelled-image-is-read-by-its-label-and-one-without-is-not-read ()
   ;; A screen reader reads an image by its label; one without is decoration; a pressable that is
@@ -6140,7 +6141,7 @@ rectangle that is its rectangle."
       (loop :for i :from 0 :below 3
             :do (image (nth (mod (+ *first-image* i) (length *images*)) *images*) :id i)))))
 
-#+(or darwin linux)
+#+(and sbcl (or darwin linux))
 
 (define-test an-image-atlas-that-fills-up-starts-again-and-draws-the-same ()
   ;; An image atlas that holds nine of the images (three rows of three), and frames that show three new ones at a time: it fills up and is emptied, and the
@@ -6659,7 +6660,7 @@ two values, or NIL."
     ;; SBCL reports an error in a macro's expansion as a condition of its own, which is not an
     ;; ERROR, so every condition is heard but the compiler's notes on speed.
     (handler-bind ((condition (lambda (condition)
-                                (unless (typep condition 'sb-ext:compiler-note)
+                                (unless (typep condition #+sbcl 'sb-ext:compiler-note #+ecl 'c:compiler-note)
                                   (push (princ-to-string condition) said)
                                   (when (typep condition 'warning)
                                     (muffle-warning condition))))))
@@ -6711,11 +6712,13 @@ collector sees, where a local one that is not used again may not be.")
 (defun wiring-compiled-elsewhere (form)
   "FORM compiled on a thread of its own, and the function returned. Compiled on this thread, what the
 compiler made can stay on its stack, where the garbage collector takes it to be held."
-  (sb-thread:join-thread
-   (sb-thread:make-thread (lambda ()
-                            (handler-bind ((warning #'muffle-warning))
-                              (compile nil form))))))
+  (flet ((wire ()
+           (handler-bind ((warning #'muffle-warning))
+             (compile nil form))))
+    #+sbcl (sb-thread:join-thread (sb-thread:make-thread #'wire))
+    #+ecl (mp:process-join (mp:process-run-function "wiring" #'wire))))
 
+#+sbcl                                  ; ECL's collector is conservative, so what is let go of may stay
 (define-test wiring-of-code-compiled-again-is-forgotten-and-of-code-still-held-is-not ()
   ;; Code that wired :gone, compiled again without it: once the old code is gone, a view without
   ;; :gone fits. While the old code is held (it could still run), it does not.
@@ -6796,7 +6799,7 @@ compiler made can stay on its stack, where the garbage collector takes it to be 
     (setf *seen-window* (this-window))
     (label "Mine" :id :mine)))
 
-#+(or darwin linux)
+#+(and sbcl (or darwin linux))
 
 (define-test an-app-names-its-own-window ()
   ;; The window a host draws in is the host, as OPEN-WINDOW returns it, so what the app sees in its
@@ -6819,7 +6822,7 @@ compiler made can stay on its stack, where the garbage collector takes it to be 
 
 ;;; --- the Linux host ---
 
-#+linux
+#+(and linux sbcl)
 (defun make-photographed ()
   (let ((photo (load-image (asdf:system-relative-pathname "almighty-bolt/tests"
                                                           "t/fixtures/images/test-image@2x.png"))))
@@ -6829,7 +6832,7 @@ compiler made can stay on its stack, where the garbage collector takes it to be 
           (image photo :id :photo :width 40 :height 40)
           (label "Under it" :id :caption))))))
 
-#+linux
+#+(and linux sbcl)
 
 (define-test a-frame-run-by-the-linux-host-is-drawn-into-its-target-and-is-what-a-screenshot-shows ()
   ;; The host's own frame, as the benchmarks run it: built, given a target, drawn. A screenshot is the
@@ -7743,3 +7746,24 @@ the frames that follow: what the host's press does."
                   (almighty-bolt/ui/immediate:immediate-app-ui (screen-app screen))
                   (+ x 1) (+ y 1))))))))
     (assert-eql (breaks 1) (breaks 10))))
+
+(define-test a-script-with-typed-text-is-written-as-any-lisp-reads-it ()
+  (let ((written (with-output-to-string (stream)
+                   (core:write-script
+                    (core:make-script :header '(:app :editor)
+                                      :entries (list (list 0 (list :text :text (coerce "line 0 " 'base-string)))))
+                    stream))))
+    (assert-false (search "#A" written) written)
+    (assert-true (search "(:text :text \"line 0 \")" written) written)))
+
+(define-test a-display-list-hashes-alike-in-any-lisp ()
+  ;; The expected value is what SBCL's 64-bit arithmetic gave for these rectangles.
+  (let ((list (core:make-display-list :capacity 1024))
+        (state 12345))
+    (flet ((next (limit)
+             (setf state (mod (+ (* state 1103515245) 12345) 2147483648))
+             (mod (ash state -8) limit)))
+      (dotimes (i 500)
+        (core:push-rect list (float (next 1000) 1f0) (float (next 1000) 1f0)
+                        (float (next 100) 1f0) (float (next 100) 1f0) (next 4000000000))))
+    (assert-eql 4303603394451512863 (core:display-list-hash list))))

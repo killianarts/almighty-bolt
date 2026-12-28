@@ -1,5 +1,6 @@
 (defpackage #:almighty-bolt/display-list
   (:use #:cl)
+  (:local-nicknames (#:compat #:almighty-bolt/compat))
   (:export #:display-list
            #:make-display-list
            #:display-list-capacity
@@ -422,11 +423,14 @@ rectangle X, Y, WIDTH by HEIGHT (and to every clip it is inside). Returns its in
 (defun display-list-hash (display-list)
   "A 62-bit FNV-1a style hash of the commands in DISPLAY-LIST, over the exact
 bits of every field. Two frames that draw the same things hash alike, so replay
-can check determinism without a GPU. The result is a fixnum, so hashing a frame
-does not allocate (a full 64-bit result would be boxed as a bignum)."
+can check determinism without a GPU, and they hash alike in any Lisp. Hashing a
+frame does not allocate on SBCL, where the result is a fixnum."
   (declare (type display-list display-list)
            (optimize (speed 3) (safety 0)))
-  (let ((hash #xCBF29CE484222325)
+  ;; The 64-bit hash is kept as two halves: a Lisp with narrower fixnums than SBCL's, and no
+  ;; arithmetic modulo 2^64, would make a bignum for every word of every command.
+  (let ((high #xCBF29CE4)
+        (low #x84222325)
         (kinds (display-list-kinds display-list))
         (xs (display-list-xs display-list))
         (ys (display-list-ys display-list))
@@ -435,14 +439,19 @@ does not allocate (a full 64-bit result would be boxed as a bignum)."
         (parameters (display-list-parameters display-list))
         (colors (display-list-colors display-list))
         (extras (display-list-extras display-list)))
-    (declare (type (unsigned-byte 64) hash))
+    (declare (type (unsigned-byte 32) high low))
     (flet ((mix (word)
              (declare (type (unsigned-byte 32) word))
-             (setf hash (ldb (byte 64 0)
-                             (* (logxor hash word) #x100000001B3))))
+             ;; (hash xor word) times the FNV prime, 2^40 + #x1B3, modulo 2^64.
+             (let* ((mixed (logxor low word))
+                    (product (* mixed #x1B3)))
+               (setf low (ldb (byte 32 0) product)
+                     high (ldb (byte 32 0) (+ (* high #x1B3)
+                                              (ash (ldb (byte 24 0) mixed) 8)
+                                              (ash product -32))))))
            (bits (float)
              (declare (type single-float float))
-             (ldb (byte 32 0) (sb-kernel:single-float-bits float))))
+             (ldb (byte 32 0) (compat:float-bits float))))
       (declare (inline mix bits))
       (mix (ldb (byte 32 0) (display-list-count display-list)))
       (dotimes (i (display-list-count display-list))
@@ -456,8 +465,9 @@ does not allocate (a full 64-bit result would be boxed as a bignum)."
         ;; Only a command that has an extra mixes it, so that a frame of the others hashes as it did.
         (unless (zerop (aref extras i))
           (mix (bits (aref extras i))))))
-    ;; Fold the top bits in, then keep 62 so the result is an immediate fixnum.
-    (ldb (byte 62 0) (logxor hash (ash hash -62)))))
+    ;; Fold the top two bits in, then keep 62.
+    (logior (ash (ldb (byte 30 0) high) 32)
+            (logxor low (ash high -30)))))
 
 ;;; --- zoom ---
 ;;;

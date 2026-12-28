@@ -4,7 +4,8 @@
                     (#:dl #:almighty-bolt/display-list)
                     (#:app-instance #:almighty-bolt/app-instance)
                     (#:settle #:almighty-bolt/settle)
-                    (#:script #:almighty-bolt/replay/script))
+                    (#:script #:almighty-bolt/replay/script)
+                    (#:compat #:almighty-bolt/compat))
   (:export #:replay
            #:replay-result
            #:replay-result-frames
@@ -123,8 +124,8 @@ the player knows of time is still the script's, and the host's ring is on the re
          (frames 0) (builds 0) (capped 0)
          (event-ns 0) (event-bytes 0) (events 0)
          (samples (make-array 64 :adjustable t :fill-pointer 0))
-         (bytes-before (sb-ext:get-bytes-consed))
-         (gc-before sb-ext:*gc-run-time*)
+         (bytes-before (compat:bytes-consed))
+         (gc-before (compat:gc-run-time))
          (old-requester (app-instance:context-requester context)))
     (when (getf header :width) (setf (app-instance:context-width context) (float (getf header :width) 1f0)))
     (when (getf header :height) (setf (app-instance:context-height context) (float (getf header :height) 1f0)))
@@ -139,7 +140,7 @@ the player knows of time is still the script's, and the host's ring is on the re
                       (app-instance:take-frame-request context)
                       (multiple-value-bind (n capped-p)
                           (let ((start (and measure (clock:real-time-source)))
-                                (consed (and measure (sb-ext:get-bytes-consed))))
+                                (consed (and measure (compat:bytes-consed))))
                             (multiple-value-bind (n capped-p)
                                 (handler-bind ((settle:settle-cap-reached #'muffle-warning))
                                   (if frame-function
@@ -148,7 +149,7 @@ the player knows of time is still the script's, and the host's ring is on the re
                               (when measure
                                 (vector-push-extend
                                  (list (- (clock:real-time-source) start) n
-                                       (- (sb-ext:get-bytes-consed) consed)
+                                       (- (compat:bytes-consed) consed)
                                        event-ns event-bytes events)
                                  samples)
                                 (setf event-ns 0 event-bytes 0 events 0))
@@ -164,10 +165,10 @@ the player knows of time is still the script's, and the host's ring is on the re
                       ;; The event is made before the clock starts: that is the replay's work.
                       (if measure
                           (let ((start (clock:real-time-source))
-                                (consed (sb-ext:get-bytes-consed)))
+                                (consed (compat:bytes-consed)))
                             (app-instance:deliver-event instance context event)
                             (incf event-ns (- (clock:real-time-source) start))
-                            (incf event-bytes (- (sb-ext:get-bytes-consed) consed))
+                            (incf event-bytes (- (compat:bytes-consed) consed))
                             (incf events))
                           (app-instance:deliver-event instance context event)))
                     (advance-to (target)
@@ -205,8 +206,8 @@ the player knows of time is still the script's, and the host's ring is on the re
                (do-entry entry))))
       (setf (app-instance:context-requester context) old-requester))
     (make-replay-result frames builds capped hashes (nreverse checkpoints) list samples
-                        (- (sb-ext:get-bytes-consed) bytes-before)
-                        (round (* (- sb-ext:*gc-run-time* gc-before) 1000000000)
+                        (- (compat:bytes-consed) bytes-before)
+                        (round (* (- (compat:gc-run-time) gc-before) 1000000000)
                                internal-time-units-per-second))))
 
 ;;; --- making checkpoints ---

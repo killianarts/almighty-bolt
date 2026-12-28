@@ -14,6 +14,12 @@ frame, on the real clock, with the real text engine and no window: not the host'
 the display, nor its encoding. The numbers are of the machine in =:machine=; compare records
 only from the same machine and treat differences within the spread of the repetitions as ties.
 
+* Portable records
+=results/portable/= holds the records of =make bench-portable= (=bench/portable.lisp=), one per
+run of one Lisp: the stress apps' scripts replayed with the tests' fake text context, so a frame
+is its description, layout and paint alone. It compares Lisps (SBCL and, for the mobile ports,
+ECL), not against the records above, whose frames measure text too.
+
 * Modes
 Records of version 1 have no =:mode= and are =:headless=. Records of versions 1 and 2 also have
 =:variant=, always =:immediate=: it named one of the kinds of ui that the project once compared,

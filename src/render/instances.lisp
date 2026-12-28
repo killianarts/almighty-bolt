@@ -1,6 +1,7 @@
 (defpackage #:almighty-bolt/render/instances
   (:use #:cl)
-  (:local-nicknames (#:dl #:almighty-bolt/display-list))
+  (:local-nicknames (#:dl #:almighty-bolt/display-list)
+                    (#:compat #:almighty-bolt/compat))
   (:export #:+instance-bytes+
            #:runs
            #:make-runs
@@ -74,7 +75,7 @@ for CAPACITY of them, and note in RUNS the stretches that share a clip. WIDTH an
 size of the drawing area in points and SCALE the pixels a point. Returns how many instances there
 are."
   (declare (type runs runs) (type dl:display-list display-list)
-           (type sb-sys:system-area-pointer sap)
+           (type compat:foreign-pointer sap)
            (type fixnum capacity)
            (type single-float width height scale)
            (optimize (speed 3) (safety 0)))
@@ -200,14 +201,14 @@ are."
                              (setf clipped t))
                            (let ((offset (the fixnum (* instances +instance-bytes+))))
                              (declare (type fixnum offset))
-                             (setf (sb-sys:sap-ref-single sap offset) ix
-                                   (sb-sys:sap-ref-single sap (+ offset 4)) iy
-                                   (sb-sys:sap-ref-single sap (+ offset 8)) iw
-                                   (sb-sys:sap-ref-single sap (+ offset 12)) ih
-                                   (sb-sys:sap-ref-single sap (+ offset 16)) (aref params i)
-                                   (sb-sys:sap-ref-32 sap (+ offset 20)) (aref colors i)
-                                   (sb-sys:sap-ref-32 sap (+ offset 24)) kind
-                                   (sb-sys:sap-ref-single sap (+ offset 28)) ex))
+                             (compat:write-single sap offset ix)
+                             (compat:write-single sap (+ offset 4) iy)
+                             (compat:write-single sap (+ offset 8) iw)
+                             (compat:write-single sap (+ offset 12) ih)
+                             (compat:write-single sap (+ offset 16) (aref params i))
+                             (compat:write-u32 sap (+ offset 20) (aref colors i))
+                             (compat:write-u32 sap (+ offset 24) kind)
+                             (compat:write-single sap (+ offset 28) ex))
                            (incf instances))))))))
       (end-run))
     (setf (runs-count runs) count-of-runs

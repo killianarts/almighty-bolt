@@ -1,6 +1,7 @@
 (defpackage #:almighty-bolt/host
   (:use #:cl)
   (:local-nicknames (#:clock #:almighty-bolt/clock)
+                    (#:compat #:almighty-bolt/compat)
                     (#:event #:almighty-bolt/event)
                     (#:ring #:almighty-bolt/ring)
                     (#:kept #:almighty-bolt/kept)
@@ -235,7 +236,7 @@ and one it asked for by a name it did not have then is the system font."
   (ring nil :read-only t)
   ;; Guards DRAWING-P and the context's frame-requested flag, so that a request
   ;; made from another thread while a frame ends is never lost.
-  (lock (sb-thread:make-mutex :name "host") :read-only t)
+  (lock (compat:make-lock "host") :read-only t)
   (drawing-p nil :type boolean)
   ;; The watcher of definitions that makes the app again, if the window was opened to do that.
   (watcher nil)
@@ -252,11 +253,11 @@ and one it asked for by a name it did not have then is the system font."
   ;; waits for it, or NIL; and the queue it waits on.
   (alarm-at nil :type (or null clock:nanoseconds))
   (alarm-thread nil)
-  (alarm-queue (sb-thread:make-waitqueue :name "host alarm"))
+  (alarm-queue (compat:make-waitqueue "host alarm"))
   ;; Callers of WAIT-FOR-IDLE, and the queue they wait on. A frame that ends with nothing more
   ;; wanted wakes them if there are any; with none it reads one number.
   (waiters 0 :type fixnum)
-  (idle-queue (sb-thread:make-waitqueue :name "host idle"))
+  (idle-queue (compat:make-waitqueue "host idle"))
   ;; True once a frame has been made: until then the window has no size, and a host that has
   ;; done nothing yet is idle without having shown anything.
   (drawn nil :type boolean)
@@ -275,7 +276,7 @@ and one it asked for by a name it did not have then is the system font."
 sets a flag, and the host asks for the next frame once this one is presented. At
 any other time it asks at once: directly on the windows' thread, and through REQUEST-DRAW from
 another thread. A host with no wake function, as in tests, leaves the flag set."
-  (sb-thread:with-mutex ((host-lock host))
+  (compat:with-lock ((host-lock host))
     (let ((wake (host-wake host)))
       (cond ((or (host-drawing-p host) (null wake))
              (setf (app-instance:context-frame-requested (host-context host)) t))
@@ -336,18 +337,15 @@ menu there."
   "What the alarm thread of HOST does: ask for a frame each time the time in ALARM-AT comes."
   (loop
     (let ((due nil))
-      (sb-thread:with-mutex ((host-lock host))
+      (compat:with-lock ((host-lock host))
         (let* ((at (host-alarm-at host))
                (left (if at (/ (- at (clock:now-ns)) 1d9) 1d0)))
           (cond ((<= left 0)
                  (setf (host-alarm-at host) nil
                        due t))
                 (t
-                 (let ((woken (sb-thread:condition-wait (host-alarm-queue host) (host-lock host)
-                                                        :timeout left)))
-                   ;; A wait that times out may return without the lock.
-                   (unless (sb-thread:holding-mutex-p (host-lock host))
-                     (sb-thread:grab-mutex (host-lock host)))
+                 (let ((woken (compat:condition-wait (host-alarm-queue host) (host-lock host)
+                                                     :timeout left)))
                    (unless (or woken at (host-alarm-at host))
                      (setf (host-alarm-thread host) nil)
                      (return)))))))
@@ -356,26 +354,26 @@ menu there."
 
 (defun set-alarm (host at)
   "Ask for a frame of HOST at the time AT, in place of the time given before; with NIL, at none."
-  (sb-thread:with-mutex ((host-lock host))
+  (compat:with-lock ((host-lock host))
     (let ((before (host-alarm-at host)))
       (setf (host-alarm-at host) at)
       (cond ((null at))
             ((null (host-alarm-thread host))
              (setf (host-alarm-thread host)
-                   (sb-thread:make-thread #'wait-for-alarms :name "host alarm" :arguments (list host))))
+                   (compat:make-thread #'wait-for-alarms :name "host alarm" :arguments (list host))))
             ;; One that waits for an earlier time looks again then.
             ((or (null before) (< at before))
-             (sb-thread:condition-notify (host-alarm-queue host)))))))
+             (compat:condition-notify (host-alarm-queue host)))))))
 
 (defun start-drawing (host)
-  (sb-thread:with-mutex ((host-lock host))
+  (compat:with-lock ((host-lock host))
     (setf (host-drawing-p host) t
           (host-draw-pending host) nil)))
 
 (defun stop-drawing (host)
   "End a frame. Returns true if a frame was requested while it was made and there is
 a way to ask for another."
-  (sb-thread:with-mutex ((host-lock host))
+  (compat:with-lock ((host-lock host))
     (setf (host-drawing-p host) nil
           (host-drawn host) t)
     (let ((again (and (host-wake host)
@@ -386,7 +384,7 @@ a way to ask for another."
       ;; Every waiter is woken at the end of a frame, and looks again at what it waits for: idle, or
       ;; (WAIT-FOR-FIRST-FRAME) a frame at all, which an animation that never rests also makes.
       (when (plusp (host-waiters host))
-        (sb-thread:condition-broadcast (host-idle-queue host)))
+        (compat:condition-broadcast (host-idle-queue host)))
       again)))
 
 (defun idle-p (host)
@@ -397,14 +395,14 @@ a way to ask for another."
 (defun host-idle-p (host)
   "True if no frame is being made and none is wanted: what the app was asked is answered on the
 screen."
-  (sb-thread:with-mutex ((host-lock host))
+  (compat:with-lock ((host-lock host))
     (idle-p host)))
 
 (defun wait-until (host test timeout)
   "Wait until TEST, called with HOST's lock held, is true, at most TIMEOUT seconds; the end of each
 frame wakes the waiter to look again. Returns what TEST last returned."
   (let ((deadline (+ (get-internal-real-time) (* timeout internal-time-units-per-second))))
-    (sb-thread:with-mutex ((host-lock host))
+    (compat:with-lock ((host-lock host))
       (incf (host-waiters host))
       (unwind-protect
            (loop
@@ -413,11 +411,8 @@ frame wakes the waiter to look again. Returns what TEST last returned."
              (let ((left (/ (- deadline (get-internal-real-time)) internal-time-units-per-second)))
                (when (<= left 0)
                  (return nil))
-               (let ((woken (sb-thread:condition-wait (host-idle-queue host) (host-lock host)
-                                                      :timeout left)))
-                 ;; A wait that times out may return without the lock.
-                 (unless (sb-thread:holding-mutex-p (host-lock host))
-                   (sb-thread:grab-mutex (host-lock host)))
+               (let ((woken (compat:condition-wait (host-idle-queue host) (host-lock host)
+                                                   :timeout left)))
                  (unless woken
                    (return (funcall test))))))
         (decf (host-waiters host))))))
@@ -514,8 +509,8 @@ this window idle sees theirs wanted, not done."
         (ring (host-ring host))
         (again nil)
         (start (clock:real-time-source))
-        (consed-before (the (unsigned-byte 64) (sb-ext:get-bytes-consed)))
-        (gc-before sb-ext:*gc-run-time*)
+        (consed-before (the (unsigned-byte 64) (compat:bytes-consed)))
+        (gc-before (compat:gc-run-time))
         (previous-gpu-ns 0)
         (made 0))
     (declare (type (unsigned-byte 64) start consed-before previous-gpu-ns)
@@ -551,7 +546,7 @@ this window idle sees theirs wanted, not done."
                      (render-frame host target drawable width height scale))
                    (let ((done (clock:real-time-source)))
                      (ring:record-frame ring start done consed-before
-                                        (the (unsigned-byte 64) (sb-ext:get-bytes-consed))
+                                        (the (unsigned-byte 64) (compat:bytes-consed))
                                         (- built start) (- acquired built) (- done acquired)
                                         builds capped)
                      (when (app-instance:context-phases-p context)
@@ -559,7 +554,7 @@ this window idle sees theirs wanted, not done."
                          (multiple-value-bind (events-ns events) (app-instance:take-events context)
                            (ring:record-frame-details
                             ring
-                            :gc-ns (* (max 0 (- sb-ext:*gc-run-time* gc-before))
+                            :gc-ns (* (max 0 (- (compat:gc-run-time) gc-before))
                                       #.(floor 1000000000 internal-time-units-per-second))
                             :first-build-ns (aref slots app-instance:+phase-first-build+)
                             :update-ns (aref slots app-instance:+phase-update+)
@@ -590,7 +585,7 @@ this window idle sees theirs wanted, not done."
 ;;; window for a frame (REQUEST-OTHER-FRAMES). That frame takes no input, builds once, and asks
 ;;; nothing of the others, so windows do not wake each other for ever.
 
-(defvar *hosts-lock* (sb-thread:make-mutex :name "open windows")
+(defvar *hosts-lock* (compat:make-lock "open windows")
   "Guards *HOSTS*, *LOOP* and *PENDING-OPENS*.")
 
 (defvar *hosts* '()
@@ -608,17 +603,17 @@ While there are any, the loop does not stop when the last window closes.")
 (defun event-loop-state ()
   "The state of the windows' event loop: NIL if it is not running, or :STARTING, :RUNNING or
 :STOPPING (see *LOOP*)."
-  (sb-thread:with-mutex (*hosts-lock*)
+  (compat:with-lock (*hosts-lock*)
     *loop*))
 
 (defun open-hosts ()
   "The hosts whose windows are open, in the order they were opened."
-  (sb-thread:with-mutex (*hosts-lock*)
+  (compat:with-lock (*hosts-lock*)
     (copy-list *hosts*)))
 
 (defun host-open-p (host)
   "True while HOST's window is open."
-  (sb-thread:with-mutex (*hosts-lock*)
+  (compat:with-lock (*hosts-lock*)
     (and (member host *hosts*) t)))
 
 (defun request-all-frames ()
@@ -637,7 +632,7 @@ they show (see above)."
   "Whether the loop may stop now that the last window has closed: not while a window is on its way.
 If it may, it is marked as stopping, so that no other thread gives it work. The platform asks this
 before it stops its event loop."
-  (sb-thread:with-mutex (*hosts-lock*)
+  (compat:with-lock (*hosts-lock*)
     (cond ((plusp *pending-opens*) nil)
           (t (setf *loop* :stopping)
              t))))
@@ -677,7 +672,7 @@ reader go, and take it from the windows that are open."
       (setf (host-watcher host) nil)
       (redefinition:stop-watching-redefinitions watcher)))
   (forget-host-window host)
-  (sb-thread:with-mutex (*hosts-lock*)
+  (compat:with-lock (*hosts-lock*)
     (setf *hosts* (remove host *hosts*))
     (when (eq *running-host* host)
       (setf *running-host* nil))))
@@ -716,7 +711,7 @@ if it is the first. The other arguments are RUN-HOST's."
             (cond (beside (list* :beside beside (remove-key placement :beside)))
                   ((or placement (null last)) placement)
                   (t (list :cascade last)))))
-    (sb-thread:with-mutex (*hosts-lock*)
+    (compat:with-lock (*hosts-lock*)
       (setf *hosts* (append *hosts* (list host)))
       (when main
         (setf *running-host* host)))
@@ -731,13 +726,13 @@ if it is the first. The other arguments are RUN-HOST's."
       (setf (host-watcher host)
             (redefinition:watch-redefinitions (lambda () (reload-host host rebuild)))))
     (when driver
-      (sb-thread:make-thread
+      (compat:make-thread
        (lambda ()
          (handler-case (funcall driver host)
            (error (condition)
              (format t "~&The driver failed: ~a~%" condition)
              (finish-output)
-             (sb-ext:exit :code 1 :abort t))))
+             (compat:exit-process 1))))
        :name "app driver"))
     host))
 
@@ -745,7 +740,7 @@ if it is the first. The other arguments are RUN-HOST's."
   "The event loop has returned: forget every window that is left, and say the loop is not running."
   (dolist (host (open-hosts))
     (forget-host host))
-  (sb-thread:with-mutex (*hosts-lock*)
+  (compat:with-lock (*hosts-lock*)
     (setf *loop* nil
           *pending-opens* 0)))
 
@@ -765,14 +760,14 @@ app that runs (RELOAD-HOST). So code that is compiled in a running
 image, from an editor or from a file, changes the window with nothing else done. The new
 app starts from nothing; if its first frame fails the old one is put back."
   (platform 'run-host)
-  (sb-thread:with-mutex (*hosts-lock*)
+  (compat:with-lock (*hosts-lock*)
     (when *loop*
       (error "The application is running already; open another window with OPEN-HOST."))
     (setf *loop* :starting))
   (unwind-protect
        (run-event-loop *platform*
                        (lambda ()
-                         (sb-thread:with-mutex (*hosts-lock*)
+                         (compat:with-lock (*hosts-lock*)
                            (setf *loop* :running))
                          (make-app-window instance title width height capacity rebuild driver kept-state
                                           :main t :placement placement)))
@@ -809,7 +804,7 @@ seconds."
         (state nil))
     ;; A loop that is starting or stopping is waited for: then it runs, or it has stopped.
     (loop
-      (setf state (sb-thread:with-mutex (*hosts-lock*)
+      (setf state (compat:with-lock (*hosts-lock*)
                     (case *loop*
                       (:running (incf *pending-opens*) :running)
                       ((nil) (setf *loop* :starting) :start)
@@ -825,7 +820,7 @@ seconds."
                       (make-app-window instance title width height capacity rebuild nil
                                        kept-state :owner owner :main main :show show
                                        :placement placement)
-                   (sb-thread:with-mutex (*hosts-lock*)
+                   (compat:with-lock (*hosts-lock*)
                      (decf *pending-opens*)))))
           (if (ui-thread-p *platform*)
               (make nil)
@@ -838,8 +833,8 @@ seconds."
 which has said that the loop is :STARTING)."
   (let ((out *standard-output*)
         (err *error-output*)
-        (ready (sb-thread:make-semaphore))
-        (lock (sb-thread:make-mutex :name "open-host"))
+        (ready (compat:make-semaphore))
+        (lock (compat:make-lock "open-host"))
         (host nil)
         (failure nil)
         (cancelled nil)
@@ -849,20 +844,20 @@ which has said that the loop is :STARTING)."
            (start-event-loop
             *platform*
             (lambda ()
-              (if (sb-thread:with-mutex (lock) cancelled)
+              (if (compat:with-lock (lock) cancelled)
                   (loop-ended)
                   (let ((*standard-output* out)
                         (*error-output* err))
                     (handler-case
                         (run-event-loop *platform*
                                         (lambda ()
-                                          (sb-thread:with-mutex (*hosts-lock*)
+                                          (compat:with-lock (*hosts-lock*)
                                             (setf *loop* :running))
                                           (setf host (make-app-window instance title width height
                                                                       capacity rebuild nil kept-state
                                                                       :main main
                                                                       :placement placement))
-                                          (sb-thread:signal-semaphore ready))
+                                          (compat:signal-semaphore ready))
                                         :ends-process nil)
                       (error (condition)
                         (setf failure condition)))
@@ -871,16 +866,16 @@ which has said that the loop is :STARTING)."
                     (finish-output err)
                     ;; Setup failed before it said it was done.
                     (unless host
-                      (sb-thread:signal-semaphore ready))))))
+                      (compat:signal-semaphore ready))))))
            (setf started t))
       ;; The platform could not start the loop from this thread: it is not starting.
       (unless started
-        (sb-thread:with-mutex (*hosts-lock*)
+        (compat:with-lock (*hosts-lock*)
           (setf *loop* nil))))
-    (unless (sb-thread:wait-on-semaphore ready :timeout timeout)
-      (sb-thread:with-mutex (lock)
+    (unless (compat:wait-on-semaphore ready :timeout timeout)
+      (compat:with-lock (lock)
         (setf cancelled t))
-      (sb-thread:with-mutex (*hosts-lock*)
+      (compat:with-lock (*hosts-lock*)
         (setf *loop* nil))
       (error "The windows' thread did not open the window in ~d seconds. Is it busy?" timeout))
     (when failure

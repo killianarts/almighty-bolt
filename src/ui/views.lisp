@@ -3,7 +3,8 @@
   (:local-nicknames (#:box #:almighty-bolt/ui/box)
                     (#:ui #:almighty-bolt/ui/ui)
                     (#:widgets #:almighty-bolt/ui/widgets)
-                    (#:catalogue #:almighty-bolt/ui/catalogue))
+                    (#:catalogue #:almighty-bolt/ui/catalogue)
+                    (#:compat #:almighty-bolt/compat))
   (:export #:define-view
            #:make-weak-table
            #:view
@@ -59,12 +60,11 @@ before it was saved)."
 
 (defun make-weak-table ()
   "A table whose entries go when nothing else holds their key (where the Lisp can say so)."
-  #+sbcl (make-hash-table :test 'eq :weakness :key :synchronized t)
-  #-sbcl (make-hash-table :test 'eq))
+  (make-hash-table :test 'eq :weakness :key :synchronized t))
 
 (defun collect-garbage ()
   "Let the Lisp find what nothing holds, so that the weak tables forget it."
-  #+sbcl (sb-ext:gc :full t))
+  (compat:collect-garbage))
 
 (defvar *wirings* (make-weak-table)
   "What each VIEW form that is loaded wires: its spec, a list of (id kind key ...) (the keys being

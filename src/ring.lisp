@@ -1,6 +1,7 @@
 (defpackage #:almighty-bolt/ring
   (:use #:cl)
-  (:local-nicknames (#:clock #:almighty-bolt/clock))
+  (:local-nicknames (#:clock #:almighty-bolt/clock)
+                    (#:compat #:almighty-bolt/compat))
   (:export #:frame-ring
            #:make-frame-ring
            #:frame-ring-capacity
@@ -160,10 +161,10 @@ ran in RING. Returns the values of BODY."
         (consed (gensym "CONSED")))
     `(let* ((,r ,ring)
             (,start (clock:now-ns))
-            (,consed (the u64 (sb-ext:get-bytes-consed))))
+            (,consed (the u64 (compat:bytes-consed))))
        (multiple-value-prog1 (progn ,@body)
          (record-frame ,r ,start (clock:now-ns) ,consed
-                       (the u64 (sb-ext:get-bytes-consed)))))))
+                       (the u64 (compat:bytes-consed)))))))
 
 (defun record-word (ring index offset)
   "The word at OFFSET of the INDEXth record, counting from the oldest."

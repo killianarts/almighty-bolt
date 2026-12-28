@@ -20,6 +20,8 @@ See [Upgrading to X.Y](../upgrading.md) if you are moving from X.(Y-1).
 
 - Supported OSes and GPU APIs.
 - Supported SBCL (and Coalton) versions.
+- **ECL (new, core only):** ECL 26.5.5 on macOS on Apple silicon. No windows, text engine or
+  renderer. SBCL remains the Lisp for desktop apps.
 
 ## What's new in X.Y
 
@@ -33,6 +35,18 @@ What it lets you do, in a sentence or two, and the problem it replaces.
 
 What the example does or returns. List the new options if there are several.
 Links to reference documentation: [`symbol`](../reference/page.md#symbol).
+
+### The core on ECL
+
+iOS and Android apps will embed ECL, which compiles ahead of time. As a first step, everything that
+needs no system (apps, widgets, layout, painting, replay and the machine interface) now loads and
+passes its tests on ECL. Run them with `make test-ecl`, and compare frame times with
+`make bench-portable` and `make bench-portable LISP=ecl`. On the Mac measured, a frame of the stress
+apps takes 0.5 to 1.5 ms to build on ECL, 12 to 20 times as long as on SBCL. Hot reload is SBCL
+only. There is no mobile support yet.
+
+A replay script with typed text could be written so that only SBCL could read it; scripts are now
+written in standard syntax.
 
 ### Minor features
 

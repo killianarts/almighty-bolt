@@ -1,5 +1,6 @@
 (defpackage #:almighty-bolt/image
   (:use #:cl)
+  (:local-nicknames (#:compat #:almighty-bolt/compat))
   (:export #:image
            #:image-p
            #:make-image
@@ -84,7 +85,7 @@ pixels a point (an \"@2x\" image) has 2, and is drawn half as many points across
 
 (defun make-premultiplied-image (width height pixels scale)
   "An image from PIXELS whose red, green and blue are already multiplied by alpha, which it keeps."
-  (%make-image (sb-ext:atomic-incf (car *next-id*)) width height (float scale 1f0) pixels))
+  (%make-image (compat:atomic-incf (car *next-id*)) width height (float scale 1f0) pixels))
 
 (defun image-width (image)
   "How wide IMAGE is drawn at its own size, in points."

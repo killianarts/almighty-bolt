@@ -1,6 +1,7 @@
 (defpackage #:almighty-bolt/ui/ui
   (:use #:cl)
-  (:local-nicknames (#:hash #:almighty-bolt/ui/hash)
+  (:local-nicknames (#:compat #:almighty-bolt/compat)
+                    (#:hash #:almighty-bolt/ui/hash)
                     (#:box #:almighty-bolt/ui/box)
                     (#:core #:almighty-bolt/internals))
   (:export #:*drawing-view*
@@ -267,8 +268,8 @@ pointer has gone far enough from there; DROPPING in the frame it is let go of, w
   ;; in it.
   (modal-layer 0 :type fixnum)
   ;; What the frame described, and what the last presented one did, to be compared.
-  (frame-layout-hash 0 :type (unsigned-byte 62))
-  (frame-paint-hash 0 :type (unsigned-byte 62))
+  (frame-layout-hash 0 :type compat:hash)
+  (frame-paint-hash 0 :type compat:hash)
   (last-layout-hash -1 :type fixnum)
   ;; The size and scale of the window of the last presented frame: the same description in
   ;; another window is not the same frame.

@@ -1,8 +1,10 @@
-;;; The library is SBCL only for now (CFFI calls into AppKit and Metal, and it uses SBCL's own hooks for
-;;; hot reload). Another Lisp gets as far as the first file that reads a constant at read time and fails
-;;; with an error about an unbound variable; this says why, first.
-#-sbcl
-(error "almighty-bolt runs on SBCL only, and this is ~a. In Sly, M-x sly starts your default Lisp, and C-u M-x sly asks which."
+;;; The desktop library is SBCL's: CFFI and SB-ALIEN calls into each system, and SBCL's own hooks for
+;;; hot reload. ECL builds the core that has no platform in it, which iOS and Android run compiled
+;;; ahead of time (src/compat.lisp is what the core asks of either). Another Lisp gets as far as the
+;;; first file that reads a constant at read time and fails with an error about an unbound variable;
+;;; this says why, first.
+#-(or sbcl ecl)
+(error "almighty-bolt runs on SBCL (and its core on ECL), and this is ~a. In Sly, M-x sly starts your default Lisp, and C-u M-x sly asks which."
        (lisp-implementation-type))
 
 (defsystem "almighty-bolt"
@@ -14,7 +16,8 @@
   :pathname "src"
   :serial t
   :depends-on ("cffi")
-  :components ((:file "clock")
+  :components ((:file "compat")
+               (:file "clock")
                (:file "ring")
                (:file "event")
                (:file "stats")
@@ -28,7 +31,7 @@
                (:file "settle")
                (:file "redefinition")
                (:file "kept")
-               (:file "sources")
+               (:file "sources" :if-feature :sbcl)
                ;; The host, which runs an app in a window; the platform supplies the window.
                (:file "host")
                (:file "screen-reader")
@@ -49,7 +52,7 @@
                 :components
                 ((:module "macos"
                   :serial t
-                  :if-feature :darwin
+                  :if-feature (:and :darwin :sbcl)
                   :components
                   ((:file "objc")
                    (:file "main-queue")
@@ -62,7 +65,7 @@
                    (:file "file-panel")))
                  (:module "windows"
                   :serial t
-                  :if-feature :win32
+                  :if-feature (:and :win32 :sbcl)
                   :components
                   ((:file "win32")
                    (:file "com")
@@ -76,7 +79,7 @@
                    (:file "uia")))
                  (:module "linux"
                   :serial t
-                  :if-feature :linux
+                  :if-feature (:and :linux :sbcl)
                   :components
                   ((:file "posix")
                    (:file "image-file")))))
@@ -86,13 +89,13 @@
                 ((:file "utf16")
                  (:file "utf8")
                  (:file "common")
-                 (:file "core-foundation" :if-feature :darwin)
-                 (:file "font" :if-feature :darwin)
-                 (:file "line" :if-feature :darwin)
-                 (:file "glyph-raster" :if-feature :darwin)
+                 (:file "core-foundation" :if-feature (:and :darwin :sbcl))
+                 (:file "font" :if-feature (:and :darwin :sbcl))
+                 (:file "line" :if-feature (:and :darwin :sbcl))
+                 (:file "glyph-raster" :if-feature (:and :darwin :sbcl))
                  (:module "directwrite"
                   :serial t
-                  :if-feature :win32
+                  :if-feature (:and :win32 :sbcl)
                   :components
                   ((:file "dwrite")
                    (:file "font")
@@ -100,7 +103,7 @@
                    (:file "glyph-raster")))
                  (:module "pango"
                   :serial t
-                  :if-feature :linux
+                  :if-feature (:and :linux :sbcl)
                   :components
                   ((:file "pango")
                    (:file "font")
@@ -112,10 +115,10 @@
                 ((:file "instances")
                  (:file "shader-math")
                  (:file "atlas")
-                 (:file "image-file" :if-feature :darwin)
+                 (:file "image-file" :if-feature (:and :darwin :sbcl))
                  (:module "gl"
                   :serial t
-                  :if-feature :linux
+                  :if-feature (:and :linux :sbcl)
                   :components
                   ((:file "device")
                    (:file "rect-pipeline")
@@ -124,7 +127,7 @@
                    (:file "renderer")))
                  (:module "d3d11"
                   :serial t
-                  :if-feature :win32
+                  :if-feature (:and :win32 :sbcl)
                   :components
                   ((:file "device")
                    (:file "rect-pipeline")
@@ -133,7 +136,7 @@
                    (:file "renderer")))
                  (:module "metal"
                   :serial t
-                  :if-feature :darwin
+                  :if-feature (:and :darwin :sbcl)
                   :components
                   ((:file "device")
                    (:file "target")
@@ -141,23 +144,24 @@
                    (:file "image-atlas")
                    (:file "rect-pipeline")
                    (:file "renderer")))
-                 (:file "draw-text")
-                 (:file "host-context")))
+                 ;; Text drawn with a renderer, and the context that joins them: there where one is.
+                 (:file "draw-text" :if-feature (:and :sbcl (:or :darwin :win32 :linux)))
+                 (:file "host-context" :if-feature (:and :sbcl (:or :darwin :win32 :linux)))))
                ;; The host joins the platform, the text engine and the renderer,
                ;; so it loads after all three.
                (:module "macos-host"
                 :pathname "platform/macos"
-                :if-feature :darwin
+                :if-feature (:and :darwin :sbcl)
                 :components
                 ((:file "host")))
                (:module "windows-host"
                 :pathname "platform/windows"
-                :if-feature :win32
+                :if-feature (:and :win32 :sbcl)
                 :components
                 ((:file "host")))
                (:module "linux-host"
                 :pathname "platform/linux"
-                :if-feature :linux
+                :if-feature (:and :linux :sbcl)
                 :components
                 ((:file "host")))
                (:file "package")
@@ -220,7 +224,7 @@
   ;; cl-unicode) generates its source files with it on first load, and vend
   ;; only finds it if some system names it.
   :depends-on ("almighty-bolt" "almighty-bolt/test-support" "almighty-bolt-almighty" "almighty-bolt-examples"
-               "lisp-unit2" "flexi-streams" "sb-introspect")
+               "lisp-unit2" "flexi-streams" (:feature :sbcl "sb-introspect"))
   :components ((:module "t"
                 :serial t
                 :components
@@ -231,7 +235,7 @@
                   ((:file "widgets")))
                  (:module "platform"
                   :serial t
-                  :if-feature :darwin
+                  :if-feature (:and :darwin :sbcl)
                   :components
                   ((:module "macos"
                     :serial t
@@ -244,11 +248,13 @@
                      (:file "file-panel")))))
                  (:module "text"
                   :serial t
+                  :if-feature :sbcl
                   :components
                   ((:file "line")
                    (:file "glyph-raster")))
                  (:module "render"
                   :serial t
+                  :if-feature :sbcl
                   :components
                   ((:file "renderer")
                    (:file "draw-text"))))))
@@ -258,16 +264,16 @@
                     (let* ((results
                              (loop :for package :in '(:almighty-bolt/t/app
                                                       :almighty-bolt/t/ui/widgets
-                                                      #+darwin :almighty-bolt/t/platform/macos/objc
-                                                      #+darwin :almighty-bolt/t/platform/macos/image
-                                                      #+darwin :almighty-bolt/t/platform/macos/text-input
-                                                      #+darwin :almighty-bolt/t/platform/macos/ns-event
-                                                      #+darwin :almighty-bolt/t/platform/macos/pasteboard
-                                                      #+darwin :almighty-bolt/t/platform/macos/file-panel
-                                                      :almighty-bolt/t/text/line
-                                                      :almighty-bolt/t/text/glyph-raster
-                                                      :almighty-bolt/t/render/renderer
-                                                      :almighty-bolt/t/render/draw-text)
+                                                       #+(and darwin sbcl) :almighty-bolt/t/platform/macos/objc
+                                                       #+(and darwin sbcl) :almighty-bolt/t/platform/macos/image
+                                                       #+(and darwin sbcl) :almighty-bolt/t/platform/macos/text-input
+                                                       #+(and darwin sbcl) :almighty-bolt/t/platform/macos/ns-event
+                                                       #+(and darwin sbcl) :almighty-bolt/t/platform/macos/pasteboard
+                                                       #+(and darwin sbcl) :almighty-bolt/t/platform/macos/file-panel
+                                                       #+sbcl :almighty-bolt/t/text/line
+                                                       #+sbcl :almighty-bolt/t/text/glyph-raster
+                                                       #+sbcl :almighty-bolt/t/render/renderer
+                                                       #+sbcl :almighty-bolt/t/render/draw-text)
                                    :collect (uiop:symbol-call :lisp-unit2 :run-tests
                                                               :package package)))
                            (bad (loop :for db :in results
