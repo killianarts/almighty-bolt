@@ -183,6 +183,7 @@
                  (:file "animate")
                  (:file "text-widgets")
                  (:file "overlays")
+                 (:file "navigation")
                  (:file "inspection")
                  (:file "drag")
                  (:file "split")

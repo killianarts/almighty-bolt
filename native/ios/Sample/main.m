@@ -8,7 +8,7 @@
 
 static NSArray<NSString *> *appNames(void) {
   return @[
-    @"counter", @"places", @"todo", @"gallery", @"7guis-counter", @"7guis-temperature", @"7guis-flight",
+    @"tabs", @"counter", @"places", @"todo", @"gallery", @"7guis-counter", @"7guis-temperature", @"7guis-flight",
     @"7guis-timer", @"7guis-crud", @"7guis-circles", @"7guis-cells"
   ];
 }
@@ -75,13 +75,19 @@ static NSArray<NSString *> *appNames(void) {
                  options:(UISceneConnectionOptions *)options {
   self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
   NSString *name = [NSUserDefaults.standardUserDefaults stringForKey:@"BoltApp"];
-  if (name) {
+  /* -BoltInNavigation YES shows it as the menu does, pushed onto a navigation controller. */
+  BOOL pushed = [NSUserDefaults.standardUserDefaults boolForKey:@"BoltInNavigation"];
+  if (name && !pushed) {
     self.window.rootViewController = [[BoltViewController alloc] initWithAppName:name];
   } else {
     MenuController *menu = [[MenuController alloc] init];
     menu.title = @"almighty-bolt";
     self.window.rootViewController =
         [[UINavigationController alloc] initWithRootViewController:menu];
+    if (name)
+      [(UINavigationController *)self.window.rootViewController
+          pushViewController:[[AppController alloc] initWithAppName:name]
+                    animated:NO];
   }
   [self.window makeKeyAndVisible];
   if ([NSUserDefaults.standardUserDefaults boolForKey:@"BoltFrames"]) {

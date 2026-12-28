@@ -5,7 +5,8 @@
                     (#:physics #:almighty-bolt/ui/physics)
                     (#:core #:almighty-bolt/internals))
   (:export #:spring
-           #:tween))
+           #:tween
+           #:ease))
 
 (in-package #:almighty-bolt/ui/animate)
 

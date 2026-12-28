@@ -38,6 +38,54 @@ so that on the list it stays the system's."
                    (when (bolt:button name :id name)
                      (setf place name))))))))))
 
+(defun seconds-since (time)
+  (/ (- (get-internal-real-time) time) internal-time-units-per-second))
+
+(defun make-tabs ()
+  "The phone's own ways about: a tab bar, screens pushed over one another, a list pulled to be
+refreshed, a sheet, and a menu that a finger held still opens. The bars keep clear of the system's
+parts themselves, so this one is not put in the safe area as the others are."
+  (bolt:session-let ((tab 0) (path (list "Places")) (fetched 0) (asked nil) (sheet nil) (picked "Nothing"))
+    (lambda ()
+      ;; A refresh takes a second; what says it is busy asks for the frames meanwhile.
+      (when (and asked (> (seconds-since asked) 1))
+        (setf asked nil)
+        (incf fetched))
+      (bolt:column (:gap 0 :fill t)
+        (case tab
+          (0 (bolt:nav-stack (place path :id :stack :title place :back (pop path))
+               (if (equal place "Places")
+                   (bolt:scroll (:id :places :flex 1 :refreshing (and asked t)
+                                 :on-refresh (lambda () (setf asked (get-internal-real-time))))
+                     (bolt:label (format nil "Refreshed ~d times" fetched) :id :fetched)
+                     (dotimes (i 30)
+                       (let ((name (format nil "Place ~d" i)))
+                         (when (bolt:button name :id (list :place i))
+                           (push name path)))))
+                   (bolt:padding (:all 24)
+                     (bolt:label "Go back from the left edge, or with the button." :id :hint)))))
+          (t (bolt:safe-area (:edges '(:top :left :right) :keyboard nil :flex 1)
+               (bolt:padding (:all 24)
+                 (bolt:column (:gap 16)
+                   (bolt:label (format nil "Picked: ~a" picked) :id :picked)
+                   (when (bolt:button "Open the sheet" :id :open)
+                     (setf sheet t))
+                   (let ((choice (bolt:context-menu (:id :held :items '("Copy" "Share" "Delete"))
+                                   (bolt:label "Hold a finger here for a menu." :id :hold))))
+                     (when choice
+                       (setf picked choice)))
+                   (when (bolt:bottom-sheet (:id :sheet :open sheet)
+                           (bolt:scroll (:id :things :flex 1)
+                             (dotimes (i 30)
+                               (when (bolt:button (format nil "Thing ~d" i) :id (list :thing i))
+                                 (setf picked (format nil "Thing ~d" i)
+                                       sheet nil)))))
+                     (setf sheet nil)))))))
+        (multiple-value-bind (new changed) (bolt:tab-bar '("Places" "More") tab :id :tabs :badges (list nil (and (plusp fetched) fetched)))
+          (when changed
+            (setf tab new)))))))
+
+(api:register-app "tabs" 'make-tabs)
 (api:register-app "places" (in-safe-area 'make-places))
 (api:register-app "counter" (in-safe-area 'counter:make-counter))
 (api:register-app "todo" (in-safe-area 'todo:make-todo))

@@ -115,6 +115,28 @@ The themes' fonts follow the text size the person has set. A canvas given `:mult
 every finger. A style can override `paint-overscroll`, and `style-metric` has `:min-touch-target`
 (44 points). See [Phones and touch](../reference.md#phones-and-touch).
 
+### Screens, tabs and sheets
+
+```lisp
+(bolt:column (:gap 0 :fill t)
+  (bolt:nav-stack (screen path :id :stack :title (title-of screen) :back (pop path))
+    (show screen))
+  (multiple-value-bind (new changed) (bolt:tab-bar '("Places" "More") tab :id :tabs)
+    (when changed (setf tab new))))
+```
+
+`nav-stack` shows the first screen of a list: push onto the list and the new one slides in; go back,
+with the button in its bar, the iPhone's swipe from the left edge or Android's back, and it slides
+away, leaving the one below scrolled where it was. `tab-bar` is the bar of tabs along the bottom, with
+badges. `(bolt:bottom-sheet (:id :sheet :open open) ...)` comes up from the bottom, rests half way or
+at the top, and is dragged or pressed away. A list is pulled to refresh it with `scroll`'s
+`:on-refresh`, and a finger held still opens a `context-menu`. A style says how these look, and can
+bring every menu up as a sheet. All of them work with a mouse too. See
+[Screens, tabs and sheets](../reference.md#screens-tabs-and-sheets).
+
+On iOS, `BoltView` in a navigation controller leaves the swipe back to the app while the app has
+somewhere to go back to.
+
 ### Numbers that move
 
 `(bolt:spring :sheet (if open 300 0))` and `(bolt:tween :fade (if shown 1 0))` give a number on its

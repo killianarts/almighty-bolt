@@ -991,9 +991,9 @@ everywhere else, unless a canvas says otherwise.
 
 ## Phones and touch
 
-There is no iOS or Android backend yet. This is what the library does with what a phone will send
-it, and what an app can write for it now; a desktop sends none of it, and there these functions say
-nothing is in the way.
+This is what the library does with what a phone sends it, and what an app can write for it; a
+desktop sends none of it, and there these functions say nothing is in the way. The shells that run an
+app on a phone are under **The native side**, below.
 
 **Fingers.** The first finger down is the pointer, so buttons, sliders and lists work as they are.
 In a scroll container or a lazy list a press waits until the finger taps or rests, and a finger that
@@ -1092,6 +1092,64 @@ A font is asked for by name: `"System"` is the system's sans, a name with "Mono"
 monospace, and `"Times"` and `"Georgia"` its serif. A file to be saved has no panel: it is put in the
 app's files directory, under the name offered. Image files are not read, and color emoji are drawn
 in one color.
+
+## Screens, tabs and sheets
+
+A phone's ways of getting about, which work with a mouse too.
+
+**Screens over one another.** `nav-stack` shows the first screen of a path, a list with the screen on
+top first. Its body is run to describe a screen, and must describe any screen it is given: while one
+slides over another, both are.
+
+```lisp
+(bolt:session-let ((path (list :places)))
+  (lambda ()
+    (bolt:column (:gap 0 :fill t)
+      (bolt:nav-stack (screen path :id :stack
+                                   :title (if (eq screen :places) "Places" screen)
+                                   :back (pop path))
+        (if (eq screen :places)
+            (when (bolt:button "Harbor") (push "Harbor" path))
+            (bolt:label screen))))))
+```
+
+A longer path slides the new screen in from the right, and a shorter one slides the top one away.
+`:back` is what goes back one screen, run for the bar's `‹ Back` (`:back-label` says something else),
+a swipe from the left edge of an iPhone, and Android's back. Without it there is no way back but the
+app's own. The bar shows while there is a `:title` or somewhere to go back to, and keeps clear of the
+status bar. Each screen keeps its scroll position and other state while it is on the path.
+
+**Tabs.** `(bolt:tab-bar '("Places" "More") selected :id :tabs :badges '(nil 3))` returns the tab
+chosen and whether it changed this frame; the app draws that tab's screen. Put it last in a column
+that fills the window, and it reaches under the home indicator.
+
+**Sheets.** A `bottom-sheet` shows while `:open` is true, and returns true on the frame the person
+dismisses it:
+
+```lisp
+(when (bolt:bottom-sheet (:id :sheet :open open :detents '(:half :full))
+        (bolt:label "Choose one"))
+  (setf open nil))
+```
+
+It rests at its `:detents` (`:half`, `:full` or a height in points, the first the one it opens at;
+`'(:half :full)` if not given).
+A finger drags it between them; dragged up it grows before a list in it scrolls, and a list dragged
+down from its top takes the sheet with it. A mouse drags it by its top. Dragging it below the
+shortest, a press beside it, Escape or the system's back dismisses it.
+
+**Pull to refresh.** `scroll` and `lazy-list` take `:on-refresh`, a function called when a finger
+pulls the list down past its top and lets go, and `:refreshing`, true while the app is at it: a
+spinner shows, and the list is not asked again until it is false.
+
+**Long press.** A finger held still for half a second on a `context-menu` opens its menu, and
+lifting it clicks nothing.
+
+**What a style says.** `paint-page`, `paint-bar`, `paint-tab-item`, `style-tab-text`, `paint-sheet`
+and `paint-refresh` draw these; `style-metric` has `:tab-bar-height` (49 points over the home
+indicator) and `:transition-ms` (300, and none when the person has asked for reduced motion); and
+`style-overlay-presentation` returns `:sheet` to bring the menus of `dropdown`, `menu-button` and
+`context-menu` up from the bottom in rows 48 points tall, where the default is `:popup`.
 
 ## Numbers that move
 

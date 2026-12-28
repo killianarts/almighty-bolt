@@ -68,7 +68,7 @@ frame."
   (let* ((state (core:make-kept-state))
          (instance (core:with-kept-state (state) (app:make-app-instance constructor)))
          (screen (%make-screen instance (fake:make-fake-context :width 360f0 :height 320f0)
-                               (core:make-display-list :capacity 8192) state)))
+                               (core:make-display-list :capacity 16384) state)))
     (draw screen)
     screen))
 
@@ -215,7 +215,7 @@ rectangle or a face, which goes from one color to another and whose color is the
   (let* ((state (core:make-kept-state))
          (instance (core:with-kept-state (state) (app:make-app-instance constructor)))
          (screen (%make-screen instance (fake:make-fake-context :width width :height height)
-                               (core:make-display-list :capacity 8192) state)))
+                               (core:make-display-list :capacity 16384) state)))
     (draw screen)
     screen))
 

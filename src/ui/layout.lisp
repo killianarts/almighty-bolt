@@ -3,6 +3,7 @@
   (:local-nicknames (#:core #:almighty-bolt/internals)
                     (#:split #:almighty-bolt/ui/split)
                     (#:box #:almighty-bolt/ui/box)
+                    (#:ui #:almighty-bolt/ui/ui)
                     (#:widgets #:almighty-bolt/ui/widgets)
                     (#:text-widgets #:almighty-bolt/ui/text-widgets)
                     (#:overlays #:almighty-bolt/ui/overlays)
@@ -331,6 +332,37 @@ what is inside is kept out of it while not all of it shows. The style of BOX's t
         (core:request-frame context)))
     (set-box box w h)))
 
+(defun layout-pages (box context min-w max-w min-h max-h)
+  "Lay out the screens of a NAV-STACK: each as large as the box, N1 of its width to the right."
+  (declare (type single-float min-w max-w min-h max-h))
+  (let ((w (if (< max-w core:+unbounded+) max-w min-w))
+        (h (if (< max-h core:+unbounded+) max-h min-h)))
+    (loop :for page :across (box:box-children box)
+          :do (layout-box page context w w h h)
+              (setf (box:box-x page) (* (box:box-n1 page) w)
+                    (box:box-y page) 0f0))
+    (set-box box w h)))
+
+(defun layout-tab-bar (box context min-w max-w min-h max-h)
+  "Lay out a :tab-bar: its tabs side by side in equal shares of the width, over N2 of room."
+  (declare (ignore context) (type single-float min-w max-w min-h max-h))
+  (let* ((options (car (box:box-data box)))
+         (state (cdr (box:box-data box)))
+         (count (length options))
+         (w (if (< max-w core:+unbounded+) max-w (core:constrain (* count 80f0) min-w max-w)))
+         (height (style-metric box :tab-bar-height))
+         (lefts (make-array count))
+         (widths (make-array count))
+         (tops (make-array count :initial-element 0f0)))
+    (dotimes (i count)
+      (setf (svref lefts i) (* i (/ w count))
+            (svref widths i) (/ w count)))
+    (setf (widgets:choice-state-lefts state) lefts
+          (widgets:choice-state-tops state) tops
+          (widgets:choice-state-widths state) widths
+          (widgets:choice-state-option-height state) height)
+    (set-box box w (core:constrain (+ height (box:box-n2 box)) min-h max-h))))
+
 (defun layout-single-child (box context min-w max-w min-h max-h)
   "Lay out a padded single-child container (:padding, :panel, :pressable, or :tree-row)."
   (declare (type single-float min-w max-w min-h max-h))
@@ -479,7 +511,10 @@ them in the boxes, and return the width and height."
        ;; the menu's padding.
        (let* ((children (box:box-children box))
               (pad (theme:theme-menu-padding theme:*theme*))
-              (row-height (theme:theme-row-height theme:*theme*))
+              (row-height (if (eq (ui:float-spec-placement (box:box-data box)) :sheet-menu)
+                              ;; Rows a finger can hit.
+                              (max 48f0 (theme:theme-row-height theme:*theme*))
+                              (theme:theme-row-height theme:*theme*)))
               (widest (max 0f0 (- min-w (* 2 pad)))))
          (loop :for row :across children
                :do (setf widest (max widest (layout-box row context 0f0 (- max-w (* 2 pad))
@@ -519,6 +554,29 @@ them in the boxes, and return the width and height."
                                  #'measure #'place :flex-of #'flex-of :gap gap :main-size :min)
              (set-box box (core:constrain (+ w (* 2 pad)) min-w max-w)
                       (core:constrain (+ h (* 2 pad)) min-h max-h))))))
+      (:sheet
+       ;; What is inside, one under another, under the room of the grabber, as tall as the sheet rests.
+       (let* ((children (box:box-children box))
+              (pad (theme:theme-dialog-padding theme:*theme*))
+              (top 24f0)
+              (bottom (box:box-pad-bottom box))
+              (inner-w (max 0f0 (- max-w (* 2 pad))))
+              (inner-h (max 0f0 (- max-h top bottom pad))))
+         (flet ((measure (i a b c d)
+                  (layout-box (aref children i) context a b c d))
+                (place (i x y)
+                  (let ((child (aref children i)))
+                    (setf (box:box-x child) (+ x pad)
+                          (box:box-y child) (+ y top))))
+                (flex-of (i)
+                  (values (box:box-flex (aref children i)) t)))
+           (declare (dynamic-extent #'measure #'place #'flex-of))
+           (core:layout-flex :vertical inner-w inner-w inner-h inner-h (length children)
+                             #'measure #'place :flex-of #'flex-of :gap (theme:theme-dialog-gap theme:*theme*)
+                             :cross-align :stretch :main-size :max))
+         (set-box box max-w max-h)))
+      (:pages (layout-pages box context min-w max-w min-h max-h))
+      (:tab-bar (layout-tab-bar box context min-w max-w min-h max-h))
       (:toasts
        ;; One under another, each in the middle.
        (let ((children (box:box-children box))
@@ -572,13 +630,13 @@ them in the boxes, and return the width and height."
        (set-box box (if (< max-w core:+unbounded+) max-w min-w) (if (< max-h core:+unbounded+) max-h min-h)))
       (:splitter
        (set-box box (core:constrain (box:box-pref-w box) min-w max-w) (core:constrain (box:box-pref-h box) min-h max-h)))
-      ((:column :row :context-area :surface :drag-source :pane :split :tree :stage)
+      ((:column :row :context-area :surface :drag-source :pane :split :tree :stage :page)
        (layout-flex-container box context min-w max-w min-h max-h))
       (:scroll (layout-scroll box context min-w max-w min-h max-h))
       (:lazy-list (layout-lazy-list box context min-w max-w min-h max-h))
       (:outline
        (set-box box (core:constrain (box:box-pref-w box) min-w max-w) (core:constrain (box:box-pref-h box) min-h max-h)))
-      ((:padding :panel :pressable :tree-row)
+      ((:padding :panel :pressable :tree-row :bar)
        (layout-single-child box context min-w max-w min-h max-h))
       (:sized
        (let ((children (box:box-children box)))

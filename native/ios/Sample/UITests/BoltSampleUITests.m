@@ -152,4 +152,36 @@ static const NSTimeInterval patience = 20;
   [self waitFor:app.staticTexts[@"3 left"]];
 }
 
+/* A swipe from the left edge. It begins at the very edge: a synthesized drag from further in, even
+ * a few points, is not taken by UIKit as coming from the edge. */
+- (void)swipeBack:(XCUIApplication *)app {
+  XCUICoordinate *edge = [app coordinateWithNormalizedOffset:CGVectorMake(0.0, 0.6)];
+  XCUICoordinate *across = [app coordinateWithNormalizedOffset:CGVectorMake(0.9, 0.6)];
+  /* About half a second across; UIKit does not take a quicker drag from the edge for its own. */
+  [edge pressForDuration:0.05
+      thenDragToCoordinate:across
+              withVelocity:700
+       thenHoldForDuration:0];
+}
+
+/* In a navigation controller: from a screen of the app's, the swipe is the app's and goes back
+ * there; from its first screen it is UIKit's and leaves the app. */
+- (void)testSharesTheBackSwipeWithUIKit {
+  XCUIApplication *app = [[XCUIApplication alloc] init];
+  app.launchArguments = @[ @"-BoltApp", @"tabs", @"-BoltInNavigation", @"YES" ];
+  [app launch];
+  [self waitFor:app.buttons[@"Place 1"]];
+  [app.buttons[@"Place 1"] tap];
+  NSString *hint = @"Go back from the left edge, or with the button.";
+  [self waitFor:app.staticTexts[hint]];
+  [self pause:1];
+  [self swipeBack:app];
+  [self waitFor:app.buttons[@"Place 1"]];
+  XCTAssertFalse(app.staticTexts[hint].exists);
+  XCTAssertFalse(app.tables.element.exists, @"UIKit went back too");
+  [self pause:1];
+  [self swipeBack:app];
+  [self waitFor:app.tables.element];
+}
+
 @end

@@ -279,6 +279,13 @@
                 #:paint-scrollbar
                 #:paint-scroll-edges
                 #:paint-overscroll
+                #:paint-page
+                #:paint-bar
+                #:paint-tab-item
+                #:style-tab-text
+                #:paint-sheet
+                #:paint-refresh
+                #:style-overlay-presentation
                 #:paint-list-row-chrome
                 #:paint-tooltip-chrome
                 #:paint-toast-chrome
@@ -306,6 +313,10 @@
                 #:haptic
                 #:back-gesture
                 #:back-pressed)
+  (:import-from #:almighty-bolt/ui/navigation
+                #:nav-stack
+                #:tab-bar
+                #:bottom-sheet)
   (:import-from #:almighty-bolt/ui/animate
                 #:spring
                 #:tween)
@@ -349,6 +360,8 @@
            #:paint-menu-chrome #:paint-menu-item-chrome #:paint-scrollbar
            #:paint-scroll-edges
            #:paint-overscroll
+           #:paint-page #:paint-bar #:paint-tab-item #:style-tab-text #:paint-sheet #:paint-refresh
+           #:style-overlay-presentation
            #:paint-list-row-chrome #:paint-tooltip-chrome #:paint-toast-chrome
            #:paint-spinner #:paint-splitter
            #:paint-panel-chrome #:paint-pressable-chrome
@@ -358,6 +371,7 @@
            ;; Phones and tablets.
            #:safe-area #:safe-area-insets #:keyboard-inset #:font-scale #:reduced-motion-p
            #:high-contrast-p #:haptic #:back-gesture #:back-pressed #:spring #:tween
+           #:nav-stack #:tab-bar #:bottom-sheet
            #:pack-color #:push-rect #:push-rounded-rect #:push-rounded-gradient
            #:+fill-patterns+ #:push-pattern
            #:push-rounded-stroke #:push-shadow

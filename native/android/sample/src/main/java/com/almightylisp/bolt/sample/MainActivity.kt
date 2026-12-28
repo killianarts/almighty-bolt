@@ -11,7 +11,7 @@ import com.almightylisp.bolt.BoltActivity
 /** A list of the sample's apps. */
 class MainActivity : ListActivity() {
     private val apps = listOf(
-        "counter", "places", "todo", "gallery", "7guis-counter", "7guis-temperature",
+        "tabs", "counter", "places", "todo", "gallery", "7guis-counter", "7guis-temperature",
         "7guis-flight", "7guis-timer", "7guis-crud", "7guis-circles", "7guis-cells",
     )
 

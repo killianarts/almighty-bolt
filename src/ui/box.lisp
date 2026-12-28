@@ -144,7 +144,7 @@
   "True if BOX cuts off children laid out past its edges: scroll, lazy list, pane, stage, or a
 container given a greatest width or height."
   (let ((kind (box-kind box)))
-    (or (eq kind :scroll) (eq kind :lazy-list) (eq kind :pane) (eq kind :stage)
+    (or (eq kind :scroll) (eq kind :lazy-list) (eq kind :pane) (eq kind :stage) (eq kind :pages)
         (>= (box-max-w box) 0f0) (>= (box-max-h box) 0f0))))
 
 (declaim (inline box-aux-doubles))

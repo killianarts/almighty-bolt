@@ -64,6 +64,8 @@
            #:scroll-state-following
            #:scroll-state-over
            #:scroll-state-stretch
+           #:scroll-state-refreshing
+           #:scroll-state-pullable-p
            #:safe-area
            #:+ring-reach+
            #:lazy-list
@@ -96,6 +98,9 @@
            #:choice-state-widths
            #:choice-state-tops
            #:choice-state-option-height
+           #:make-choice-state
+           #:track-click
+           #:choice-state-badges
            #:list-state
            #:list-state-top
            #:canvas-state
@@ -732,7 +737,16 @@ moves it toward 0, and a negative one toward MOST."
   (motion nil)
   ;; How tall the window was when the container was last described: a window made shorter (a
   ;; software keyboard) is moved to keep what has the keyboard in sight.
-  (shown-viewport 0f0 :type single-float))
+  (shown-viewport 0f0 :type single-float)
+  ;; Pulling down past the top: what to call when the finger lets go far enough, or NIL, and whether
+  ;; the app says it is at it.
+  (on-refresh nil)
+  (refreshing nil))
+
+(defconstant +refresh-pull+ 56f0 "How far past its top a list is pulled to be refreshed, in points.")
+
+(defun scroll-state-pullable-p (state)
+  (and (scroll-state-on-refresh state) t))
 
 (defmethod ui:drag-scrolls ((state scroll-state) dy)
   (let ((offset (scroll-state-offset state))
@@ -776,6 +790,16 @@ those of the last layout."
                   (setf (scroll-state-over state) (physics:rubber-band past viewport)))))
           (let ((speed (ui:take-drag-release ui key)))
             (when speed
+              ;; Let go of, pulled far enough past its top: the app is told to refresh it.
+              (when (and (scroll-state-on-refresh state) (not (scroll-state-refreshing state))
+                         (>= (- (if android
+                                    (* (scroll-state-stretch state) viewport)
+                                    (scroll-state-over state)))
+                             +refresh-pull+))
+                (when context
+                  (core:context-haptic context :light))
+                (funcall (scroll-state-on-refresh state))
+                (setf (ui:ui-consumed ui) t))
               ;; The offset goes the other way from the finger.
               (let ((velocity (- speed)))
                 (setf (scroll-state-motion state)
@@ -816,7 +840,16 @@ those of the last layout."
         (scroll-state-over state) 0f0
         (scroll-state-stretch state) 0f0))
 
-(defun begin-scroll (id height flex &key (gap 0) (cross-align :start) width min-width min-height max-width max-height)
+(defun set-refresh (ui state refreshing on-refresh)
+  "Note that the scroll container or lazy list whose state is STATE is refreshed by pulling."
+  (setf (scroll-state-on-refresh state) on-refresh
+        (scroll-state-refreshing state) refreshing)
+  ;; What says it is at it turns.
+  (when (and refreshing (ui:ui-context ui))
+    (core:request-frame (ui:ui-context ui))))
+
+(defun begin-scroll (id height flex &key (gap 0) (cross-align :start) width min-width min-height max-width max-height
+                                        refreshing on-refresh)
   (let* ((ui ui:*ui*)
          (box (ui:open-box ui :scroll :id (or id (required-id 'scroll))))
          (state (ui:state-of ui (box:box-key box) #'make-scroll-state)))
@@ -829,6 +862,7 @@ those of the last layout."
           (box:box-cross-align box) cross-align
           (box:box-data box) state
           (scroll-state-first-inside state) (ui:ui-count ui))
+    (set-refresh ui state refreshing on-refresh)
     (finger-scroll ui (box:box-key box) state)
     box))
 
@@ -901,19 +935,22 @@ end when more is put there (its layout puts it there)."
     nil))
 
 (defmacro scroll ((&key id height width min-width min-height max-width max-height
-                        (gap 0) (cross-align :start) (flex 0) follow) &body body)
+                        (gap 0) (cross-align :start) (flex 0) follow refreshing on-refresh)
+                  &body body)
   "What BODY describes, one under another, in a window that the wheel moves up and down. The window
 is HEIGHT points tall where the container is not given a height (in a column, which gives only the
 room it has), or as tall as what is inside; FLEX gives it a share of a column's free space. GAP and
 CROSS-ALIGN lay out the children as in COLUMN. With FOLLOW, the window stays at the end while it is
 there, as more is put at the end (a log, a REPL, a chat); the wheel takes it back from the end, and
-it follows again once it is at the end again. The :id is required: the place the window is at is kept
-by it."
+it follows again once it is at the end again. ON-REFRESH is a function of no arguments that a finger
+pulling down past the top calls when it lets go (pull to refresh); while REFRESHING is true, a spinner
+shows at the top. The :id is required: the place the window is at is kept by it."
   (let ((box (gensym "BOX")))
     `(let ((,box (begin-scroll ,id ,height ,flex :gap ,gap :cross-align ,cross-align
                                                  :width ,width :min-width ,min-width
                                                  :min-height ,min-height :max-width ,max-width
-                                                 :max-height ,max-height)))
+                                                 :max-height ,max-height
+                                                 :refreshing ,refreshing :on-refresh ,on-refresh)))
        (unwind-protect
             (progn ,@body nil)
          (end-scroll ,box ,follow)))))
@@ -930,7 +967,8 @@ by it."
 (defconstant +lazy-list-height+ 400f0
   "How tall a lazy list is when it is given no height and nothing gives it one.")
 
-(defun begin-lazy-list (id count row-height height width flex &key min-width min-height max-width max-height)
+(defun begin-lazy-list (id count row-height height width flex &key min-width min-height max-width max-height
+                                                                     refreshing on-refresh)
   (let* ((ui ui:*ui*)
          (box (ui:open-box ui :lazy-list :id (or id (required-id 'lazy-list))))
          (state (ui:state-of ui (box:box-key box) #'make-scroll-state))
@@ -946,6 +984,7 @@ by it."
           (box:box-data box) state
           (scroll-state-content-height state) (* count (float row-height 1d0))
           (scroll-state-first-inside state) (ui:ui-count ui))
+    (set-refresh ui state refreshing on-refresh)
     (finger-scroll ui (box:box-key box) state)
     ;; Where the window is, kept inside what there is now (the list may have become shorter).
     (let* ((viewport (float (lazy-list-viewport box state) 1d0))
@@ -987,7 +1026,9 @@ column of its own whose id is what KEY returns for the item (or, with no KEY, it
     nil))
 
 (defmacro lazy-list ((var items &key id key (row-height 24) height width
-                           min-width min-height max-width max-height (flex 0) follow) &body body)
+                           min-width min-height max-width max-height (flex 0) follow
+                           refreshing on-refresh)
+                     &body body)
   "A list of ITEMS (a vector, or a list) in a window that the wheel moves up and down, of which only
 the rows that show are described: BODY is run for each of them with VAR bound to its item, and what it
 describes is the row, ROW-HEIGHT points tall. KEY is a function that gives an item's id, so that what
@@ -995,13 +1036,14 @@ is kept for a row (a caret, the keyboard) stays with its item when the items are
 KEY, a row is known by its index. The window is HEIGHT points tall where nothing gives it a height
 (400 if there is no HEIGHT), and FLEX gives it a share of a column's free space; it is WIDTH points
 wide, or as wide as it is allowed to be. With FOLLOW, the window stays at the end as items are
-appended. The :id is required."
+appended. REFRESHING and ON-REFRESH are pull to refresh, as for SCROLL. The :id is required."
   (let ((box (gensym "BOX"))
         (list (gensym "ITEMS")))
     `(let* ((,list ,items)
             (,box (begin-lazy-list ,id (length ,list) ,row-height ,height ,width ,flex
                                    :min-width ,min-width :min-height ,min-height
-                                   :max-width ,max-width :max-height ,max-height)))
+                                   :max-width ,max-width :max-height ,max-height
+                                   :refreshing ,refreshing :on-refresh ,on-refresh)))
        (unwind-protect
             (progn (lazy-list-rows ,box ,list ,key (lambda (,var) (declare (ignorable ,var)) ,@body))
                    nil)
@@ -1398,7 +1440,9 @@ MAXIMUM and STEP are integers, the returned value is an integer."
   (lefts #() :type simple-vector)
   (tops #() :type simple-vector)
   (widths #() :type simple-vector)
-  (option-height 0f0 :type single-float))
+  (option-height 0f0 :type single-float)
+  ;; A tab bar's badges, each a string or NIL, beside its titles.
+  (badges '() :type list))
 
 (defun resolve-option-labels (options label)
   (if label

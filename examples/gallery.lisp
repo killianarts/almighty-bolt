@@ -124,7 +124,10 @@ top has every theme that is loaded."
                    (toasts 0)
                    (file-note "The system's file panels: nothing chosen yet.")
                    (asking nil)
-                   (answer "Not asked yet."))
+                   (answer "Not asked yet.")
+                   (screens (list "Ways about"))
+                   (tab 0)
+                   (sheet nil))
     (lambda ()
       ;; A theme that is defined while the gallery is open is in the list too.
       (let ((themes (cons nil (bolt:theme-names))))
@@ -321,7 +324,7 @@ top has every theme that is loaded."
                         (bolt:checkbox (task-text task) (task-done task) :id :done)
                       (when changed (setf (task-done task) checked))))
                   (note (format nil "~d done." (count-if #'task-done tasks)) :done-count)
-                  (call "(bolt:lazy-list (var items &key id key (row-height 24) height width min-width min-height max-width max-height (flex 0) follow) &body body)"
+                  (call "(bolt:lazy-list (var items &key id key (row-height 24) height width min-width min-height max-width max-height (flex 0) follow refreshing on-refresh) &body body)"
                         :lazy-list-call))
                 (section ("Scroll container" :scrolling)
                   (bolt:paragraph "Anything at all in a window that the wheel moves. This one is inside the page, which scrolls too."
@@ -330,7 +333,7 @@ top has every theme that is loaded."
                     (bolt:column (:gap 6)
                       (dotimes (i 20)
                         (bolt:label (format nil "Line ~d of twenty" (1+ i)) :id i))))
-                  (call "(bolt:scroll (&key id height width min-width min-height max-width max-height (gap 0) (cross-align :start) (flex 0) follow) &body body)" :scroll-call)))
+                  (call "(bolt:scroll (&key id height width min-width min-height max-width max-height (gap 0) (cross-align :start) (flex 0) follow refreshing on-refresh) &body body)" :scroll-call)))
 
               (bolt:row (:id :sixth :gap 20 :fill t)
                 (section ("Containers" :containers)
@@ -456,7 +459,32 @@ top has every theme that is loaded."
                     (unless (eql line code-line) (setf code-line line)))
                   (note (format nil "The caret is on line ~d." code-line) :code-line)
                   (call "(bolt:code-view string &key id tooltip labelled-by (width 480) (rows 12) (enabled t) (flex 0) font marks plain read-only placeholder focus)"
-                        :code-view-call))))))
+                        :code-view-call)))
+
+              (bolt:row (:id :ninth :gap 20 :fill t)
+                (section ("On a phone" :phone)
+                  (bolt:paragraph "Screens that slide over one another, a bar of tabs and a sheet from the bottom. They work with a mouse too."
+                                  :id :phone-about :size 13 :color :dim-text)
+                  (bolt:sized (:id :stack-frame :height 180)
+                    (bolt:nav-stack (screen screens :id :screens :title screen :back (pop screens))
+                      (bolt:padding (:all 12)
+                        (if (rest screens)
+                            (bolt:label "The button over this goes back." :id :screen-words)
+                            (when (bolt:button "Next screen" :id :next-screen)
+                              (push "Another screen" screens))))))
+                  (multiple-value-bind (new changed)
+                      (bolt:tab-bar '("Home" "Search" "You") tab :id :phone-tabs :badges '(nil nil 2))
+                    (when changed (setf tab new)))
+                  (when (bolt:button "Show a sheet" :id :show-sheet)
+                    (setf sheet t))
+                  (when (bolt:bottom-sheet (:id :gallery-sheet :open sheet)
+                          (bolt:label "Drag this sheet up, or down to close it." :id :sheet-words))
+                    (setf sheet nil))
+                  (call "(bolt:nav-stack (screen path &key id title back back-label (flex 1)) &body body)"
+                        :nav-stack-call)
+                  (call "(bolt:tab-bar titles selected &key id badges)" :tab-bar-call)
+                  (call "(bolt:bottom-sheet (&key id open detents) &body body)"
+                        :bottom-sheet-call))))))
         (when (bolt:dialog (:id :question :open asking :title "Keep the changes?")
                 (bolt:label "A dialog keeps the keyboard; Tab goes round its buttons." :id :question-text)
                 (bolt:row (:gap 8)

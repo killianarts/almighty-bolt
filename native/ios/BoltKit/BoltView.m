@@ -18,6 +18,8 @@
   CFTimeInterval _keyboardMovesUntil;
   CGFloat _keyboardHeight;
   int _fileToken;
+  /* The navigation controller whose own ways back have been put aside, if any. */
+  __weak UINavigationController *_navigation;
 }
 
 + (Class)layerClass {
@@ -234,6 +236,7 @@ static void accessibility_changed(void *userdata) {
   if (_host)
     bolt_host_destroy(_host);
   _host = 0;
+  [self shareBackGesture];
 }
 
 /* --- frames --- */
@@ -248,8 +251,30 @@ static void accessibility_changed(void *userdata) {
     [self sendInsets];
   _frameCount++;
   int again = bolt_host_frame(_host, (uint64_t)(link.targetTimestamp * 1e9));
+  [self shareBackGesture];
   if (!again && !moving)
     link.paused = YES;
+}
+
+/* In a navigation controller a swipe to the right goes back a UIKit screen, taking the finger from
+ * the app: UIKit's ways back (the edge, and on iOS 26 anywhere) are put aside while the app has
+ * somewhere of its own to go back to. */
+- (void)shareBackGesture {
+  if (!self.window || !_host) {
+    _navigation.interactivePopGestureRecognizer.enabled = YES;
+    if (@available(iOS 26.0, *))
+      _navigation.interactiveContentPopGestureRecognizer.enabled = YES;
+    _navigation = nil;
+    return;
+  }
+  UIResponder *next = self.nextResponder;
+  while (next && ![next isKindOfClass:UIViewController.class])
+    next = next.nextResponder;
+  _navigation = ((UIViewController *)next).navigationController;
+  BOOL takes = bolt_host_takes_back(_host);
+  _navigation.interactivePopGestureRecognizer.enabled = !takes;
+  if (@available(iOS 26.0, *))
+    _navigation.interactiveContentPopGestureRecognizer.enabled = !takes;
 }
 
 - (void)layoutSubviews {
@@ -311,6 +336,8 @@ static void accessibility_changed(void *userdata) {
   if (self.window) {
     [self sendTraits];
     [self requestFrame];
+  } else {
+    [self shareBackGesture];
   }
 }
 

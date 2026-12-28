@@ -20,6 +20,9 @@ are not listed.
 - The C interface has `bolt_glsl_source`, the shaders for a shell that draws with OpenGL, and `bolt_host_takes_back`, whether the frame would take the back gesture ([notes](docs/releases/dev.md#the-c-interface-for-phones)).
 - Widgets work with fingers: taps, drags that scroll, flicks and the ends of lists as iOS and Android do them ([notes](docs/releases/dev.md#touch-and-phones)).
 - `safe-area`, `safe-area-insets`, `keyboard-inset`, `font-scale`, `reduced-motion-p`, `high-contrast-p`, `haptic`, `back-pressed` and `back-gesture`, for a phone's screen and its person's settings ([notes](docs/releases/dev.md#touch-and-phones)).
+- `nav-stack`, `tab-bar` and `bottom-sheet`: screens that slide over one another, tabs along the bottom, and a sheet a finger drags ([notes](docs/releases/dev.md#screens-tabs-and-sheets)).
+- `scroll` and `lazy-list` take `:on-refresh` and `:refreshing`, to pull a list to refresh it ([notes](docs/releases/dev.md#screens-tabs-and-sheets)).
+- A finger held still on a `context-menu` opens its menu ([notes](docs/releases/dev.md#screens-tabs-and-sheets)).
 - `spring` and `tween` for numbers that move over time ([notes](docs/releases/dev.md#numbers-that-move)).
 - `text-field` takes `:secure`, `:keyboard`, `:return-key` and `:autocorrect`, and `canvas` takes `:multi-touch` ([notes](docs/releases/dev.md#touch-and-phones)).
 - The part of the library that needs no system (apps, widgets, layout, painting, replay) loads and passes its tests on ECL, which iOS uses ([notes](docs/releases/dev.md#the-core-on-ecl)).
@@ -27,6 +30,7 @@ are not listed.
 ### Changed
 
 - A style can draw what an Android list shows past its end (`paint-overscroll`), and `style-metric` has `:min-touch-target` ([notes](docs/releases/dev.md#touch-and-phones)).
+- A style can draw the screens, bars and sheets (`paint-page`, `paint-bar`, `paint-tab-item`, `style-tab-text`, `paint-sheet`, `paint-refresh`), bring menus up as sheets (`style-overlay-presentation`), and set `:tab-bar-height` and `:transition-ms` ([notes](docs/releases/dev.md#screens-tabs-and-sheets)).
 
 ### Deprecated
 

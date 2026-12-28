@@ -5,6 +5,7 @@
                     (#:ui #:almighty-bolt/ui/ui)
                     (#:core #:almighty-bolt/internals)
                     (#:theme #:almighty-bolt/ui/theme)
+                    (#:style #:almighty-bolt/ui/style)
                     (#:widgets #:almighty-bolt/ui/widgets)
                     (#:text-widgets #:almighty-bolt/ui/text-widgets))
   (:export #:dropdown
@@ -29,7 +30,9 @@
            #:+tooltip-delay-ns+
            #:describe-tooltip
            #:toast
-           #:describe-toasts))
+           #:describe-toasts
+           #:owner-key
+           #:escape-pressed-p))
 
 (in-package #:almighty-bolt/ui/overlays)
 
@@ -78,12 +81,19 @@
         (ui:consume-key ui event)
         (open-menu state key-highlight)))))
 
+(defun sheet-menus-p ()
+  "True if the style brings menus up from the bottom of the window."
+  (eq (style:style-overlay-presentation (style:find-style (theme:theme-style theme:*theme*))) :sheet))
+
 (defun menu-rows-shown (ui count max-rows)
   "How many of COUNT rows a menu shows: as many as fit in the window, and no more than MAX-ROWS."
   (let* ((context (ui:ui-context ui))
          (height (if context (core:context-height context) 0f0))
+         (row (if (sheet-menus-p)
+                  (max 48f0 (theme:theme-row-height theme:*theme*))
+                  (theme:theme-row-height theme:*theme*)))
          (fit (max 3 (floor (- height (* 2 (theme:theme-menu-padding theme:*theme*)) 16f0)
-                            (theme:theme-row-height theme:*theme*)))))
+                            row))))
     (max 0 (min count fit (or max-rows count)))))
 
 (defun menu (ui owner state items spec &key checked typing max-rows)
@@ -98,6 +108,7 @@ its state says, as a lazy list does: the wheel moves them, the highlighted row i
 letters typed move the highlight to the first row they begin."
   (let* ((chosen nil)
          (closed nil)
+         (sheet (sheet-menus-p))
          (count (length items))
          (shown (menu-rows-shown ui count max-rows))
          (rows '())
@@ -120,8 +131,10 @@ letters typed move the highlight to the first row they begin."
         (reveal highlight-before))
       (clamp-top)
       (let ((top (menu-state-top state)))
+        ;; A sheet's catcher dims what it comes up over.
         (multiple-value-bind (catcher open)
-            (ui:open-float ui :catcher owner :catcher (ui:make-float-spec :placement :fill))
+            (ui:open-float ui (if sheet :scrim :catcher) owner (if sheet :scrim :catcher)
+                           (ui:make-float-spec :placement :fill))
           (setf (box:box-interactive catcher) t)
           (ui:close-float ui open)
           (when (= (ui:ui-hot ui) (box:box-key catcher))
@@ -130,7 +143,9 @@ letters typed move the highlight to the first row they begin."
               (setf closed t))
             ;; Nothing under an open menu scrolls.
             (ui:consume-wheel ui)))
-        (multiple-value-bind (float open) (ui:open-float ui :menu owner :menu spec)
+        (multiple-value-bind (float open)
+            (ui:open-float ui :menu owner :menu
+                           (if sheet (ui:make-float-spec :placement :sheet-menu) spec))
           ;; A press between the rows is the menu's, and not a press outside it.
           (setf (box:box-interactive float) t)
           (when (and (= (ui:ui-hot ui) (box:box-key float)) (ui:ui-pressed ui))
@@ -320,6 +335,10 @@ keyboard on it, the space bar, Return and the arrows open the menu."
 (defstruct (context-state (:include menu-state) (:constructor make-context-state ()))
   ;; The index of the first box inside the area, this build.
   (first-inside 0 :type fixnum))
+
+;;; A finger held on it opens the menu.
+(defmethod ui:holds-press-p ((state context-state))
+  t)
 
 (defun begin-context-menu (id &optional (flex 0) width height min-width min-height max-width max-height)
   (let* ((ui ui:*ui*)

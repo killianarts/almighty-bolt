@@ -139,17 +139,8 @@ something floats (a menu, a dialog) that takes it instead, as it takes Escape.
 Asking says that the app takes back, so ask only where there is somewhere to go back to, as in
 (when (and (cdr screens) (back-pressed)) (pop screens)): where a frame does not ask, Android leaves
 the app as it does any other."
-  (let* ((ui (progn (setf (core:context-takes-back-p (ui:ui-context ui:*ui*)) t)
-                    ui:*ui*))
-         (key (ui:ui-back-key ui)))
-    (when (and key
-               (member key (ui:ui-keys ui) :test #'eq)
-               (not (loop :for i :below (ui:ui-hit-count ui)
-                          :thereis (let ((hit (aref (ui:ui-hits ui) i)))
-                                     (and (plusp (ui:hit-layer hit))
-                                          (member (ui:hit-id hit) '(:catcher :scrim)))))))
-      (ui:consume-key ui key)
-      t)))
+  (setf (core:context-takes-back-p (ui:ui-context ui:*ui*)) t)
+  (ui:take-back ui:*ui*))
 
 (defun ask-for-frame ()
   "Ask for another frame, which an interface that is animating does from its function."
@@ -264,6 +255,10 @@ counting its children."
                      (:button (let ((icon (box:box-data box)))
                                 (if icon (hash:mix layout (core:image-id icon)) layout)))
                      (:choice (hash:mix layout (hash-options (car (box:box-data box)))))
+                     (:tab-bar (hash-numbers (hash:mix layout (hash-options (car (box:box-data box))))
+                                             (box:box-n2 box)))
+                     (:page (hash-numbers layout (box:box-n1 box)))
+                     (:bar layout)
                      (:list-box (hash:mix layout (box:box-n3 box)))
                      (:text-area (hash:mix (hash:mix layout (box:box-n3 box)) (hash:hash-of (box:box-n2 box))))
                      (:label (hash:mix layout (hash:hash-of (box:box-n1 box))))
@@ -277,7 +272,7 @@ counting its children."
                                                (widgets:scroll-state-over (box:box-data box))))
                      (:grid (hash-numbers layout (box:box-n3 box) (box:box-n1 box)
                                           (car (box:box-data box)) (cdr (box:box-data box))))
-                     ((:menu :catcher :tooltip :popover :dialog :toasts :outline)
+                     ((:menu :catcher :tooltip :popover :dialog :toasts :outline :sheet)
                       (let* ((spec (box:box-data box))
                              (anchor (ui:float-spec-anchor spec)))
                         (hash-numbers layout (ui:float-spec-placement spec)
@@ -300,7 +295,16 @@ counting its children."
       (setf paint
             (case kind
               ((:scroll :lazy-list)
-               (hash-numbers paint (widgets:scroll-state-stretch (box:box-data box))))
+               (let ((state (box:box-data box)))
+                 (hash-numbers paint (widgets:scroll-state-stretch state)
+                               ;; What says it is refreshing turns eight times in 800 ms.
+                               (if (widgets:scroll-state-refreshing state)
+                                   (1+ (mod (floor (core:now-ns) 100000000) widgets:+spinner-steps+))
+                                   0))))
+              (:tab-bar
+               (let ((badges (widgets:choice-state-badges (cdr (box:box-data box)))))
+                 (dolist (badge badges paint)
+                   (setf paint (hash:mix paint (hash:hash-of badge))))))
               ((:text-field :combo-box)
                (let ((state (box:box-data box)))
                  (hash-numbers paint
@@ -533,13 +537,24 @@ menu), turned to the other side or moved in where it would go out of the window.
                   (setf (box:box-pref-w float) (box:box-w anchor)
                         (box:box-pref-h float) (box:box-h anchor))))
               (multiple-value-bind (w h)
-                  (if (eq (ui:float-spec-placement spec) :fill)
-                      (layout:layout-box float context width width height height)
-                      (layout:layout-box float context (min width (ui:float-spec-min-width spec)) width
-                                         0f0 height))
+                  (case (ui:float-spec-placement spec)
+                    (:fill (layout:layout-box float context width width height height))
+                    ;; A sheet is as tall as it says (SPEC-X), and no wider than a phone's screen on
+                    ;; its side.
+                    (:sheet (let ((w (min width 640f0))
+                                  (h (ui:float-spec-x spec)))
+                              (setf (box:box-pad-bottom float)
+                                    (aref (core:context-safe-area context) 2))
+                              (layout:layout-box float context w w h h)))
+                    (:sheet-menu (layout:layout-box float context width width 0f0 height))
+                    (t (layout:layout-box float context (min width (ui:float-spec-min-width spec)) width
+                                          0f0 height)))
                 (multiple-value-bind (x y)
                     (ecase (ui:float-spec-placement spec)
                       (:fill (values 0f0 0f0))
+                      (:sheet (values (/ (- width w) 2)
+                                      (- height (core:context-keyboard-inset context) (ui:float-spec-y spec))))
+                      (:sheet-menu (values 0f0 (- height h (aref (core:context-safe-area context) 2))))
                       ;; In the middle, a little above the bottom.
                       (:bottom (values (/ (- width w) 2) (- height h 24f0)))
                       (:center (values (/ (- width w) 2) (/ (- height h) 2)))
@@ -574,8 +589,11 @@ menu), turned to the other side or moved in where it would go out of the window.
                                             right)
                                         ay))))))))
                   ;; Inside the window, as far as it fits.
+                  ;; (A sheet part of the way up reaches below the window.)
                   (setf (box:box-x float) (max 0f0 (min x (- width w)))
-                        (box:box-y float) (max 0f0 (min y (- height h)))))))))
+                        (box:box-y float) (if (eq (ui:float-spec-placement spec) :sheet)
+                                              y
+                                              (max 0f0 (min y (- height h))))))))))
 
 ;;; --- a frame ---
 
