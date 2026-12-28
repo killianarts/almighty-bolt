@@ -11,6 +11,11 @@ NS_ASSUME_NONNULL_BEGIN
  * been called, on the main thread. One view at a time. */
 - (instancetype)initWithAppName:(NSString *)name;
 
+/* For a build being worked on: while this names a directory, the .lisp files put there are loaded,
+ * deleted, and the app made again by them with its state kept (bolt_dev_reload). Whoever can write
+ * there can run any code in the app: leave it nil in what you ship. */
+@property(nonatomic, copy, nullable) NSString *reloadDirectory;
+
 /* Close the app. The view draws nothing more. */
 - (void)close;
 

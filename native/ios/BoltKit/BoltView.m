@@ -24,6 +24,8 @@
 
 @implementation BoltView {
   CADisplayLink *_link;
+  /* Looks in the reload directory, while there is one. */
+  NSTimer *_reload;
   NSMutableDictionary<NSValue *, NSNumber *> *_fingers;
   UIView *_keyboardTracker;
   CFTimeInterval _keyboardMovesUntil;
@@ -276,7 +278,29 @@ static void accessibility_changed(void *userdata) {
   return self;
 }
 
+- (void)setReloadDirectory:(NSString *)directory {
+  _reloadDirectory = [directory copy];
+  [_reload invalidate];
+  _reload = nil;
+  if (!_reloadDirectory)
+    return;
+  [NSFileManager.defaultManager createDirectoryAtPath:_reloadDirectory
+                          withIntermediateDirectories:YES
+                                           attributes:nil
+                                                error:nil];
+  __weak BoltView *view = self;
+  _reload = [NSTimer scheduledTimerWithTimeInterval:0.5
+                                            repeats:YES
+                                              block:^(NSTimer *timer) {
+                                                NSString *from = view.reloadDirectory;
+                                                if (from)
+                                                  bolt_dev_reload(from.fileSystemRepresentation);
+                                              }];
+}
+
 - (void)close {
+  [_reload invalidate];
+  _reload = nil;
   [_link invalidate];
   _link = nil;
   [NSNotificationCenter.defaultCenter removeObserver:self];

@@ -1142,6 +1142,30 @@ into `libboltkit.so` and builds the sample's APK; it reads `ECL`, `ECL_ANDROID`,
 `native/android/build.sh test` runs the sample's tests on the device or emulator `adb` has. On an
 emulator, start it with `-gpu host`: in software a frame takes tens of milliseconds.
 
+**Changing the app while it runs.** A build you are working on can take new code, on either system,
+without being built or launched again. Turn it on in the app: `boltView.reloadDirectory` on iOS,
+`boltView.reloadFrom(directory)` on Android. The samples do when asked:
+
+```bash
+xcrun simctl launch booted com.almightylisp.bolt.sample -BoltApp counter -BoltReload YES
+```
+
+```bash
+adb shell am start -n com.almightylisp.bolt.sample/.SampleActivity --es BoltApp counter --ez BoltReload true
+```
+
+Then `native/push.sh` sends source files to the running sample, which loads them and makes the app
+again, with what its `session-let` keeps still there:
+
+```bash
+native/push.sh ios examples/counter.lisp
+```
+
+A file is loaded as ECL loads source, so what it defines is interpreted, not compiled, until the app
+is built again. A file that does not load is reported in the device's log and the app goes on as it
+was. There is no connection to the app and no REPL: the app looks in a folder of its own twice a
+second. Whoever can write there can run any code in the app, so turn this on only in your own builds.
+
 A font is asked for by name: `"System"` is the system's sans, a name with "Mono" in it its
 monospace, and `"Times"` and `"Georgia"` its serif. A file to be saved has no panel: it is put in the
 app's files directory, under the name offered. Image files are not read, and color emoji are drawn

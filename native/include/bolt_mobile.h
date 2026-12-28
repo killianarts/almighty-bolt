@@ -126,6 +126,12 @@ typedef int bolt_host; /* 0 is none */
 int bolt_runtime_init(int argc, char **argv);
 void bolt_runtime_shutdown(void);
 
+/* For a build being worked on, called now and then: load the .lisp files in `directory`, in their
+ * names' order, delete them, and, if any loaded, make the open app again with what its session-let
+ * keeps. Returns how many loaded, or -1. Whoever can write there can run any code in the app, so
+ * turn it on only in a build of your own, on a directory only you write to. */
+int bolt_dev_reload(const char *directory);
+
 /* Open the app registered as `app_name`, drawn at `scale` pixels a point. The callbacks are copied. */
 bolt_host bolt_host_create(const char *app_name, const bolt_callbacks *callbacks, void *userdata,
                            float scale);

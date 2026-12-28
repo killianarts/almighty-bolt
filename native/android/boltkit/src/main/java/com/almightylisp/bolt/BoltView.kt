@@ -80,7 +80,30 @@ class BoltView(private val activity: Activity, appName: String) :
         sendTraits()
     }
 
+    // Reloading, in a build being worked on.
+
+    private var reload: Runnable? = null
+
+    /**
+     * For a build being worked on: the .lisp files put in [directory] are loaded, deleted, and the
+     * app made again by them with its state kept (bolt_dev_reload). Whoever can write there can run
+     * any code in the app: call it only in a debug build, with a directory of the app's own.
+     */
+    fun reloadFrom(directory: File) {
+        directory.mkdirs()
+        reload?.let { removeCallbacks(it) }
+        reload = object : Runnable {
+            override fun run() {
+                if (host != 0) BoltNative.devReload(directory.path.toByteArray())
+                handler?.postDelayed(this, 500)
+            }
+        }
+        post(reload)
+    }
+
     fun close() {
+        reload?.let { removeCallbacks(it) }
+        reload = null
         panels.close()
         unregisterBack()
         BoltNative.destroy(host)

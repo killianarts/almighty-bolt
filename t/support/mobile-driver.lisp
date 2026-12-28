@@ -32,6 +32,12 @@
   native
   output
   (handle 0)
+  ;; Where PUSH copies what RELOAD is to load.
+  (pushed (let ((folder (merge-pathnames (format nil "bolt-push-~36r/" (random (expt 36 8)
+                                                                               (make-random-state t)))
+                                         (uiop:temporary-directory))))
+            (ensure-directories-exist folder)
+            folder))
   ;; The revision of the field's text that the shell was last told.
   (revision 0)
   ;; The token of the last file that was asked for.
@@ -185,6 +191,13 @@
             ((string= name "cancelled") (api:host-answer handle (driver-token driver) ""))
             ((string= name "resize")
              (api:host-resize handle (number-at 1) (number-at 2) (number-at 3)))
+            ((string= name "push")
+             (uiop:copy-file (second words)
+                             (merge-pathnames (file-namestring (second words))
+                                              (driver-pushed driver))))
+            ((string= name "reload")
+             (format (driver-output driver) "reload ~d~%"
+                     (api:dev-reload (string-right-trim "/" (namestring (driver-pushed driver))))))
             ((string= name "destroy") (api:host-destroy handle))
             ((string= name "lifecycle")
              (api:host-lifecycle handle (position (second words)

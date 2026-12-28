@@ -20,6 +20,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import com.almightylisp.bolt.BoltNative
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -312,6 +313,37 @@ class BoltSampleTest {
             pause(1000)
         }
         redirect(2)
+    }
+
+    /** Code put where the app looks is taken up while it runs, and the count is where it was. */
+    @Test
+    fun takesUpNewCodeWithItsStateKept() {
+        val intent = Intent(ApplicationProvider.getApplicationContext(), SampleActivity::class.java)
+            .putExtra("BoltApp", "counter")
+            .putExtra("BoltReload", true)
+        scenario = ActivityScenario.launch<SampleActivity>(intent)
+        find(By.text("Count")).click()
+        find(By.text("1"))
+        val folder = File(instrumentation.targetContext.filesDir, "reload").apply { mkdirs() }
+        val written = File(folder, "counter.lisp.tmp")
+        written.writeText(
+            """
+            (in-package #:almighty-bolt-examples/counter)
+            (defun make-counter ()
+              (bolt:session-let ((count 0))
+                (lambda ()
+                  (bolt:safe-area ()
+                    (bolt:row ()
+                      (bolt:label (format nil "~d so far" count) :id :count)
+                      (when (bolt:button "Count" :id :count-button)
+                        (incf count)))))))
+            (almighty-bolt/mobile/c-api:register-app "counter" 'make-counter)
+            """.trimIndent(),
+        )
+        assertTrue(written.renameTo(File(folder, "counter.lisp")))
+        find(By.text("1 so far"))
+        find(By.text("Count")).click()
+        find(By.text("2 so far"))
     }
 
     @Test

@@ -153,3 +153,20 @@
       (assert-true (search "value=\"boltsample:done?code=1\"" (answer "cancelled")))
       (assert-true (saw "alert 6 " (said shell "tap Alert" "frame"))))))
 
+(define-test code-pushed-to-a-running-app-is-taken-up-with-its-state-kept ()
+  (with-shell (shell)
+    (said shell "create reloadable 360 160 2" "frame" "tap Count" "frame")
+    (flet ((read-after (&rest commands)
+             (apply #'said shell (append commands '("frame" "dump")))))
+      ;; A file that does not load changes nothing, and is not tried again.
+      (let ((read (read-after "push native/test/scripts/reload/2-broken.lisp" "reload")))
+        (assert-true (saw "reload 0" read))
+        (assert-true (search "value=1 " (first (lines-with "id=count" read)))))
+      (assert-true (saw "reload 0" (said shell "reload")))
+      (let ((read (read-after "push native/test/scripts/reload/1-newer.lisp" "reload")))
+        (assert-true (saw "reload 1" read))
+        (assert-true (search "1 so far" (first (lines-with "id=count" read)))))
+      (let ((read (read-after "tap Count two")))
+        (assert-true (search "3 so far" (first (lines-with "id=count" read)))))
+      (assert-true (saw "reload 0" (said shell "reload"))))))
+

@@ -2,11 +2,13 @@ package com.almightylisp.bolt.sample
 
 import android.app.ListActivity
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.ListView
 import com.almightylisp.bolt.BoltActivity
+import java.io.File
 
 /** A list of the sample's apps. */
 class MainActivity : ListActivity() {
@@ -27,4 +29,16 @@ class MainActivity : ListActivity() {
     }
 }
 
-class SampleActivity : BoltActivity()
+/**
+ * An app of the sample's. The extra "BoltReload", in a debug build, takes the code native/push.sh
+ * sends to files/reload.
+ */
+class SampleActivity : BoltActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        if (debuggable && intent.getBooleanExtra("BoltReload", false)) {
+            boltView.reloadFrom(File(filesDir, "reload"))
+        }
+    }
+}

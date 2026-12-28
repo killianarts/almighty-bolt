@@ -483,6 +483,13 @@ static void answered(JNIEnv *e, jobject self, jint which, jint token, jbyteArray
   free(string);
 }
 
+static jint dev_reload(JNIEnv *e, jobject self, jbyteArray directory) {
+  char *string = string_of(e, directory);
+  int loaded = string ? bolt_dev_reload(string) : -1;
+  free(string);
+  return loaded;
+}
+
 static jlong frame_count(JNIEnv *e, jobject self) { return frames; }
 
 static jobjectArray nodes(JNIEnv *e, jobject self, jint which) {
@@ -527,6 +534,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *machine, void *reserved) {
       {"back", "(IIFI)V", back},
       {"lifecycle", "(II)V", lifecycle},
       {"answer", "(II[B)V", answered},
+      {"devReload", "([B)I", dev_reload},
       {"frameCount", "()J", frame_count},
       {"nodes", "(I)[Lcom/almightylisp/bolt/BoltNode;", nodes},
       {"perform", "(III[B)Z", perform},

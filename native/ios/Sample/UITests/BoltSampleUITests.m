@@ -255,6 +255,37 @@ static const NSTimeInterval patience = 20;
   }
 }
 
+/* Code put where the app looks is taken up while it runs, and the count is where it was. */
+- (void)testTakesUpNewCodeWithItsStateKept {
+  NSString *folder = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+  XCUIApplication *app = [[XCUIApplication alloc] init];
+  app.launchArguments = @[ @"-BoltApp", @"counter", @"-BoltReload", folder ];
+  [app launch];
+  [self waitFor:app.buttons[@"count-button"]];
+  [app.buttons[@"count-button"] tap];
+  [self waitFor:app.staticTexts[@"1"]];
+  NSString *code =
+      @"(in-package #:almighty-bolt-examples/counter)\n"
+       "(defun make-counter ()\n"
+       "  (bolt:session-let ((count 0))\n"
+       "    (lambda ()\n"
+       "      (bolt:safe-area ()\n"
+       "        (bolt:row ()\n"
+       "          (bolt:label (format nil \"~d so far\" count) :id :count)\n"
+       "          (when (bolt:button \"Count\" :id :count-button)\n"
+       "            (incf count)))))))\n"
+       "(almighty-bolt/mobile/c-api:register-app \"counter\" 'make-counter)\n";
+  NSError *error = nil;
+  XCTAssertTrue([code writeToFile:[folder stringByAppendingPathComponent:@"counter.lisp"]
+                       atomically:YES
+                         encoding:NSUTF8StringEncoding
+                            error:&error],
+                @"%@", error);
+  [self waitFor:app.staticTexts[@"1 so far"]];
+  [app.buttons[@"count-button"] tap];
+  [self waitFor:app.staticTexts[@"2 so far"]];
+}
+
 /* A swipe from the left edge. It begins at the very edge: a synthesized drag from further in, even
  * a few points, is not taken by UIKit as coming from the edge. */
 - (void)swipeBack:(XCUIApplication *)app {

@@ -28,6 +28,7 @@ extern void init_bolt_app(cl_object);
   X(host_back, "almighty-bolt/mobile/c-api:host-back") \
   X(host_lifecycle, "almighty-bolt/mobile/c-api:host-lifecycle") \
   X(host_answer, "almighty-bolt/mobile/c-api:host-answer") \
+  X(dev_reload, "almighty-bolt/mobile/c-api:dev-reload") \
   X(host_frame, "almighty-bolt/mobile/c-api:host-frame") \
   X(msl_source, "almighty-bolt/mobile/c-api:msl-source") \
   X(takes_back, "almighty-bolt/mobile/c-api:takes-back") \
@@ -249,4 +250,8 @@ int bolt_a11y_item(bolt_host host, int index, bolt_a11y_node *node) {
 int bolt_a11y_perform(bolt_host host, int id, int action, const char *string) {
   return ecl_to_int(
       cl_funcall(5, fn_a11y_perform, I(host), I(id), I(action), lisp_string(string)));
+}
+
+int bolt_dev_reload(const char *directory) {
+  return ecl_to_int(cl_funcall(2, fn_dev_reload, lisp_string(directory)));
 }

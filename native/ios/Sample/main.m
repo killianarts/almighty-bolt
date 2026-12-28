@@ -90,6 +90,15 @@ static NSArray<NSString *> *appNames(void) {
                     animated:NO];
   }
   [self.window makeKeyAndVisible];
+  /* -BoltReload YES takes the code native/push.sh sends to Documents/reload; -BoltReload <directory>
+   * takes it from there, which a test can write to. */
+  NSString *reload = [NSUserDefaults.standardUserDefaults stringForKey:@"BoltReload"];
+  if (reload && [self.window.rootViewController isKindOfClass:BoltViewController.class]) {
+    if (!reload.isAbsolutePath)
+      reload = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)
+                    .firstObject stringByAppendingPathComponent:@"reload"];
+    ((BoltViewController *)self.window.rootViewController).boltView.reloadDirectory = reload;
+  }
   /* -BoltReplaceWith <name> puts another app's view in this one's place a second on, without closing
    * this one: letting go of it is to close it, or the other cannot open. */
   NSString *next = [NSUserDefaults.standardUserDefaults stringForKey:@"BoltReplaceWith"];

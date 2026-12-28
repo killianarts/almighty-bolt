@@ -28,6 +28,8 @@ object BoltNative {
     external fun lifecycle(host: Int, state: Int)
     external fun answer(host: Int, token: Int, answer: ByteArray?)
 
+    external fun devReload(directory: ByteArray): Int
+
     /** How many frames have been made since the process started. */
     external fun frameCount(): Long
     external fun nodes(host: Int): Array<BoltNode?>

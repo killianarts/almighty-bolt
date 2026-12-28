@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "bolt_mobile.h"
 
@@ -299,6 +300,26 @@ static const bolt_callbacks callbacks = {
 
 static bolt_host host;
 
+/* Where `push` copies what `reload` is to load. */
+static char pushed[] = "/tmp/bolt-push-XXXXXX";
+
+static void push(const char *path) {
+  const char *name = strrchr(path, '/');
+  char to[1024], buffer[4096];
+  size_t length;
+  FILE *in = fopen(path, "r"), *out;
+  snprintf(to, sizeof to, "%s/%s", pushed, name ? name + 1 : path);
+  out = fopen(to, "w");
+  if (!in || !out) {
+    fprintf(stderr, "harness: cannot push %s\n", path);
+    exit(1);
+  }
+  while ((length = fread(buffer, 1, sizeof buffer, in)) > 0)
+    fwrite(buffer, 1, length, out);
+  fclose(in);
+  fclose(out);
+}
+
 static void fail(const char *what, const char *which) {
   fflush(stdout);
   fprintf(stderr, "harness: %s: %s\n", what, which);
@@ -437,6 +458,10 @@ static void command(const char *line) {
   } else if (!strcmp(name, "resize")) {
     sscanf(line, "%*s %d %d %d", &a, &b, &c);
     bolt_host_resize(host, a, b, c);
+  } else if (!strcmp(name, "push")) {
+    push(after(line, 1));
+  } else if (!strcmp(name, "reload")) {
+    printf("reload %d\n", bolt_dev_reload(pushed));
   } else if (!strcmp(name, "destroy")) {
     bolt_host_destroy(host);
   } else if (!strcmp(name, "lifecycle")) {
@@ -456,6 +481,8 @@ int main(int argc, char **argv) {
   instances = calloc(BOLT_INSTANCE_CAPACITY, BOLT_INSTANCE_BYTES);
   if (!bolt_runtime_init(argc, argv))
     fail("the Lisp did not start", "");
+  if (!mkdtemp(pushed))
+    fail("no directory to push to", pushed);
   for (i = 1; i < argc; i++) {
     char line[MAX_TEXT];
     FILE *script = fopen(argv[i], "r");

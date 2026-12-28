@@ -56,6 +56,16 @@ inside the safe area."
           (got (bolt:web-sign-in-dialog :id :web :show (bolt:button "Sign in" :id :web-button)
                                         :url "https://example.com/sign-in" :scheme "boltsample")))))))
 
+(defun make-reloadable ()
+  "An app that the reload tests define again: what it counts is to outlast that."
+  (bolt:session-let ((count 0))
+    (lambda ()
+      (bolt:row ()
+        (bolt:label (format nil "~d" count) :id :count)
+        (when (bolt:button "Count" :id :more)
+          (incf count))))))
+
+(api:register-app "reloadable" 'make-reloadable)
 (api:register-app "panels" 'make-panels)
 (api:register-app "counter" 'counter:make-counter)
 (api:register-app "todo" 'todo:make-todo)

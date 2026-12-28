@@ -28,6 +28,7 @@
            #:host-back
            #:host-lifecycle
            #:host-answer
+           #:dev-reload
            #:host-frame
            #:takes-back
            #:msl-source
@@ -108,9 +109,40 @@ reported."
                                     (app:make-app-instance constructor))
                          :kept-state kept :scale scale))
                   (handle (incf *next-handle*)))
+             ;; The constructor is looked up anew, so that one registered again is the one used.
+             (setf (host:host-rebuild host)
+                   (lambda () (app:make-app-instance (gethash name *apps*))))
              (setf (gethash handle *hosts*) host)
              (host:attach-mobile-host host)
              handle)))))
+
+;;; --- reloading, in a build being worked on ---
+
+(defun load-and-remove (file)
+  "Load the source in FILE and delete it, whether or not it loads: it is not to be tried again. A
+failure is reported. True if it loaded."
+  (unwind-protect
+       (handler-case (progn (load file :verbose nil) t)
+         (error (condition)
+           (format *error-output* "~&almighty-bolt: ~a did not load: ~a~%"
+                   (file-namestring file) condition)
+           (finish-output *error-output*)
+           nil))
+    (delete-file file)))
+
+(define-entry dev-reload (directory) -1
+  ;; The .lisp files in DIRECTORY, in their names' order, and then the open app made again by the
+  ;; new code, with the state its SESSION-LET keeps.
+  ;; What is said of it goes with the errors: a shell's standard output may be something else.
+  (let* ((*standard-output* *error-output*)
+         (loaded (count-if #'load-and-remove
+                           (sort (directory (merge-pathnames
+                                             "*.lisp" (pathname (format nil "~a/" directory))))
+                                 #'string< :key #'file-namestring))))
+    (when (plusp loaded)
+      (loop :for host :being :the :hash-values :of *hosts*
+            :do (host:reload-host host (host:host-rebuild host))))
+    loaded))
 
 (define-entry host-destroy (handle) 0
   (with-host (host handle)

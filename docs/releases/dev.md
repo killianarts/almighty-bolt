@@ -166,6 +166,15 @@ phone's photo library, share sheet, alert, date picker and sign-in sheet, and ar
 `open-file-dialog` is. On a desktop, the photo one is the Open panel for images and the rest return
 NIL. See [the reference](../reference.md#widgets).
 
+### Changing a phone app while it runs
+
+```bash
+native/push.sh ios examples/counter.lisp
+```
+
+A development build in the iOS Simulator or an Android emulator takes new source and keeps its
+`session-let` state. See [the reference](../reference.md#phones-and-touch).
+
 ### Numbers that move
 
 `(bolt:spring :sheet (if open 300 0))` and `(bolt:tween :fade (if shown 1 0))` give a number on its
