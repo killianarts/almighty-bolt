@@ -60,6 +60,8 @@ class BoltView(private val activity: Activity, appName: String) :
         )
         isFocusable = true
         isFocusableInTouchMode = true
+        // Android would otherwise lay a gray highlight over the whole focused view.
+        defaultFocusHighlightEnabled = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         host = BoltNative.create(this, appName.toByteArray(), density)
         holder.addCallback(this)
