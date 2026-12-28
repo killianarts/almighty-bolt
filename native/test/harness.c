@@ -373,8 +373,13 @@ static void command(const char *line) {
     sscanf(line, "%*s %d", &a);
     bolt_host_composition(host, 0, after(line, 2), a, 0);
   } else if (!strcmp(name, "chord")) {
-    bolt_host_key(host, 1, word[0], 8);
-    bolt_host_key(host, 0, word[0], 8);
+#ifdef __APPLE__
+    int shortcut = 8;                   /* Command */
+#else
+    int shortcut = 2;                   /* Control */
+#endif
+    bolt_host_key(host, 1, word[0], shortcut);
+    bolt_host_key(host, 0, word[0], shortcut);
   } else if (!strcmp(name, "set")) {
     char value[32] = "";
     bolt_a11y_node node = find_item(word);

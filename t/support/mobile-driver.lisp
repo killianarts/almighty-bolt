@@ -164,9 +164,10 @@
              (let ((text (rest-after line 1)))
                (api:host-composition handle 1 text (utf16:utf16-length text) 0)))
             ((string= name "chord")
-             (let ((code (char-code (char (second words) 0))))
-               (api:host-key handle 0 code 8)
-               (api:host-key handle 1 code 8)))
+             (let ((code (char-code (char (second words) 0)))
+                   (shortcut #+darwin 8 #-darwin 2))
+               (api:host-key handle 1 code shortcut)
+               (api:host-key handle 0 code shortcut)))
             ((string= name "set")
              (say driver "set ~d"
                   (api:a11y-perform handle (svref (item driver (second words)) 0) 6 (third words))))
