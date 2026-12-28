@@ -23,8 +23,17 @@ deps:
 # Only what others wrote. A design system's own make deps runs this, in the library it has fetched.
 # vend stops on float-features naming a system only DotCL needs (dotcl-float).
 # The converter guide's remedy is to take it out of the vendored .asd and go on.
+# vend also stops on a system it does not know, and here the examples and the tests name
+# almighty-bolt-almighty. Where that is not in vendored/, as in a design system's clone of the library, an
+# empty system stands in for it while vend runs.
 third-party:
-	vend get || { sed -i '' 's/ (:feature :dotcl (:require :dotcl-float))//' vendored/float-features/float-features.asd && vend get; }
+	@stand=; if [ ! -e vendored/almighty-bolt-almighty ]; then \
+	  stand=vendored/almighty-bolt-almighty; mkdir -p $$stand && \
+	  echo '(defsystem "almighty-bolt-almighty")' > $$stand/almighty-bolt-almighty.asd || exit 1; fi; \
+	vend get || { sed -i '' 's/ (:feature :dotcl (:require :dotcl-float))//' vendored/float-features/float-features.asd && vend get; }; \
+	status=$$?; \
+	[ -z "$$stand" ] || { rm $$stand/almighty-bolt-almighty.asd && rmdir $$stand; }; \
+	exit $$status
 
 # Integration and end-to-end tests, the only kind for now: the
 # real operating system, text engine and GPU, and the apps driven by events and replay scripts. No
