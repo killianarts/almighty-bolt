@@ -75,6 +75,10 @@ toasts. It has been tried with pyatspi, not with Orca itself. See [Orca](../refe
 
 #### Input
 
+- A click is no longer lost, or given to another widget, when the pointer moves or leaves the window,
+  or the wheel turns, before the next frame is drawn. The same goes for a secondary press, so its menu
+  opens where the press was.
+
 #### Machine interface
 
 ## Backwards incompatible changes in X.Y

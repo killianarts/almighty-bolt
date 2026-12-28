@@ -568,12 +568,19 @@ over nothing in particular is not, and everything that a widget could use is."
 (defun compute-hot (ui)
   (setf (ui-hot ui) (compute-hot-at ui (ui-pointer-x ui) (ui-pointer-y ui))))
 
+(defun moves-pointer-p (event)
+  "True if EVENT says the pointer is somewhere: a move, its coming or going, or the wheel."
+  (typecase event
+    (core:pointer-event (member (core:pointer-event-kind event) '(:move :enter :leave)))
+    (core:wheel-event t)))
+
 (defun begin-frame-input (ui)
   "Turn the events that have arrived into the input of this frame: where the pointer is, an
 edge for a button that went down or up, the keys, the wheel. At most one change of the
-primary button is taken a frame, and a Tab only when no key was taken before it, so that
-what happened first is seen first; the rest wait for the next frame. Returns true if some
-were left."
+primary button is taken a frame, nothing that moves the pointer after a button went down or
+up, so that the frame finds the pointer where the button changed, and a Tab only when no key
+was taken before it, so that what happened first is seen first; the rest wait for the next
+frame. Returns true if some were left."
   (let ((changed-button nil)
         (queue (ui-queue ui)))
     (setf (ui-pressed ui) nil
@@ -583,6 +590,9 @@ were left."
     (loop
       (when (null queue) (return))
       (let ((event (first queue)))
+        (when (and (or changed-button (ui-secondary-pressed ui))
+                   (moves-pointer-p event))
+          (return))
         (typecase event
           (core:pointer-event
            (let ((x (float (core:pointer-event-x event) 1f0))

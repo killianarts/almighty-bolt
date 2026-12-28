@@ -1123,9 +1123,10 @@ main thread, which GNOME's own title bars need."
         (check "and the frame has the size in points" (and (= (app-instance:context-width context) 400)
                                                           (= (app-instance:context-height context) 300))))
       (check-frame host scale)
-      ;; A desktop may give the window the keyboard a moment after its first frame, which draws
-      ;; another: that is waited for first.
+      ;; A desktop may give the window the keyboard, and then say the pointer is on it, a moment after
+      ;; its first frame, each of which draws another: they are waited for first.
       (wait-for (lambda () (host:host-keyboard-state host)) 2)
+      (sleep 0.5)
       (check "the window makes no frames when nothing is asked" (at-rest-p host))
       (let ((before (get-internal-run-time)))
         (sleep 1.5)

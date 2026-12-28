@@ -71,6 +71,51 @@ and in an autorelease pool."
     (click screen :count-button)
     (assert-equal "2" (text-in screen :count))))
 
+;;; A window draws when it can, so several events arrive between two frames: these go to the app with
+;;; no frame drawn after each, as the helpers that work a screen draw one.
+
+(defun arrive (screen kind x y &key button (buttons 0))
+  "An event of the pointer at X, Y that arrives with no frame drawn after it."
+  (core:handle-event (screen-app screen)
+                     (core:make-pointer-event :timestamp 0 :kind kind :x (float x 1d0) :y (float y 1d0)
+                                              :button button :buttons buttons
+                                              :click-count (if button 1 0))))
+
+(defun frames-drawn (screen)
+  "The frames the app asks for, to take what has arrived."
+  (dotimes (i 4)
+    (draw screen)))
+
+(define-test a-click-counts-though-the-pointer-moves-on-before-the-next-frame ()
+  (let ((screen (show 'counter:make-counter)))
+    (multiple-value-bind (x y width height) (core:lookup-target (screen-app screen) :count-button)
+      (let ((px (+ x (/ width 2)))
+            (py (+ y (/ height 2))))
+        (flet ((click-and-then (next)
+                 (arrive screen :move px py)
+                 (arrive screen :down px py :button 0 :buttons 1)
+                 (arrive screen :up px py :button 0)
+                 (funcall next)
+                 (frames-drawn screen)
+                 (text-in screen :count)))
+          (assert-equal "1" (click-and-then (lambda () (arrive screen :move 300 25))))
+          (assert-equal "2" (click-and-then (lambda () (arrive screen :leave 300 25))))
+          (assert-equal "3" (click-and-then
+                             (lambda ()
+                               (core:handle-event (screen-app screen)
+                                                  (core:make-wheel-event :timestamp 0 :x 300d0 :y 25d0
+                                                                         :dy 1d0))))))
+        ;; The press is the button's too, when the pointer has left it by the frame: coming back and
+        ;; letting go there is a click.
+        (arrive screen :move px py)
+        (arrive screen :down px py :button 0 :buttons 1)
+        (arrive screen :move 300 25 :buttons 1)
+        (frames-drawn screen)
+        (arrive screen :move px py :buttons 1)
+        (arrive screen :up px py :button 0)
+        (frames-drawn screen)
+        (assert-equal "4" (text-in screen :count))))))
+
 (define-test the-counter-made-again-by-new-code-keeps-its-count ()
   (let ((screen (show 'counter:make-counter)))
     (click screen :count-button)
@@ -382,6 +427,19 @@ its presses, a label outside the area, and what was chosen last."
                     (subseq (s:node-bounds (menu-of screen)) 0 2)))
     (m:click session :role :menu-item :name "Copy")
     (assert-equal "Copy" (s:node-name (node-of screen :last)))))
+
+(define-test a-secondary-press-opens-its-menu-where-it-was-though-the-pointer-moves-on ()
+  (let ((screen (show 'make-actions)))
+    (destructuring-bind (x y w h) (s:node-bounds (node-of screen :inside))
+      (let ((px (+ x (/ w 2)))
+            (py (+ y (/ h 2))))
+        (arrive screen :move px py)
+        (arrive screen :down px py :button 1 :buttons 2)
+        (arrive screen :up px py :button 1)
+        (arrive screen :move 300 25)
+        (frames-drawn screen)
+        (assert-equal '("Cut" "Copy" "Paste") (menu-rows screen))
+        (assert-equal (list px py) (subseq (s:node-bounds (menu-of screen)) 0 2))))))
 
 #+darwin                                ; elsewhere a press with Control down is a press
 

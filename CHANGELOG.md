@@ -29,6 +29,8 @@ are not listed.
 - On Linux, a click in the space that wide tracking leaves between letters goes to the nearer caret, where it could go several characters on ([notes](docs/releases/dev.md#text)).
 - On Linux, a line with a return or a line or paragraph separator in it keeps the text after it, and a line break in a line has no width, as on macOS ([notes](docs/releases/dev.md#text)).
 - On Linux, text can be measured and fonts loaded on any thread while another is using the text engine, which could corrupt memory ([notes](docs/releases/dev.md#text)).
+- A click is no longer lost, or given to another widget, when the pointer moves on before the next
+  frame is drawn ([notes](docs/releases/dev.md#input)).
 
 ### Security
 
