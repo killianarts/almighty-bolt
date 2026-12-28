@@ -127,6 +127,8 @@
                                  (rest-after line 3) 0 0))
             ((string= name "frame") (frames driver))
             ((string= name "dump") (dump driver))
+            ((string= name "takes-back")
+             (say driver "takes-back ~d" (api:takes-back handle)))
             ((string= name "tap")
              (let* ((item (item driver (rest-after line 1)))
                     (x (+ (svref item 6) (/ (svref item 8) 2)))

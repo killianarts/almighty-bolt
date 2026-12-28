@@ -505,6 +505,9 @@ and placed as SPEC says. What is described until CLOSE-FLOAT is inside it. Retur
 box that was open, which CLOSE-FLOAT is given back."
   (let ((box (box:reset-box (next-box ui) kind))
         (open (ui-parent ui)))
+    ;; What closes when it is pressed outside of closes on back too.
+    (when (and (member kind '(:catcher :scrim)) (ui-context ui))
+      (setf (core:context-takes-back-p (ui-context ui)) t))
     (setf (box:box-id box) id
           (box:box-data box) spec
           (box:box-inert box) (plusp (ui-inert ui))
@@ -527,7 +530,8 @@ box that was open, which CLOSE-FLOAT is given back."
 something described says so (an editable text with the keyboard, a canvas that paints a caret)."
   (when context
     (setf (core:context-text-input-p context) nil
-          (core:context-input-traits context) nil))
+          (core:context-input-traits context) nil
+          (core:context-takes-back-p context) nil))
   (setf (ui-context ui) context
         (ui-count ui) 0
         (ui-build-stamp ui) (1+ (ui-build-stamp ui))

@@ -140,6 +140,10 @@ void bolt_host_composition(bolt_host host, int kind, const char *string, int sel
 /* The system's back gesture. phase: 0 began, 1 changed, 2 committed, 3 cancelled. edge: 0 left,
  * 1 right. */
 void bolt_host_back_gesture(bolt_host host, int phase, float progress, int edge);
+/* Whether the frame last made would take the back gesture. Where it would not, the shell is to leave
+ * the gesture to the system (Android: unregister its callback, so that the system shows where back
+ * leads). */
+int bolt_host_takes_back(bolt_host host);
 /* 0 foreground, 1 background, 2 inactive, 3 memory warning, 4 terminate. */
 void bolt_host_lifecycle(bolt_host host, int state);
 /* The answer to choose_file: the path, or NULL if the person cancelled. */

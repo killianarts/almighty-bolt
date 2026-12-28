@@ -362,6 +362,8 @@ static void command(const char *line) {
   } else if (!strcmp(name, "traits")) {
     sscanf(line, "%*s %*s %d", &a);
     bolt_host_set_traits(host, !strcmp(word, "dark"), a / 100.0f, 0, 0);
+  } else if (!strcmp(name, "takes-back")) {
+    printf("takes-back %d\n", bolt_host_takes_back(host));
   } else if (!strcmp(name, "back")) {
     bolt_host_back_gesture(host, 2, 1, 0);
   } else if (!strcmp(name, "compose") || !strcmp(name, "commit")) {

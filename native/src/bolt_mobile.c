@@ -158,6 +158,10 @@ const char *bolt_msl_source(void) {
   return source;
 }
 
+int bolt_host_takes_back(bolt_host host) {
+  return ecl_to_int(cl_funcall(2, api("takes-back"), I(host)));
+}
+
 uint64_t bolt_host_frame_hash(bolt_host host) {
   return ecl_to_uint64_t(cl_funcall(2, api("frame-hash"), I(host)));
 }

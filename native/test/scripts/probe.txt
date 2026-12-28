@@ -10,8 +10,15 @@ tap Buzz
 frame
 tap Choose
 frame
+takes-back
 chosen /tmp/notes/café.md
 frame
 dump
+takes-back
+back
+frame
+dump
+frame
+takes-back
 lifecycle memory-warning
 frame

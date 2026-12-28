@@ -83,6 +83,7 @@
            #:context-high-contrast-p
            #:context-scroll-physics
            #:context-input-traits
+           #:context-takes-back-p
            #:input-traits
            #:make-input-traits
            #:input-traits-keyboard-type
@@ -292,6 +293,9 @@ within the frame. REQUESTER is what REQUEST-FRAME calls; the host replaces it."
   (scroll-physics :ios :type (member :ios :android))
   ;; What the software keyboard should be while something takes text, an INPUT-TRAITS, or NIL.
   (input-traits nil)
+  ;; Whether the frame last built would take the system's back gesture: the app asked for it, or
+  ;; something floats that it closes. A shell that shows where back leads needs to know before.
+  (takes-back-p nil :type boolean)
   ;; The haptics asked for and not yet played, newest first (CONTEXT-HAPTIC): a host with no
   ;; hardware of its own keeps them here.
   (haptics '() :type list)

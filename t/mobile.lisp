@@ -508,6 +508,27 @@ and cut off, is in the display list too.)"
       (back)
       (assert-equal "shut 1" (said phone :state)))))
 
+(define-test a-frame-says-whether-it-would-take-the-back-gesture ()
+  (let* ((depth 0)
+         (asking nil)
+         (phone (hold (lambda ()
+                        (lambda ()
+                          (column ()
+                            (label (format nil "~d" depth) :id :state)
+                            (when (and (plusp depth) (back-pressed)) (decf depth))
+                            (dialog (:id :ask :open asking :title "Ask") (label "?" :id :q))))))))
+    (flet ((takes ()
+             (on (phone) (draw (phone-screen phone)))
+             (core:context-takes-back-p (context phone))))
+      (assert-false (takes))
+      (setf depth 1)
+      (assert-true (takes))
+      (send phone (core:make-back-gesture-event :timestamp (the-time phone) :phase :committed))
+      (assert-false (takes))
+      (assert-equal "0" (said phone :state))
+      (setf asking t)
+      (assert-true (takes)))))
+
 ;;; --- numbers that move ---
 
 (define-test a-spring-and-a-tween-arrive-and-rest-and-jump-for-less-motion ()

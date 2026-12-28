@@ -28,6 +28,7 @@
            #:host-lifecycle
            #:host-file-chosen
            #:host-frame
+           #:takes-back
            #:msl-source
            #:frame-hash
            #:a11y-sync
@@ -200,6 +201,10 @@ reported."
         (clock:with-time-source ((lambda () timestamp))
           (if (mobile:frame host) 1 0))
         (if (mobile:frame host) 1 0))))
+
+(define-entry takes-back (handle) 0
+  (with-host (host handle)
+    (if (app-instance:context-takes-back-p (host:host-context host)) 1 0)))
 
 (define-entry msl-source () ""
   metal-shader:+shader-source+)

@@ -28,6 +28,9 @@ inside the safe area."
                      (path (bolt:open-file-dialog :id :file :show show :types '("txt" "md"))))
                 (when path
                   (setf chosen (namestring path))))
+              ;; Back forgets the file, and is the system's while there is none.
+              (when (and (string/= chosen "none") (bolt:back-pressed))
+                (setf chosen "none"))
               (bolt:label chosen :id :chosen)
               (bolt:paragraph "Milk 🥛 and eggs, bread and butter, apples and pears and a bag of flour."
                               :id :long))))))))

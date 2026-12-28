@@ -87,6 +87,10 @@ a list behave as the system's do. New for a phone's screen:
     (when (bolt:back-pressed) (go-back))))
 ```
 
+`back-pressed` and `back-gesture` take the system's back in any frame that calls them, so call them
+only where there is somewhere to go back to: Android leaves the app as usual from a screen that does
+not.
+
 `safe-area` keeps its child clear of the status bar, the home indicator and the software keyboard.
 The themes' fonts follow the text size the person has set. A canvas given `:multi-touch t` is told of
 every finger. A style can override `paint-overscroll`, and `style-metric` has `:min-touch-target`

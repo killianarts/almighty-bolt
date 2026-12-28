@@ -340,7 +340,7 @@
                 #:context-reduced-motion-p
                 #:context-high-contrast-p
                 #:context-scroll-physics
-                #:context-input-traits
+                #:context-input-traits #:context-takes-back-p
                 #:input-traits
                 #:make-input-traits
                 #:input-traits-keyboard-type
@@ -756,7 +756,7 @@
            #:context-reduced-motion-p
            #:context-high-contrast-p
            #:context-scroll-physics
-           #:context-input-traits
+           #:context-input-traits #:context-takes-back-p
            #:input-traits
            #:make-input-traits
            #:input-traits-keyboard-type

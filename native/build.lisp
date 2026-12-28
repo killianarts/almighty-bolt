@@ -69,6 +69,14 @@
           (out (uiop:ensure-directory-pathname
                 (merge-pathnames (setting "BOLT_OUT" "build/mobile/") (uiop:getcwd)))))
       (ensure-directories-exist out)
+      ;; Compiled from nothing each time, into a directory of the build's own: ECL's ASDF takes a file
+      ;; for current though a structure it was compiled against has since changed.
+      (let ((fresh (merge-pathnames "fasl/" out)))
+        (uiop:delete-directory-tree fresh :validate (lambda (path) (search "fasl" (namestring path)))
+                                          :if-does-not-exist :ignore)
+        (asdf:initialize-output-translations
+         (list :output-translations (list t (merge-pathnames "**/*.*" fresh))
+               :ignore-inherited-configuration)))
       ;; Loaded first: ASDF's ECL builds the objects of a file without loading the ones before it.
       (asdf:load-system system)
       (if target

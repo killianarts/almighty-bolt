@@ -1017,6 +1017,15 @@ in points.
 **Back.** `(bolt:back-pressed)` is true in the frame the system's back gesture or button goes
 through. A dialog or a menu that is open takes it first, as it takes Escape.
 `(bolt:back-gesture)` gives the gesture as it goes (phase, progress and edge).
+A frame that calls either takes the gesture, so ask only where there is somewhere to go back to:
+
+```lisp
+(when (and (cdr screens) (bolt:back-pressed))
+  (pop screens))
+```
+
+Where a frame does not ask and nothing floats, the shell leaves back to the system (in C,
+`bolt_host_takes_back`).
 
 **The software keyboard.** A text field says which keyboard it wants with `:keyboard` and what the
 return key says with `:return-key`; `:autocorrect nil` turns correction off, and `:secure t` makes a

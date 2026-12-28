@@ -123,7 +123,9 @@ going at once then."
 (defun back-gesture ()
   "What the system's back gesture did in this frame, as three values: its phase (:began, :changed,
 :committed or :cancelled), how far it has come (0 to 1) and the edge it came from (:left or :right);
-NIL if nothing. For an interface that moves with the finger."
+NIL if nothing. For an interface that moves with the finger. Asking takes the gesture, as for
+BACK-PRESSED."
+  (setf (core:context-takes-back-p (ui:ui-context ui:*ui*)) t)
   (let ((event (ui:ui-back ui:*ui*)))
     (when event
       (values (core:back-gesture-event-phase event)
@@ -132,8 +134,13 @@ NIL if nothing. For an interface that moves with the finger."
 
 (defun back-pressed ()
   "True once, in the frame the system's back gesture or button goes through: go back a screen. While
-something floats (a menu, a dialog) that takes it instead, as it takes Escape."
-  (let* ((ui ui:*ui*)
+something floats (a menu, a dialog) that takes it instead, as it takes Escape.
+
+Asking says that the app takes back, so ask only where there is somewhere to go back to, as in
+(when (and (cdr screens) (back-pressed)) (pop screens)): where a frame does not ask, Android leaves
+the app as it does any other."
+  (let* ((ui (progn (setf (core:context-takes-back-p (ui:ui-context ui:*ui*)) t)
+                    ui:*ui*))
          (key (ui:ui-back-key ui)))
     (when (and key
                (member key (ui:ui-keys ui) :test #'eq)
