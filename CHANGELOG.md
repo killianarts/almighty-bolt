@@ -14,45 +14,56 @@ are not listed.
 
 ### Added
 
-- `*ok-color*` in `almighty-bolt-gui-designer`: the color of the dot that says the code fits the view, for a tool that shows the designer's parts in a theme of its own.
-- A styling protocol: a style is a CLOS object that draws the widgets. `define-style` (class and registration in one line), `register-style`, `unregister-style`, `find-style`, `style-names`, `invalidate-styles`, `style-metric`, the class `widget-style`, about 30 `paint-*` functions to give methods to, and a new `:style` theme setting (`+widget-styles+`, read with `theme-style`), which the theme designer has a picker for. A plain `defmethod` shows in open windows at once ([notes](docs/releases/dev.md#design-systems-are-projects-of-their-own)).
-- `set-window-themes` and `window-theme`: which themes windows are drawn in, light and dark. `no-window-theme` is the error of opening a window with none.
-- `almighty-bolt/test-support/style-checks`: what every style and theme has to do, checked, for a design system's tests; and `almighty-bolt/test-support/screen`, an app worked and read with no window.
-- `app-pane` takes `:theme`, what the app in it is drawn in.
-- `push-rounded-gradient`: a rounded rectangle that goes from one color to another, top to bottom, on Metal and Direct3D 11.
-- Unified procedural fill pattern primitive `push-pattern` (`+fill-patterns+`: `:pinstripe`, `:diagonal-stripe`, `:checkerboard`, `:dots`, `:crosshatch`) in both Metal and Direct3D 11 shaders, plus pre-cropped 9-slice image helpers (`make-nine-slice`, `nine-slice-p`, `push-nine-slice`, `context-push-nine-slice`).
-- The scrollbar of a `scroll`, a `lazy-list` and a `list-box` can be dragged by its thumb, and a press on its track moves by a windowful, in every style.
-- Style hooks for what scrolls: `paint-scroll-edges` (what is drawn where the content goes on past an edge), `style-scrollbar-track` and `scrollbar-thumb` (where the thumb is, for drawing it and for dragging it), the `:scrollbar-room` metric (the width kept for the bar), `style-button-text` (the colour of the words in a pressable that looks like a button or is a toggle that is on), and `:state` for `paint-scrollbar`.
-- Theme settings that a style may draw by (editable in the theme designer and the inspector): `:border-width`, `:shadow-style` (`:none`, `:soft`, `:hard`, `:stipple`), `:focus-style` (`:ring`, `:glow`, `:marquee`, `:brackets`), `:caret-style` (`:bar`, `:thick`, `:block`), and `:surface-pattern` (`:solid`, `:pinstripe`, `:checkerboard`, `:dots`, `:crosshatch`).
-- Style hooks `style-pressable-text` (the color of the words in a plain pressable, or one of the app's own color) and `style-divider-color` (that of a dashed or thick divider given none).
-- `image` takes `:tint :foreground`, the color that a label beside it would have.
-- The caret of a text field, a combo box, a text area and a code view blinks, in every style: it shows from when it comes, moves or its text changes, for 530 ms, and then goes and comes back. A window asks for about two frames a second for it (`request-frame-at` in `almighty-bolt/internals`) and is idle between them.
-- Style hooks for where words go and how tall things are: `style-text-shift` (how far the words or the icon of a button, the words of a dropdown, a menu button, a segment, a tab, a check box, a radio or a switch, or what is in a pressable, are drawn from where they would be), the `:tab-padding-y` and `:plain-dropdown-room` metrics, and `:context` for `paint-field-chrome` (which of `:text-field`, `:combo-box`, `:text-area`, `:code-view` and `:list-box` it is drawing).
-- `divider` takes `:dash`, a number or `(dash gap)` as a panel's `:border-dash`, for a dashed or dotted rule: to quarter points, as a dashed stroke's; a gap that comes to nothing, or more than 4096 dashes, is drawn solid.
-- `text-field` takes `:align :center`, which puts text shorter than the field, and its placeholder, in its middle.
-- `checkbox` takes `:style :tick`: checked, the box is filled with the theme's accent and has a tick in it, dim when it is disabled, with the theme's corners.
-
 ### Changed
-
-- **Breaking:** the library has no theme and no look of its own. A design system is loaded with it: `almighty-bolt-almighty`, `-aqua`, `-system-6`, `-genera` or `-prototype`, each a project of its own. With none, opening a window is an error that says so ([notes](docs/releases/dev.md#design-systems-are-projects-of-their-own)).
-- **Breaking:** `define-theme` and `make-theme` have no base unless they are given one (it was `:dark`). A theme with none has to give `:background`, `:text`, `:accent` and `:style`.
-- **Breaking:** `app-pane`'s `:appearance` is `:light` or `:dark`, and no longer the name of a theme: that is `:theme`. The canvas of the GUI designer's parts takes `:theme` for `:appearance`.
-- The widget gallery's dropdown has every theme that is loaded, and the theme designer starts from any of them.
-- `make deps` also puts `almighty-bolt-almighty` in `vendored/`, for the examples, the designers and the tests, and needs `vend` 0.4 or later. The README says how to fetch the library and a design system into an app with `vend get`.
 
 ### Deprecated
 
 ### Removed
 
-- **Breaking:** the themes `:dark` and `:light`, and the flat look they were drawn in. The nearest are `:almighty-dark` and `:almighty`, or `:prototype` and `:prototype-paper` for a flat one ([notes](docs/releases/dev.md#design-systems-are-projects-of-their-own)).
-- The studio (`apps/studio`, the system `almighty-bolt-studio`), with `make studio-shots` and `make studio-smoke`: it is a tool of its own now, in the repository `almighty-bolt-studio`. The GUI designer, the theme designer and the bridge to Emacs stay ([notes](docs/releases/dev.md#the-studio-is-a-tool-of-its-own)).
+### Fixed
+
+### Security
+
+## [0.4.0] - 2026-12-28
+
+### Added
+
+- `*ok-color*` in `almighty-bolt-gui-designer`: the color of the dot that says the code fits the view, for a tool that shows the designer's parts in a theme of its own ([0.4](docs/releases/0.4.md#gui-designer)).
+- A styling protocol: a style is a CLOS object that draws the widgets. `define-style` (class and registration in one line), `register-style`, `unregister-style`, `find-style`, `style-names`, `invalidate-styles`, `style-metric`, the class `widget-style`, about 30 `paint-*` functions to give methods to, and a new `:style` theme setting (`+widget-styles+`, read with `theme-style`), which the theme designer has a picker for. A plain `defmethod` shows in open windows at once ([0.4](docs/releases/0.4.md#styles-of-your-own)).
+- `set-window-themes` and `window-theme`: which themes windows are drawn in, light and dark. `no-window-theme` is the error of opening a window with none ([0.4](docs/releases/0.4.md#design-systems)).
+- `almighty-bolt/test-support/style-checks`: what every style and theme has to do, checked, for a design system's tests; and `almighty-bolt/test-support/screen`, an app worked and read with no window ([0.4](docs/releases/0.4.md#styles-of-your-own)).
+- `app-pane` takes `:theme`, what the app in it is drawn in ([0.4](docs/releases/0.4.md#widgets)).
+- `push-rounded-gradient`: a rounded rectangle that goes from one color to another, top to bottom, on Metal and Direct3D 11 ([0.4](docs/releases/0.4.md#gradients-patterns-and-9-slice-images)).
+- Unified procedural fill pattern primitive `push-pattern` (`+fill-patterns+`: `:pinstripe`, `:diagonal-stripe`, `:checkerboard`, `:dots`, `:crosshatch`) in both Metal and Direct3D 11 shaders, plus pre-cropped 9-slice image helpers (`make-nine-slice`, `nine-slice-p`, `push-nine-slice`, `context-push-nine-slice`) ([0.4](docs/releases/0.4.md#gradients-patterns-and-9-slice-images)).
+- The scrollbar of a `scroll`, a `lazy-list` and a `list-box` can be dragged by its thumb, and a press on its track moves by a windowful, in every style ([0.4](docs/releases/0.4.md#scrollbars)).
+- Style hooks for what scrolls: `paint-scroll-edges` (what is drawn where the content goes on past an edge), `style-scrollbar-track` and `scrollbar-thumb` (where the thumb is, for drawing it and for dragging it), the `:scrollbar-room` metric (the width kept for the bar), `style-button-text` (the colour of the words in a pressable that looks like a button or is a toggle that is on), and `:state` for `paint-scrollbar` ([0.4](docs/releases/0.4.md#styles-of-your-own)).
+- Theme settings that a style may draw by (editable in the theme designer and the inspector): `:border-width`, `:shadow-style` (`:none`, `:soft`, `:hard`, `:stipple`), `:focus-style` (`:ring`, `:glow`, `:marquee`, `:brackets`), `:caret-style` (`:bar`, `:thick`, `:block`), and `:surface-pattern` (`:solid`, `:pinstripe`, `:checkerboard`, `:dots`, `:crosshatch`) ([0.4](docs/releases/0.4.md#styles-of-your-own)).
+- Style hooks `style-pressable-text` (the color of the words in a plain pressable, or one of the app's own color) and `style-divider-color` (that of a dashed or thick divider given none) ([0.4](docs/releases/0.4.md#styles-of-your-own)).
+- `image` takes `:tint :foreground`, the color that a label beside it would have ([0.4](docs/releases/0.4.md#widgets)).
+- The caret of a text field, a combo box, a text area and a code view blinks, in every style: it shows from when it comes, moves or its text changes, for 530 ms, and then goes and comes back. A window asks for about two frames a second for it (`request-frame-at` in `almighty-bolt/internals`) and is idle between them ([0.4](docs/releases/0.4.md#widgets)).
+- Style hooks for where words go and how tall things are: `style-text-shift` (how far the words or the icon of a button, the words of a dropdown, a menu button, a segment, a tab, a check box, a radio or a switch, or what is in a pressable, are drawn from where they would be), the `:tab-padding-y` and `:plain-dropdown-room` metrics, and `:context` for `paint-field-chrome` (which of `:text-field`, `:combo-box`, `:text-area`, `:code-view` and `:list-box` it is drawing) ([0.4](docs/releases/0.4.md#styles-of-your-own)).
+- `with-alpha`: a color with another alpha ([0.4](docs/releases/0.4.md#gradients-patterns-and-9-slice-images)).
+- `divider` takes `:dash`, a number or `(dash gap)` as a panel's `:border-dash`, for a dashed or dotted rule: to quarter points, as a dashed stroke's; a gap that comes to nothing, or more than 4096 dashes, is drawn solid ([0.4](docs/releases/0.4.md#widgets)).
+- `text-field` takes `:align :center`, which puts text shorter than the field, and its placeholder, in its middle ([0.4](docs/releases/0.4.md#widgets)).
+- `checkbox` takes `:style :tick`: checked, the box is filled with the theme's accent and has a tick in it, dim when it is disabled, with the theme's corners ([0.4](docs/releases/0.4.md#widgets)).
+
+### Changed
+
+- **Breaking:** the library has no theme and no look of its own. A design system is loaded with it: `almighty-bolt-almighty`, `-aqua`, `-system-6`, `-genera` or `-prototype`, each a project of its own. With none, opening a window is an error that says so ([0.4](docs/releases/0.4.md#moving-an-app-from-03)).
+- **Breaking:** `define-theme` and `make-theme` have no base unless they are given one (it was `:dark`). A theme with none has to give `:background`, `:text`, `:accent` and `:style` ([0.4](docs/releases/0.4.md#moving-an-app-from-03)).
+- **Breaking:** the canvas of the GUI designer's parts, in a tool that shows them, takes `:theme` for `:appearance` ([0.4](docs/releases/0.4.md#the-theme-of-the-gui-designers-canvas)).
+- The widget gallery's dropdown has every theme that is loaded, and the theme designer starts from any of them ([0.4](docs/releases/0.4.md#design-systems)).
+- `make deps` also puts `almighty-bolt-almighty` in `vendored/`, for the examples, the designers and the tests, and needs `vend` 0.4 or later. The README says how to fetch the library and a design system into an app with `vend get` ([0.4](docs/releases/0.4.md#fetching-the-library-with-vend)).
+
+### Removed
+
+- **Breaking:** the themes `:dark` and `:light`, and the flat look they were drawn in. The nearest are `:almighty-dark` and `:almighty`, or `:prototype` and `:prototype-paper` for a flat one ([0.4](docs/releases/0.4.md#moving-an-app-from-03)).
+- **Breaking:** the studio (`apps/studio`, the system `almighty-bolt-studio`), with `make studio-shots` and `make studio-smoke`: it is a tool of its own now, in the repository `almighty-bolt-studio`. The GUI designer, the theme designer and the bridge to Emacs stay ([0.4](docs/releases/0.4.md#the-studio-is-a-tool-of-its-own)).
 
 ### Fixed
 
-- The words of a `tree`'s selected row are in the theme's button text colour, as a `list-box`'s are, and so are words given no `:color` in a `pressable` that is `:selected` and has no `:selected-color`. A tree with `:row` still draws its own.
-- What is stretched across a `scroll` or a `lazy-list` (or as wide as it) no longer goes under its bar while not all of it shows: it is laid out narrower by the room the bar needs, and the bar is beside it. A `scroll` that nothing limits the width of has the bar's room beside what is inside. A scroll that is turned lays out once, at the width it had, and the text in it is not broken into lines again.
-
-### Security
+- The words of a `tree`'s selected row are in the theme's button text colour, as a `list-box`'s are, and so are words given no `:color` in a `pressable` that is `:selected` and has no `:selected-color`. A tree with `:row` still draws its own ([0.4](docs/releases/0.4.md#bug-fixes)).
+- What is stretched across a `scroll` or a `lazy-list` (or as wide as it) no longer goes under its bar while not all of it shows: it is laid out narrower by the room the bar needs, and the bar is beside it. A `scroll` that nothing limits the width of has the bar's room beside what is inside. A scroll that is turned lays out once, at the width it had, and the text in it is not broken into lines again ([0.4](docs/releases/0.4.md#bug-fixes)).
 
 ## [0.3.0] - 2026-12-15
 
@@ -275,7 +286,8 @@ are not listed.
 - `state` reads a kept variable of the open app from the REPL.
 - Agents and tests: a semantic tree of the screen, a machine interface to work an app by name (`almighty-bolt/machine`), and an opt-in MCP server for the open app (`almighty-bolt/mcp`) ([0.1](docs/releases/0.1.md#the-screen-as-a-tree-and-a-machine-interface)).
 
-[Unreleased]: https://github.com/killianarts/almighty-bolt/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/killianarts/almighty-bolt/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/killianarts/almighty-bolt/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/killianarts/almighty-bolt/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/killianarts/almighty-bolt/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/killianarts/almighty-bolt/releases/tag/v0.1.0

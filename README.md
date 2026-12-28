@@ -5,7 +5,7 @@ cross-platform GUIs as simple as possible without sacrificing performance or
 memory efficiency. Building and understanding interfaces is far easier than in
 other frameworks like McClim, Flutter, GPUI, React, etc.
 
-**Status:** 0.3. macOS (Apple silicon is what it is tested on) and Windows 11
+**Status:** 0.4. macOS (Apple silicon is what it is tested on) and Windows 11
 on ARM64 and x64; SBCL only. Design systems to choose from, dark and light
 as the system is, and themes of your own. Has an MCP interface.
 Linux support is planned.

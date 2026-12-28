@@ -1,5 +1,5 @@
 (defsystem "almighty-bolt-gui-designer"
-  :version "0.3.0"
+  :version "0.4.0"
   :description "A GUI designer for almighty-bolt: a view made of widgets, drawn as it will look, to be built by placing widgets instead of writing code"
   :author "Micah Killian"
   :maintainer "Micah Killian <micah@almightylisp.com>"
