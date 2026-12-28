@@ -27,6 +27,7 @@
            #:scrollbar-thumb
            #:+thumb-size+
            #:paint-scroll-edges
+           #:paint-overscroll
            ;; The chrome protocol generic functions.
            #:paint-background
            #:paint-focus
@@ -224,7 +225,8 @@ plain hairline is PAINT-DIVIDER's to draw."))
 :scrollbar-inset, how wide the scrollbar is, in from the right edge, where a press is the bar's;
 :scrollbar-room, how much of the width of a scroll container or lazy list is kept for the bar and the
 gap before it; :focus-outset; :tab-padding-y, the room above the words of a tab and below them;
-:plain-dropdown-room, how much taller a plain dropdown is than its words."))
+:plain-dropdown-room, how much taller a plain dropdown is than its words; :min-touch-target, how
+large a control is to a finger, however small it is drawn (48 at least on Android)."))
 
 (defgeneric style-text-shift (style widget &key variant state selected open color)
   (:generic-function-class style-generic-function)
@@ -334,6 +336,11 @@ thumb is drawn where SCROLLBAR-THUMB says, which is where a press finds it."))
 or a list box without its scrollbar, goes on past its top edge (ABOVE) or its bottom edge (BELOW). It
 is drawn over what is inside. A style that does not define it draws nothing."))
 
+(defgeneric paint-overscroll (style canvas x y w h stretch)
+  (:generic-function-class style-generic-function)
+  (:documentation "Say that a finger pulls what shows in X, Y, W by H past an end, as Android does: STRETCH
+is how far, a share of H from 0 to 1, negative past the top. It is drawn over what is inside."))
+
 (defgeneric paint-list-row-chrome (style canvas x y w h &key index selected)
   (:generic-function-class style-generic-function)
   (:documentation "Draw a list-box row's background. Returns the row's text colour."))
@@ -401,7 +408,8 @@ is drawn over what is inside. A style that does not define it draws nothing."))
     (:scrollbar-room 12f0)
     (:focus-outset 2f0)
     (:tab-padding-y (theme:theme-button-padding-y (theme:current-theme)))
-    (:plain-dropdown-room 4f0)))
+    (:plain-dropdown-room 4f0)
+    (:min-touch-target 44f0)))
 
 (defmethod style-text-shift ((style widget-style) widget &key variant state selected open color)
   (declare (ignore widget variant state selected open color))
@@ -424,6 +432,11 @@ is drawn over what is inside. A style that does not define it draws nothing."))
 (defmethod paint-scroll-edges ((style widget-style) canvas x y w h &key above below)
   (declare (ignore canvas x y w h above below))
   nil)
+
+(defmethod paint-overscroll ((style widget-style) canvas x y w h stretch)
+  (let ((band (min 48f0 (* (abs stretch) h 0.5f0))))
+    (core:push-rect canvas x (if (minusp stretch) y (- (+ y h) band)) w band
+                    (theme:theme-selection (theme:current-theme)))))
 
 (defmethod paint-scrim ((style widget-style) canvas x y w h)
   (core:push-rect canvas x y w h (theme:theme-scrim (theme:current-theme))))

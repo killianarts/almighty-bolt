@@ -123,7 +123,36 @@
                 #:scale-event-scale
                 #:focus-event
                 #:make-focus-event
-                #:focus-event-focused-p)
+                #:focus-event-focused-p
+                #:touch-event
+                #:make-touch-event
+                #:touch-event-id
+                #:touch-event-kind
+                #:touch-event-x
+                #:touch-event-y
+                #:touch-event-pointer-kind
+                #:touch-event-pressure
+                #:insets-event
+                #:make-insets-event
+                #:insets-event-top
+                #:insets-event-right
+                #:insets-event-bottom
+                #:insets-event-left
+                #:insets-event-keyboard
+                #:trait-event
+                #:make-trait-event
+                #:trait-event-appearance
+                #:trait-event-font-scale
+                #:trait-event-reduced-motion-p
+                #:trait-event-high-contrast-p
+                #:back-gesture-event
+                #:make-back-gesture-event
+                #:back-gesture-event-phase
+                #:back-gesture-event-progress
+                #:back-gesture-event-edge
+                #:lifecycle-event
+                #:make-lifecycle-event
+                #:lifecycle-event-state)
   (:import-from #:almighty-bolt/stats
                 #:percentile
                 #:median
@@ -297,6 +326,25 @@
                 #:context-theme
                 #:context-cursor
                 #:context-window
+                #:context-safe-area
+                #:context-keyboard-inset
+                #:context-font-scale
+                #:context-reduced-motion-p
+                #:context-high-contrast-p
+                #:context-scroll-physics
+                #:context-input-traits
+                #:input-traits
+                #:make-input-traits
+                #:input-traits-keyboard-type
+                #:input-traits-return-key
+                #:input-traits-secure-p
+                #:input-traits-autocorrect-p
+                #:input-traits-text
+                #:input-traits-selection-start
+                #:input-traits-selection-end
+                #:context-haptic
+                #:context-haptics
+                #:apply-environment-event
                 #:+cursors+)
   (:import-from #:almighty-bolt/kept
                 #:session-let
@@ -495,6 +543,35 @@
            #:focus-event
            #:make-focus-event
            #:focus-event-focused-p
+           #:touch-event
+           #:make-touch-event
+           #:touch-event-id
+           #:touch-event-kind
+           #:touch-event-x
+           #:touch-event-y
+           #:touch-event-pointer-kind
+           #:touch-event-pressure
+           #:insets-event
+           #:make-insets-event
+           #:insets-event-top
+           #:insets-event-right
+           #:insets-event-bottom
+           #:insets-event-left
+           #:insets-event-keyboard
+           #:trait-event
+           #:make-trait-event
+           #:trait-event-appearance
+           #:trait-event-font-scale
+           #:trait-event-reduced-motion-p
+           #:trait-event-high-contrast-p
+           #:back-gesture-event
+           #:make-back-gesture-event
+           #:back-gesture-event-phase
+           #:back-gesture-event-progress
+           #:back-gesture-event-edge
+           #:lifecycle-event
+           #:make-lifecycle-event
+           #:lifecycle-event-state
            #:text-state
            #:make-text-state
            #:text-state-string
@@ -656,6 +733,25 @@
            #:context-theme
            #:context-cursor
            #:context-window
+           #:context-safe-area
+           #:context-keyboard-inset
+           #:context-font-scale
+           #:context-reduced-motion-p
+           #:context-high-contrast-p
+           #:context-scroll-physics
+           #:context-input-traits
+           #:input-traits
+           #:make-input-traits
+           #:input-traits-keyboard-type
+           #:input-traits-return-key
+           #:input-traits-secure-p
+           #:input-traits-autocorrect-p
+           #:input-traits-text
+           #:input-traits-selection-start
+           #:input-traits-selection-end
+           #:context-haptic
+           #:context-haptics
+           #:apply-environment-event
            #:+cursors+
            #:session-let
            #:session-let*

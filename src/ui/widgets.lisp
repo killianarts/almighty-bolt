@@ -3,6 +3,7 @@
   (:local-nicknames (#:hash #:almighty-bolt/ui/hash)
                     (#:box #:almighty-bolt/ui/box)
                     (#:ui #:almighty-bolt/ui/ui)
+                    (#:physics #:almighty-bolt/ui/physics)
                     (#:text-edit #:almighty-bolt/text-edit)
                     (#:core #:almighty-bolt/internals)
                     (#:theme #:almighty-bolt/ui/theme)
@@ -61,6 +62,9 @@
            #:scroll-state-content-height
            #:scroll-state-viewport-height
            #:scroll-state-following
+           #:scroll-state-over
+           #:scroll-state-stretch
+           #:safe-area
            #:+ring-reach+
            #:lazy-list
            #:begin-lazy-list
@@ -143,14 +147,18 @@ in, in the theme it is described in."
   "Resolve and cache FACE's platform font, line step and baseline on CONTEXT."
   (let* ((cache (core:context-face-cache context))
          (entry (or (gethash face cache)
-                    (let* ((font (core:context-font context
+                    ;; As large as the person has set text to be.
+                    (let* ((scale (core:context-font-scale context))
+                           (font (core:context-font context
                                                     (theme:face-family face)
-                                                    (theme:face-size face)
+                                                    (* (theme:face-size face) scale)
                                                     (theme:face-weight face)
                                                     (theme:face-tracking face))))
                       (multiple-value-bind (ascent descent) (core:context-font-metrics context font)
                         (let* ((natural (float (+ ascent descent) 1f0))
-                               (step (or (theme:face-line-height face) natural))
+                               (step (if (theme:face-line-height face)
+                                         (* (theme:face-line-height face) scale)
+                                         natural))
                                (baseline (+ (float ascent 1f0) (* 0.5f0 (- step natural))))
                                (new (make-face-entry font step baseline)))
                           (setf (gethash face cache) new)
@@ -306,6 +314,43 @@ or column it is in; one that takes a share makes what is in it as wide as it is.
                (box:box-pad-bottom ,box) (float (or ,bottom ,a 0) 1f0)
                (box:box-flex ,box) (float ,flex 1f0))
          ,@body))))
+
+(defun safe-area-padding (box edges keyboard)
+  "Pad BOX in from the EDGES of the window by what the system's parts, and with KEYBOARD the software
+keyboard, take of them."
+  (let* ((context (ui:ui-context ui:*ui*))
+         (safe (and context (core:context-safe-area context))))
+    (when context
+      (flet ((inset (edge index)
+               (if (member edge edges) (aref safe index) 0f0)))
+        (setf (box:box-pad-top box) (inset :top 0)
+              (box:box-pad-right box) (inset :right 1)
+              (box:box-pad-bottom box) (max (inset :bottom 2)
+                                            (if keyboard (core:context-keyboard-inset context) 0f0))
+              (box:box-pad-left box) (inset :left 3))))))
+
+(defmacro safe-area ((&key id (edges ''(:top :right :bottom :left)) (keyboard t) (flex 0))
+                     &body body)
+  "One child, kept in from the edges of the window by what a phone's status bar, rounded corners and
+home indicator take of them (EDGES, those of :TOP, :RIGHT, :BOTTOM and :LEFT to keep clear of), and,
+with KEYBOARD, by the software keyboard at the bottom. At the root of an app it fills the window. On a
+desktop, which has none of these, it takes no room."
+  (let ((box (gensym "BOX"))
+        (root (gensym "ROOT")))
+    `(let ((,root (null (ui:ui-parent ui:*ui*))))
+       (with-container (,box :padding :id ,id)
+         (safe-area-padding ,box ,edges ,keyboard)
+         (when ,root
+           (fill-window ,box))
+         (setf (box:box-flex ,box) (float ,flex 1f0))
+         ,@body))))
+
+(defun fill-window (box)
+  "Make BOX, at the root, as large as the window."
+  (let ((context (ui:ui-context ui:*ui*)))
+    (when context
+      (setf (box:box-min-w box) (core:context-width context)
+            (box:box-min-h box) (core:context-height context)))))
 
 (defun shadows (designator)
   "The shadows DESIGNATOR says, each (x y blur spread color) with the colour packed, in the order they
@@ -619,6 +664,8 @@ the way down it was dragged to, or :PAGE and -1 or 1 for a press above or below 
           (cond
             ((not held)
              (when (and (< shown-fraction 1f0)
+                        ;; A finger scrolls what is in the window, and takes no hold of the bar.
+                        (not (ui:ui-touch-p ui))
                         (>= pointer-x (- (+ (ui:rect-x rect) (ui:rect-w rect))
                                          (style:style-metric style :scrollbar-inset))))
                (ui:consume-press ui)
@@ -677,7 +724,97 @@ moves it toward 0, and a negative one toward MOST."
   ;; allowed then: while that width is the same, the next layout starts where this one ended, so
   ;; that a scroll lays out once and what is inside keeps the width its text was broken at.
   (bar nil)
-  (bar-width -1f0 :type single-float))
+  (bar-width -1f0 :type single-float)
+  ;; What a finger does to it: the points that show past an end (:IOS), negative past the top; the
+  ;; stretch (:ANDROID), a share of the window; and the motion it goes on with, or NIL.
+  (over 0f0 :type single-float)
+  (stretch 0f0 :type single-float)
+  (motion nil)
+  ;; How tall the window was when the container was last described: a window made shorter (a
+  ;; software keyboard) is moved to keep what has the keyboard in sight.
+  (shown-viewport 0f0 :type single-float))
+
+(defmethod ui:drag-scrolls ((state scroll-state) dy)
+  (let ((offset (scroll-state-offset state))
+        (most (- (scroll-state-content-height state) (scroll-state-viewport-height state))))
+    (when (> most 0d0)
+      (if (or (and (plusp dy) (> offset 0d0))
+              (and (minusp dy) (< offset most)))
+          :can
+          :end))))
+
+(defmethod ui:drag-moving-p ((state scroll-state))
+  (and (scroll-state-motion state) t))
+
+(defun finger-scroll (ui key state)
+  "Move what the scroll container or lazy list KEY shows by what a finger on it has done, or by the
+motion it went on with when the finger lifted, asking for frames while it moves. STATE's sizes are
+those of the last layout."
+  (let ((context (ui:ui-context ui))
+        (delta (ui:take-drag-delta ui key))
+        (viewport (scroll-state-viewport-height state)))
+    (when (or delta (scroll-state-motion state)
+              (/= (scroll-state-over state) 0f0) (/= (scroll-state-stretch state) 0f0))
+      (let* ((android (and context (eq (core:context-scroll-physics context) :android)))
+             (most (max 0d0 (- (scroll-state-content-height state) viewport)))
+             (before (scroll-state-offset state))
+             (offset (max 0d0 (min before most)))
+             (now (core:now-ns)))
+        (when delta
+          (setf (scroll-state-motion state) nil)
+          (unless (zerop delta)
+            (let* ((pull (if android
+                             (* (scroll-state-stretch state) viewport)
+                             (physics:rubber-pull (scroll-state-over state) viewport)))
+                   (to (- (+ offset pull) delta))
+                   (past (float (- to (max 0d0 (min to most))) 1f0)))
+              (setf offset (max 0d0 (min to most)))
+              (if android
+                  (setf (scroll-state-stretch state) (if (plusp viewport)
+                                                         (max -1f0 (min 1f0 (/ past viewport)))
+                                                         0f0))
+                  (setf (scroll-state-over state) (physics:rubber-band past viewport)))))
+          (let ((speed (ui:take-drag-release ui key)))
+            (when speed
+              ;; The offset goes the other way from the finger.
+              (let ((velocity (- speed)))
+                (setf (scroll-state-motion state)
+                      (cond ((/= (scroll-state-over state) 0f0)
+                             (physics:over-motion now (scroll-state-over state) velocity))
+                            ((/= (scroll-state-stretch state) 0f0)
+                             (physics:stretch-motion now (scroll-state-stretch state) 0f0))
+                            ((< (abs velocity) physics:+least-fling-speed+) nil)
+                            (android (physics:spline-motion now offset velocity))
+                            (t (physics:fling-motion now offset velocity)))))))
+          (when context
+            (core:request-frame context)))
+        ;; Left past an end with no finger on it: back it comes.
+        (unless (or (scroll-state-motion state) delta)
+          (cond ((/= (scroll-state-over state) 0f0)
+                 (setf (scroll-state-motion state)
+                       (physics:over-motion now (scroll-state-over state) 0f0)))
+                ((/= (scroll-state-stretch state) 0f0)
+                 (setf (scroll-state-motion state)
+                       (physics:stretch-motion now (scroll-state-stretch state) 0f0)))))
+        (let ((motion (scroll-state-motion state)))
+          (when motion
+            (multiple-value-bind (to over stretch next) (physics:motion-at motion now most viewport)
+              (when to
+                (setf offset to))
+              (setf (scroll-state-over state) over
+                    (scroll-state-stretch state) stretch
+                    (scroll-state-motion state) next))
+            (when context
+              (core:request-frame context))))
+        (setf (scroll-state-offset state) offset)
+        (unless (= offset before)
+          (setf (scroll-state-following state) nil))))))
+
+(defun stop-scrolling (state)
+  "The wheel or the bar moved STATE: whatever a finger left it doing is over."
+  (setf (scroll-state-motion state) nil
+        (scroll-state-over state) 0f0
+        (scroll-state-stretch state) 0f0))
 
 (defun begin-scroll (id height flex &key (gap 0) (cross-align :start) width min-width min-height max-width max-height)
   (let* ((ui ui:*ui*)
@@ -692,6 +829,7 @@ moves it toward 0, and a negative one toward MOST."
           (box:box-cross-align box) cross-align
           (box:box-data box) state
           (scroll-state-first-inside state) (ui:ui-count ui))
+    (finger-scroll ui (box:box-key box) state)
     box))
 
 (defun inside-scroll-p (ui scroll key)
@@ -721,11 +859,15 @@ end when more is put there (its layout puts it there)."
                (or (= (ui:ui-hot ui) key) (inside-scroll-p ui box (ui:ui-hot ui))))
       (multiple-value-bind (dx dy) (ui:consume-wheel ui)
         (declare (ignore dx))
+        (unless (zerop dy)
+          (stop-scrolling state))
         (decf offset (* dy (float core:+points-per-line+ 1d0)))))
     (when (plusp most)
       (multiple-value-bind (action amount)
           (work-scrollbar ui box (float (/ viewport (scroll-state-content-height state)) 1f0)
                           (float (/ (max 0d0 (min offset most)) most) 1f0) :scroll)
+        (when action
+          (stop-scrolling state))
         (case action
           (:to (setf offset (* most amount)))
           ;; A line of what was in the window stays in it.
@@ -734,7 +876,9 @@ end when more is put there (its layout puts it there)."
     (setf (box:box-look box) (if (scrollbar-held-p ui box) 2 0))
     ;; The keyboard came to something inside: show all of it, moving the window as little as can be.
     (let ((focus (ui:ui-focus ui)))
-      (when (and rect (/= focus (scroll-state-last-focus state)) (/= focus 0)
+      (when (and rect (/= focus 0)
+                 (or (/= focus (scroll-state-last-focus state))
+                     (< (scroll-state-viewport-height state) (scroll-state-shown-viewport state)))
                  (inside-scroll-p ui box focus))
         (let ((target (ui:rect-of ui focus)))
           (when target
@@ -744,13 +888,15 @@ end when more is put there (its layout puts it there)."
               (cond ((< (- top +ring-reach+) offset) (setf offset (- top +ring-reach+)))
                     ((> (+ bottom +ring-reach+) (+ offset viewport))
                      (setf offset (- (+ bottom +ring-reach+) viewport))))))))
-      (setf (scroll-state-last-focus state) focus))
+      (setf (scroll-state-last-focus state) focus
+            (scroll-state-shown-viewport state) (scroll-state-viewport-height state)))
     (setf offset (max 0d0 (min offset most)))
     (setf (scroll-state-offset state) offset
           (box:box-n1 box) (float offset 1f0)
           ;; Following: at the end (where the wheel left it, or where it was), so that the layout
           ;; keeps it at the end of what is inside now.
-          (scroll-state-following state) (and follow (>= offset (- most 0.5d0))))
+          (scroll-state-following state) (and follow (not (scroll-state-motion state))
+                                             (>= offset (- most 0.5d0))))
     (ui:close-box ui)
     nil))
 
@@ -800,6 +946,7 @@ by it."
           (box:box-data box) state
           (scroll-state-content-height state) (* count (float row-height 1d0))
           (scroll-state-first-inside state) (ui:ui-count ui))
+    (finger-scroll ui (box:box-key box) state)
     ;; Where the window is, kept inside what there is now (the list may have become shorter).
     (let* ((viewport (float (lazy-list-viewport box state) 1d0))
            (offset (max 0d0 (min (scroll-state-offset state)
@@ -1398,8 +1545,23 @@ with a spinner showing is not at rest."
 (defstruct (list-state (:constructor make-list-state ()))
   (top 0 :type fixnum)
   (remainder 0f0 :type single-float)
+  ;; How many rows it can go down, and how tall a row is, for a finger.
+  (most 0 :type fixnum)
+  (row-height 1f0 :type single-float)
   ;; The index the app last gave as the selected one, or :NONE before the first frame.
   (given :none))
+
+(defmethod ui:drag-scrolls ((state list-state) dy)
+  (let ((top (list-state-top state))
+        (most (list-state-most state)))
+    (when (plusp most)
+      (if (or (and (plusp dy) (plusp top))
+              (and (minusp dy) (< top most)))
+          :can
+          :end))))
+
+(defmethod ui:drag-wheel-lines ((state list-state) dy)
+  (/ dy (list-state-row-height state)))
 
 (defun list-box (items selected
                  &key (id (required-id 'list-box)) tooltip labelled-by
@@ -1438,7 +1600,9 @@ key when :KEY is given) now and whether the person changed it this frame."
             (box:box-focusable box) enabled
             (box:box-pref-w box) (float width 1f0)
             (box:box-n3 box) rows
-            (box:box-flex box) (float flex 1f0))
+            (box:box-flex box) (float flex 1f0)
+            (list-state-most state) (max 0 (- count rows))
+            (list-state-row-height state) (float (theme:theme-row-height theme:*theme*) 1f0))
       (when enabled
         ;; Its bar first: a press there is not one on a row.
         (let ((most (- count rows)))
@@ -1503,11 +1667,13 @@ key when :KEY is given) now and whether the person changed it this frame."
 
 (defstruct (canvas-state (:constructor make-canvas-state ()))
   (fragment (core:make-display-list :capacity 256))
-  (was-hot nil))
+  (was-hot nil)
+  ;; True from a press to its release.
+  (held nil))
 
 (defun canvas (width height painter
                &key (id (required-id 'canvas)) tooltip labelled-by focusable autofocus cursor
-                 (flex 0))
+                 (flex 0) multi-touch)
   "An area of WIDTH by HEIGHT. PAINTER is called every frame with the list to append to, the
 context, and the width and height, and draws from the top left of the area, which it clips
 to; if what it draws is what it drew last frame, nothing more is done for it. Laid out at another
@@ -1515,7 +1681,9 @@ size (given a share of a row by FLEX, or held smaller by its container), it is p
 it is laid out at, from the frame after the one that lays it out so, which is asked for at once. Returns the
 events for the canvas, oldest first: (:press x y button click-count), (:move x y), (:drag x y),
 (:release x y inside-p), (:key event), (:text string), (:composition kind text selection-start
-selection-length), (:wheel dx dy) and (:exit), with points in the canvas. The code that handles
+selection-length), (:wheel dx dy) and (:exit), with points in the canvas. With MULTI-TOUCH, also
+(:touch id kind x y) for each finger that began on it, the first one too, KIND one of :began,
+:moved, :ended and :cancelled; a press that the system takes away is released outside. The code that handles
 them can ask CURRENT-CONTEXT for the context, which measures text. A FOCUSABLE canvas that is
 also AUTOFOCUS has the keyboard when the window opens, if nothing has it by then. CURSOR is the shape
 the pointer has over it (one of +CURSORS+; the arrow if not given), which the app can change from
@@ -1545,7 +1713,8 @@ frame to frame, as what is under the pointer changes."
             (y (- (ui:ui-pointer-y ui) (ui:rect-y rect))))
         (when (and hot (ui:ui-pressed ui))
           (ui:consume-press ui)
-          (setf (ui:ui-active ui) key)
+          (setf (ui:ui-active ui) key
+                (canvas-state-held state) t)
           (when focusable (ui:focus-by-click ui key))
           (push (list :press x y 0 (ui:ui-click-count ui)) events))
         (when (and hot (ui:consume-secondary-press ui))
@@ -1556,8 +1725,22 @@ frame to frame, as what is under the pointer changes."
           (push (list (if (and (= (ui:ui-active ui) key) (ui:ui-down ui)) :drag :move) x y) events))
         (when (and (= (ui:ui-active ui) key) (ui:ui-released ui))
           (ui:consume-release ui)
-          (setf (ui:ui-active ui) 0)
+          (setf (ui:ui-active ui) 0
+                (canvas-state-held state) nil)
           (push (list :release x y hot) events))
+        ;; Let go of with no release: the system took the finger away.
+        (when (and (canvas-state-held state) (/= (ui:ui-active ui) key))
+          (setf (canvas-state-held state) nil
+                (ui:ui-consumed ui) t)
+          (push (list :release x y nil) events))
+        (when multi-touch
+          (loop :for (canvas id kind touch-x touch-y) :in (ui:ui-touches ui)
+                :when (= canvas key)
+                  :do (setf (ui:ui-consumed ui) t)
+                      (push (list :touch id kind (- touch-x (ui:rect-x rect))
+                                  (- touch-y (ui:rect-y rect)))
+                            events))
+          (setf (ui:ui-touches ui) (remove key (ui:ui-touches ui) :key #'first)))
         (when hot
           (multiple-value-bind (dx dy) (ui:consume-wheel ui)
             (when (or (/= dx 0f0) (/= dy 0f0))

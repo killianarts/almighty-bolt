@@ -29,6 +29,11 @@
 ;;;   (:key :kind :down :physical-key 36 :logical-key #\Return :modifiers 1)
 ;;;   (:text :text "hello")        (:composition :kind :changed :text "..")
 ;;;   (:resize :width 400d0 :height 300d0)   (:scale :scale 2d0)   (:focus :focused-p t)
+;;;   (:touch :kind :began :target (:row 1) :id 3)    (and :x, :y; :pointer-kind, :pressure)
+;;;   (:insets :top 47d0 :bottom 34d0 :keyboard 291d0)        (also :right and :left)
+;;;   (:traits :appearance :dark :font-scale 1.5d0 :reduced-motion-p t :high-contrast-p t)
+;;;   (:back :phase :changed :progress 0.5d0 :edge :right)
+;;;   (:lifecycle :state :background)
 ;;;   (:checkpoint :name "after the click" :hash 123456789)
 ;;;
 ;;; An event with a :TARGET is placed at the fraction :FX, :FY across and down the rectangle
@@ -89,7 +94,32 @@
     (event:scale-event
      (list :scale :scale (event:scale-event-scale event)))
     (event:focus-event
-     (list :focus :focused-p (event:focus-event-focused-p event)))))
+     (list :focus :focused-p (event:focus-event-focused-p event)))
+    (event:touch-event
+     (list* :touch :kind (event:touch-event-kind event)
+            :x (event:touch-event-x event) :y (event:touch-event-y event)
+            (plist-without-defaults :id (event:touch-event-id event) 0
+                                    :pointer-kind (event:touch-event-pointer-kind event) :touch
+                                    :pressure (event:touch-event-pressure event) 0d0)))
+    (event:insets-event
+     (list* :insets
+            (plist-without-defaults :top (event:insets-event-top event) 0d0
+                                    :right (event:insets-event-right event) 0d0
+                                    :bottom (event:insets-event-bottom event) 0d0
+                                    :left (event:insets-event-left event) 0d0
+                                    :keyboard (event:insets-event-keyboard event) 0d0)))
+    (event:trait-event
+     (list* :traits
+            (plist-without-defaults :appearance (event:trait-event-appearance event) :light
+                                    :font-scale (event:trait-event-font-scale event) 1d0
+                                    :reduced-motion-p (event:trait-event-reduced-motion-p event) nil
+                                    :high-contrast-p (event:trait-event-high-contrast-p event) nil)))
+    (event:back-gesture-event
+     (list* :back :phase (event:back-gesture-event-phase event)
+            (plist-without-defaults :progress (event:back-gesture-event-progress event) 0d0
+                                    :edge (event:back-gesture-event-edge event) :left)))
+    (event:lifecycle-event
+     (list :lifecycle :state (event:lifecycle-event-state event)))))
 
 (defun double (number)
   (float number 1d0))
@@ -131,7 +161,30 @@ by now (see the player, which turns a :TARGET into them)."
          (event:make-scale-event :timestamp timestamp :scale (double scale))))
       (:focus
        (destructuring-bind (&key focused-p) options
-         (event:make-focus-event :timestamp timestamp :focused-p focused-p))))))
+         (event:make-focus-event :timestamp timestamp :focused-p focused-p)))
+      (:touch
+       (destructuring-bind (&key kind x y (id 0) (pointer-kind :touch) (pressure 0)) options
+         (event:make-touch-event :timestamp timestamp :kind kind :x (double x) :y (double y) :id id
+                                 :pointer-kind pointer-kind :pressure (double pressure))))
+      (:insets
+       (destructuring-bind (&key (top 0) (right 0) (bottom 0) (left 0) (keyboard 0)) options
+         (event:make-insets-event :timestamp timestamp :top (double top) :right (double right)
+                                  :bottom (double bottom) :left (double left)
+                                  :keyboard (double keyboard))))
+      (:traits
+       (destructuring-bind (&key (appearance :light) (font-scale 1) reduced-motion-p high-contrast-p)
+           options
+         (event:make-trait-event :timestamp timestamp :appearance appearance
+                                 :font-scale (double font-scale)
+                                 :reduced-motion-p reduced-motion-p
+                                 :high-contrast-p high-contrast-p)))
+      (:back
+       (destructuring-bind (&key phase (progress 0) (edge :left)) options
+         (event:make-back-gesture-event :timestamp timestamp :phase phase :progress (double progress)
+                                        :edge edge)))
+      (:lifecycle
+       (destructuring-bind (&key state) options
+         (event:make-lifecycle-event :timestamp timestamp :state state))))))
 
 ;;; --- reading and writing ---
 

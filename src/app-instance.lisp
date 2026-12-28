@@ -1,6 +1,7 @@
 (defpackage #:almighty-bolt/app-instance
   (:use #:cl)
   (:local-nicknames (#:clock #:almighty-bolt/clock)
+                    (#:event #:almighty-bolt/event)
                     (#:image #:almighty-bolt/image))
   (:export #:app-instance
            #:handle-event
@@ -75,6 +76,25 @@
            #:context-theme
            #:context-cursor
            #:context-window
+           #:context-safe-area
+           #:context-keyboard-inset
+           #:context-font-scale
+           #:context-reduced-motion-p
+           #:context-high-contrast-p
+           #:context-scroll-physics
+           #:context-input-traits
+           #:input-traits
+           #:make-input-traits
+           #:input-traits-keyboard-type
+           #:input-traits-return-key
+           #:input-traits-secure-p
+           #:input-traits-autocorrect-p
+           #:input-traits-text
+           #:input-traits-selection-start
+           #:input-traits-selection-end
+           #:context-haptic
+           #:context-haptics
+           #:apply-environment-event
            #:+cursors+))
 
 (in-package #:almighty-bolt/app-instance)
@@ -257,6 +277,23 @@ within the frame. REQUESTER is what REQUEST-FRAME calls; the host replaces it."
   ;; The window the context draws in, as OPEN-WINDOW returns it (the host sets it to itself), so
   ;; that an app can name its own window (THIS-WINDOW); NIL for a context that no host made.
   (window nil)
+  ;; What a phone or tablet says of its screen and its person (APPLY-ENVIRONMENT-EVENT). The safe
+  ;; area is how far in from the top, right, bottom and left the system's own parts reach, and the
+  ;; keyboard inset how much of the bottom the software keyboard covers, in points.
+  (safe-area (make-array 4 :element-type 'single-float :initial-element 0f0)
+   :type (simple-array single-float (4)) :read-only t)
+  (keyboard-inset 0f0 :type single-float)
+  (font-scale 1f0 :type single-float)
+  (reduced-motion-p nil :type boolean)
+  (high-contrast-p nil :type boolean)
+  ;; How scrolling feels where content is dragged by a finger: :IOS (it slows evenly and stretches
+  ;; past its ends like a rubber band) or :ANDROID (a fling along a curve, and it stops at its ends).
+  (scroll-physics :ios :type (member :ios :android))
+  ;; What the software keyboard should be while something takes text, an INPUT-TRAITS, or NIL.
+  (input-traits nil)
+  ;; The haptics asked for and not yet played, newest first (CONTEXT-HAPTIC): a host with no
+  ;; hardware of its own keeps them here.
+  (haptics '() :type list)
   ;; Cached UI face -> (font step baseline) table + 1-slot MRU, so text layout/paint skips
   ;; generic dispatch and "Hg" measurements on every label.
   (face-cache (make-hash-table :test 'eq) :read-only t)
@@ -266,6 +303,57 @@ within the frame. REQUESTER is what REQUEST-FRAME calls; the host replaces it."
   (last-baseline 0f0 :type single-float)
   (phase-ns (make-array +phase-slots+ :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (*)) :read-only t))
+
+(defstruct (input-traits (:constructor make-input-traits
+                             (&key (keyboard-type :default) (return-key :default) secure-p
+                                   (autocorrect-p t) (text "") (selection-start 0)
+                                   (selection-end 0))))
+  "What a software keyboard is told of the field it types into. TEXT and the selection are what the
+field holds, for the system to work on (autocorrection, dictation)."
+  (keyboard-type :default :type (member :default :email :number :phone :url :decimal) :read-only t)
+  (return-key :default :type (member :default :done :go :next :search :send) :read-only t)
+  (secure-p nil :read-only t)
+  (autocorrect-p t :read-only t)
+  (text "" :type string :read-only t)
+  (selection-start 0 :type fixnum :read-only t)
+  (selection-end 0 :type fixnum :read-only t))
+
+(defgeneric context-haptic (context kind)
+  (:documentation "Play the haptic KIND: :SELECTION, :LIGHT, :MEDIUM, :HEAVY, :SUCCESS, :WARNING or
+:ERROR. A host with a touch screen plays it; any other keeps it in CONTEXT-HAPTICS.")
+  (:method ((context context) kind)
+    (check-type kind (member :selection :light :medium :heavy :success :warning :error))
+    (push kind (context-haptics context))
+    nil))
+
+(defun apply-environment-event (context event)
+  "Put in CONTEXT what EVENT says of the screen or the person's settings. True if it changed what a
+frame would show."
+  (typecase event
+    (event:insets-event
+     (let ((safe (context-safe-area context))
+           (top (float (event:insets-event-top event) 1f0))
+           (right (float (event:insets-event-right event) 1f0))
+           (bottom (float (event:insets-event-bottom event) 1f0))
+           (left (float (event:insets-event-left event) 1f0))
+           (keyboard (float (event:insets-event-keyboard event) 1f0)))
+       (prog1 (not (and (= top (aref safe 0)) (= right (aref safe 1)) (= bottom (aref safe 2))
+                        (= left (aref safe 3)) (= keyboard (context-keyboard-inset context))))
+         (setf (aref safe 0) top (aref safe 1) right (aref safe 2) bottom (aref safe 3) left
+               (context-keyboard-inset context) keyboard))))
+    (event:trait-event
+     (let ((appearance (event:trait-event-appearance event))
+           (scale (float (event:trait-event-font-scale event) 1f0))
+           (still (and (event:trait-event-reduced-motion-p event) t))
+           (contrast (and (event:trait-event-high-contrast-p event) t)))
+       (prog1 (not (and (eq appearance (context-appearance context))
+                        (= scale (context-font-scale context))
+                        (eq still (context-reduced-motion-p context))
+                        (eq contrast (context-high-contrast-p context))))
+         (setf (context-appearance context) appearance
+               (context-font-scale context) scale
+               (context-reduced-motion-p context) still
+               (context-high-contrast-p context) contrast))))))
 
 (defun set-text-input-caret (context x y width height)
   "Say that something takes text input, with the caret at X, Y and WIDTH by HEIGHT in points from
@@ -365,6 +453,8 @@ that asks for the next frame (REQUEST-FRAME) is not."
   "Offer EVENT to INSTANCE and, if it wants a frame, request one. Returns true if a
 frame was requested. With the context's instrumentation on, the real time that
 HANDLE-EVENT took is added to the context's events (see TAKE-EVENTS)."
+  (when (apply-environment-event context event)
+    (request-frame context))
   (when (if (context-phases-p context)
             (let ((start (clock:real-time-source)))
               (multiple-value-prog1 (handle-event instance event)

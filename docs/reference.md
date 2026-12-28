@@ -890,6 +890,7 @@ hooks: `paint-background`, `paint-focus`, `paint-caret`,
 `paint-splitter`, `paint-panel-chrome`, `paint-pressable-chrome`,
 `paint-popover-chrome`, `paint-dialog-chrome`, `paint-scrim`,
 `paint-divider`, `paint-tree-focus`, `paint-tree-row`, `style-metric`,
+`paint-overscroll`,
 `style-text-shift`, `style-scrollbar-inset`, and `style-scrollbar-track`. A bar is dragged where
 it is drawn: `style-scrollbar-track` returns where the track begins, how long
 it is and the least height of the thumb, `(scrollbar-thumb style h
@@ -987,6 +988,51 @@ pressed). The 7GUIs Cells and Circles and the stress apps' editor are canvases.
 The pointer is a text cursor over a text field, a text area, a combo box and
 selectable text, and while a selection is dragged from one; it is an arrow
 everywhere else, unless a canvas says otherwise.
+
+## Phones and touch
+
+There is no iOS or Android backend yet. This is what the library does with what a phone will send
+it, and what an app can write for it now; a desktop sends none of it, and there these functions say
+nothing is in the way.
+
+**Fingers.** The first finger down is the pointer, so buttons, sliders and lists work as they are.
+In a scroll container or a lazy list a press waits until the finger taps or rests, and a finger that
+goes up or down scrolls instead and presses nothing; one that goes sideways moves the slider it is
+on. A finger reaches a small control from a little outside it, nothing stays hovered when it lifts,
+and a touch the system takes away clicks nothing. A list scrolls on after a flick and past its ends
+as the system does: rubber bands on iOS, a stretch on Android. A canvas given `:multi-touch t` is
+also told of every finger that began on it, as `(:touch id kind x y)` events, `kind` being `:began`,
+`:moved`, `:ended` or `:cancelled`.
+
+**The edges of the screen.** `(bolt:safe-area () child)` keeps `child` clear of the status bar, the
+home indicator and the software keyboard (`:edges` says which sides, `:keyboard nil` leaves the
+keyboard out), and a focused field in a scroll container is brought above the keyboard.
+`(bolt:safe-area-insets)` (top, right, bottom, left) and `(bolt:keyboard-inset)` give the numbers,
+in points.
+
+**The person's settings.** The themes' fonts grow with the text size the person has set;
+`(bolt:font-scale)` is that factor, for a canvas's own fonts. `(bolt:reduced-motion-p)` and
+`(bolt:high-contrast-p)` say what else they asked for, and `bolt:appearance` follows the system's.
+
+**Back.** `(bolt:back-pressed)` is true in the frame the system's back gesture or button goes
+through. A dialog or a menu that is open takes it first, as it takes Escape.
+`(bolt:back-gesture)` gives the gesture as it goes (phase, progress and edge).
+
+**The software keyboard.** A text field says which keyboard it wants with `:keyboard` and what the
+return key says with `:return-key`; `:autocorrect nil` turns correction off, and `:secure t` makes a
+password field, which shows dots, is not read aloud and cannot be copied.
+
+**Haptics.** `(bolt:haptic :success)` plays one, on a device that has them: `:selection`, `:light`,
+`:medium`, `:heavy`, `:success`, `:warning` or `:error`.
+
+## Numbers that move
+
+`(bolt:spring id target)` is where the number called `id` has got to on its way to `target`, moved
+as a spring moves it (`:response` is about how many seconds it takes, and `:damping` 1 comes to rest
+without passing the target). `(bolt:tween id target :duration 0.2)` gets there in that many seconds,
+along `:easing` (`:linear`, `:ease-in`, `:ease-out` or `:ease-in-out`). Both ask for frames until
+they arrive, carry on from where they are when the target changes, start at `:from` if given, and
+jump for a person who asked for less motion.
 
 ## The screen as a tree
 

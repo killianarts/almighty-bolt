@@ -14,6 +14,8 @@
            #:field-state-placeholder
            #:field-state-align
            #:field-text-offset
+           #:editable-secure
+           #:mask
            #:area-state
            #:area-state-state
            #:area-state-offset
@@ -63,7 +65,7 @@
                         ((and (< (1+ i) (length text)) (char= (char text (1+ i)) #\Linefeed)))
                         (t (write-char #\Linefeed out)))))))
 
-(defun clipboard-edit (state event context &key single-line)
+(defun clipboard-edit (state event context &key single-line secure)
   "What the key EVENT does to the text STATE if it is Command-C, Command-X or Command-V, as two
 values: the new state, and true if it was one of them. Copy and cut take the selection, and do
 nothing without one; paste puts the clipboard's text in place of the selection, with its line breaks
@@ -80,7 +82,8 @@ made spaces if SINGLE-LINE and line feeds if not."
                          (if text
                              (core:text-insert state (if single-line (one-line text) (newlines text)))
                              state)))
-                      ((not (core:text-state-selection-p state)) state)
+                      ;; A password is not copied, or cut.
+                      ((or secure (not (core:text-state-selection-p state))) state)
                       (t (core:context-set-clipboard-text context (core:text-state-selected-string state))
                          (if (char-equal key #\x) (core:text-insert state "") state)))
                 t))))
@@ -103,6 +106,11 @@ made spaces if SINGLE-LINE and line feeds if not."
   (redo '() :type list)
   ;; :typing or :deleting while a run of them goes on, which the next of the same kind joins.
   (run nil)
+  ;; True of a field for a password: it is shown, and read out, as a dot for each character. What
+  ;; was last shown so, and what it was made from, are kept.
+  (secure nil)
+  (mask-of nil)
+  (mask nil)
   ;; What the input method is composing (MARKED), or NIL: shown at the caret, underlined, but not
   ;; in the text until it is committed. The part of it that the input method has selected (the
   ;; clause it is converting) starts at MARKED-SELECTION and is MARKED-SELECTION-LENGTH long.
@@ -157,13 +165,27 @@ NIL for an editable that has no caret to show."
 (defun shown-text-state (editable state)
   "The text STATE of EDITABLE as it is shown: with what the input method is composing at the caret,
 and the caret where the input method has it in that."
-  (let ((marked (editable-marked editable)))
-    (if (null marked)
-        state
-        (let ((at (core:text-state-caret state))
-              (string (core:text-state-string state)))
-          (core:make-text-state (concatenate 'string (subseq string 0 at) marked (subseq string at))
-                                :caret (+ at (editable-marked-selection editable)))))))
+  (let ((shown (let ((marked (editable-marked editable)))
+                 (if (null marked)
+                     state
+                     (let ((at (core:text-state-caret state))
+                           (string (core:text-state-string state)))
+                       (core:make-text-state
+                        (concatenate 'string (subseq string 0 at) marked (subseq string at))
+                        :caret (+ at (editable-marked-selection editable))))))))
+    (cond ((not (editable-secure editable)) shown)
+          ((and (editable-mask-of editable)
+                (core:text-state= shown (editable-mask-of editable)))
+           (editable-mask editable))
+          (t (setf (editable-mask-of editable) shown
+                   (editable-mask editable)
+                   (core:make-text-state (mask (core:text-state-string shown))
+                                         :caret (core:text-state-caret shown)
+                                         :anchor (core:text-state-anchor shown)))))))
+
+(defun mask (string)
+  "STRING as a password field shows it: a dot for each character."
+  (make-string (length string) :initial-element (code-char #x2022)))
 
 (defun marked-range (editable state)
   "Where what the input method composes is in the text of EDITABLE as it is shown (SHOWN-TEXT-STATE
@@ -312,7 +334,10 @@ index of the character it is over."
   (let ((rect (ui:rect-of ui key))
         (context (ui:ui-context ui)))
     (if (and rect context)
-        (let* ((string (core:text-state-string (field-state-state state)))
+        (let* ((string (core:text-state-string
+                        (if (editable-secure state)
+                            (shown-text-state state (field-state-state state))
+                            (field-state-state state))))
                (start (field-state-view-start state))
                (font (widgets:ui-font context))
                (side (theme:theme-field-padding-x theme:*theme*))
@@ -380,9 +405,33 @@ field was laid out last."
                                 (+ (ui:rect-y rect) pad -1)
                                 (max 0f0 (- (ui:rect-h rect) (* 2 (- pad 1)))))))))
 
+(defun say-input-traits (ui state keyboard return-key secure autocorrect)
+  "Tell the context what a software keyboard is to be for the field that takes text, whose text is
+STATE. The same traits are told again while nothing of them changes."
+  (let ((context (ui:ui-context ui)))
+    (when context
+      (let ((traits (ui:ui-input-traits ui))
+            (text (core:text-state-string state))
+            (from (core:text-state-selection-start state))
+            (to (core:text-state-selection-end state)))
+        (unless (and traits
+                     (eq keyboard (core:input-traits-keyboard-type traits))
+                     (eq return-key (core:input-traits-return-key traits))
+                     (eq secure (core:input-traits-secure-p traits))
+                     (eq autocorrect (core:input-traits-autocorrect-p traits))
+                     (eq text (core:input-traits-text traits))
+                     (= from (core:input-traits-selection-start traits))
+                     (= to (core:input-traits-selection-end traits)))
+          (setf traits (core:make-input-traits :keyboard-type keyboard :return-key return-key
+                                               :secure-p secure :autocorrect-p autocorrect :text text
+                                               :selection-start from :selection-end to)
+                (ui:ui-input-traits ui) traits))
+        (setf (core:context-input-traits context) traits)))))
+
 (defun text-field (string
                    &key (id (widgets:required-id 'text-field)) tooltip labelled-by
-                     (width 180) invalid (enabled t) (flex 0) font plain placeholder focus (align :left))
+                     (width 180) invalid (enabled t) (flex 0) font plain placeholder focus (align :left)
+                     secure (keyboard :default) (return-key :default) (autocorrect (not secure)))
   "An editable line showing STRING, in FONT (see LABEL; the theme's body font if not given). Returns the text now, whether the person changed it this
 frame, and whether Return was pressed. ALIGN :CENTER puts text shorter than the field in its middle (a
 number in a stepper); :LEFT, the default, at its start. A PLAIN field is drawn as its text alone, with no box, until it
@@ -391,9 +440,14 @@ is what an empty field shows, dimmed, until something is typed: what to type the
 is true the field takes the keyboard, as a press on it would: a field that has just appeared for
 typing (a word pressed to edit it). The shortcut key (Command on a Mac, Control elsewhere) with C,
 X and V copies, cuts and pastes (a line break that is pasted becomes a space). Pass what it returned back in the next frame; if the
-application passes something else, that is what is shown."
+application passes something else, that is what is shown. A SECURE field is for a password: it shows
+a dot for each character, and nothing is copied from it. KEYBOARD (:default, :email, :number,
+:phone, :url or :decimal), RETURN-KEY (:default, :done, :go, :next, :search or :send) and
+AUTOCORRECT are what a phone's software keyboard is while the field is typed into."
   ;; Checked before the box is opened, so that a wrong one leaves no box open.
   (check-type align (member :left :center))
+  (check-type keyboard (member :default :email :number :phone :url :decimal))
+  (check-type return-key (member :default :done :go :next :search :send))
   (let* ((ui ui:*ui*)
          (box (ui:open-box ui :text-field :id id :tooltip tooltip :labelled-by labelled-by))
          (key (box:box-key box))
@@ -413,6 +467,7 @@ application passes something else, that is what is shown."
           (box:box-n2 box) (if plain 1f0 0f0)
           (field-state-placeholder state) (or placeholder "")
           (field-state-align state) align
+          (editable-secure state) secure
           (box:box-data box) state
           (box:box-flex box) (float flex 1f0))
     (when (and enabled focus (/= (ui:ui-focus ui) key))
@@ -461,7 +516,7 @@ application passes something else, that is what is shown."
                   state (field-state-state state) event
                   (lambda (text event)
                     (multiple-value-bind (pasted command)
-                        (clipboard-edit text event (ui:ui-context ui) :single-line t)
+                        (clipboard-edit text event (ui:ui-context ui) :single-line t :secure secure)
                       (if command
                           (values pasted t)
                           (core:edit-text text event)))))
@@ -476,7 +531,8 @@ application passes something else, that is what is shown."
       (setf (editable-marked state) nil))
     (keep-caret-visible ui key state (float width 1f0))
     (when (and enabled (= (ui:ui-focus ui) key))
-      (say-field-caret ui key state))
+      (say-field-caret ui key state)
+      (say-input-traits ui (field-state-state state) keyboard return-key secure autocorrect))
     (let ((shown (shown-text-state state (field-state-state state))))
       (blink-caret ui state (and enabled (= (ui:ui-focus ui) key) shown))
       (setf (box:box-look box) (widgets:look-of ui key enabled)
@@ -494,14 +550,17 @@ application passes something else, that is what is shown."
 
 (defstruct (area-state (:include editable) (:constructor make-area-state ()))
   (state (core:make-text-state "") :type core:text-state)
-  ;; How far down the lines are scrolled, in points.
+  ;; How far down the lines are scrolled, in points, and how far they can be.
   (offset 0f0 :type single-float)
+  (most 0f0 :type single-float)
   ;; The lines that are shown, each (START . END), END before the line feed that ends it if one does;
   ;; with the text and the width they were made for. A new generation says they are not the ones
   ;; drawn before.
   (lines #() :type simple-vector)
   (lines-text "" :type string)
   (wrapped-at -1f0 :type single-float)
+  ;; The font, which is another when the person sets text larger.
+  (font nil)
   (theme-id 0 :type fixnum)
   ;; The face the lines were made in.
   (face nil)
@@ -532,6 +591,7 @@ feed, end in an empty line, where the caret can be."
   (unless (and (= (area-state-wrapped-at state) width)
                (= (area-state-theme-id state) (theme:theme-id theme:*theme*))
                (eq (area-state-face state) face)
+               (eq (area-state-font state) (widgets:face-font context face))
                (string= (area-state-lines-text state) string))
     (let* ((length (length string))
            (lines (loop :for (start end) :in (if (zerop length)
@@ -549,7 +609,8 @@ feed, end in an empty line, where the caret can be."
             (area-state-lines-text state) (copy-seq string)
             (area-state-wrapped-at state) width
             (area-state-theme-id state) (theme:theme-id theme:*theme*)
-            (area-state-face state) face)
+            (area-state-face state) face
+            (area-state-font state) (widgets:face-font context face))
       (incf (area-state-generation state))))
   (area-state-lines state))
 
@@ -706,6 +767,18 @@ lay the lines out with."
               ((> (+ top height) (+ offset inner)) (setf offset (- (+ top height) inner))))
         (setf (area-state-offset area)
               (max 0f0 (min offset (max 0f0 (- (* (length lines) height) inner)))))))))
+
+(defmethod ui:drag-scrolls ((state area-state) dy)
+  (let ((offset (area-state-offset state))
+        (most (area-state-most state)))
+    (when (> most 0f0)
+      (if (or (and (plusp dy) (plusp offset))
+              (and (minusp dy) (< offset most)))
+          :can
+          :end))))
+
+(defmethod ui:drag-wheel-lines ((state area-state) dy)
+  (/ dy (float core:+points-per-line+ 1f0)))
 
 (defun say-area-caret (ui key area width)
   "Say where the caret of the text area KEY, whose state is AREA and which is WIDTH wide, is in the
@@ -907,8 +980,12 @@ is on."
         (let ((most (area-most-offset ui area width rows)))
           (when most
             (setf (area-state-offset area) (max 0f0 (min (area-state-offset area) most))))))
+    (let ((most (area-most-offset ui area width rows)))
+      (when most
+        (setf (area-state-most area) (float most 1f0))))
     (when (and enabled (not read-only) (= (ui:ui-focus ui) key))
-      (say-area-caret ui key area width))
+      (say-area-caret ui key area width)
+      (say-input-traits ui (area-state-state area) :default :default nil t))
     (let ((shown (shown-text-state area (area-state-state area))))
       (blink-caret ui area (and enabled (not read-only) (= (ui:ui-focus ui) key) shown))
       (setf (box:box-look box) (widgets:look-of ui key enabled)

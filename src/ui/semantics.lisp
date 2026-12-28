@@ -165,7 +165,13 @@ what a screen reader gives as its help."
 (defun value-of (box)
   (case (box:box-kind box)
     ;; What is typed, without what the input method is still composing (which is shown).
-    ((:text-field :combo-box) (core:text-state-string (text-widgets:field-state-state (box:box-data box))))
+    ((:text-field :combo-box)
+     (let* ((field (box:box-data box))
+            (string (core:text-state-string (text-widgets:field-state-state field))))
+       ;; A password is not read out.
+       (if (text-widgets:editable-secure field)
+           (text-widgets:mask string)
+           string)))
     (:text-area (core:text-state-string (text-widgets:area-state-state (box:box-data box))))
     (:dropdown (box:box-text box))
     (:slider (let ((aux (box:box-aux box)))

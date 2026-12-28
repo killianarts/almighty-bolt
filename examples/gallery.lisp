@@ -183,7 +183,7 @@ top has every theme that is loaded."
                             (format nil "Hello, ~a." name))
                         :greeting)
                   (bolt:text-field "Not enabled" :id :locked :width 220 :enabled nil)
-                  (call "(bolt:text-field string &key id tooltip labelled-by (width 180) invalid (enabled t) (flex 0) font plain placeholder focus (align :left))"
+                  (call "(bolt:text-field string &key id tooltip labelled-by (width 180) invalid (enabled t) (flex 0) font plain placeholder focus (align :left) secure (keyboard :default) (return-key :default) (autocorrect (not secure)))"
                         :text-field-call)
                   (bolt:label "Fruit, with suggestions" :id :fruit-search-label)
                   (multiple-value-bind (text changed)
@@ -309,7 +309,7 @@ top has every theme that is loaded."
                     (when (bolt:button "Clear" :id :clear :enabled (and dots t))
                       (setf dots '()))
                     (note (format nil "~d dot~:p." (length dots)) :dots))
-                  (call "(bolt:canvas width height painter &key id tooltip labelled-by focusable autofocus cursor (flex 0))"
+                  (call "(bolt:canvas width height painter &key id tooltip labelled-by focusable autofocus cursor (flex 0) multi-touch)"
                         :canvas-call)))
 
               (bolt:row (:id :fifth :gap 20 :fill t)

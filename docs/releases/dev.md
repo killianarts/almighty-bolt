@@ -48,6 +48,30 @@ only. There is no mobile support yet.
 A replay script with typed text could be written so that only SBCL could read it; scripts are now
 written in standard syntax.
 
+### Touch and phones
+
+Widgets now work with fingers, ahead of the iOS and Android backends, which do not exist yet. A tap
+clicks; a drag up or down a list scrolls it and presses nothing; a flick carries on, and the ends of
+a list behave as the system's do. New for a phone's screen:
+
+```lisp
+(bolt:safe-area ()
+  (bolt:column ()
+    (setf password (bolt:text-field password :id :password :secure t :return-key :go))
+    (when (bolt:back-pressed) (go-back))))
+```
+
+`safe-area` keeps its child clear of the status bar, the home indicator and the software keyboard.
+The themes' fonts follow the text size the person has set. A canvas given `:multi-touch t` is told of
+every finger. A style can override `paint-overscroll`, and `style-metric` has `:min-touch-target`
+(44 points). See [Phones and touch](../reference.md#phones-and-touch).
+
+### Numbers that move
+
+`(bolt:spring :sheet (if open 300 0))` and `(bolt:tween :fade (if shown 1 0))` give a number on its
+way to where you want it, and ask for frames until it is there. See
+[Numbers that move](../reference.md#numbers-that-move).
+
 ### Minor features
 
 #### Windowing

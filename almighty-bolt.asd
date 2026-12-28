@@ -175,7 +175,9 @@
                  (:file "box")
                  (:file "ui")
                  (:file "style")
+                 (:file "physics")
                  (:file "widgets")
+                 (:file "animate")
                  (:file "text-widgets")
                  (:file "overlays")
                  (:file "inspection")
@@ -229,6 +231,7 @@
                 :serial t
                 :components
                 ((:file "app")
+                 (:file "mobile")
                  (:module "ui"
                   :serial t
                   :components
@@ -263,6 +266,7 @@
                     ;; `make test`) if any test failed or signalled an error.
                     (let* ((results
                              (loop :for package :in '(:almighty-bolt/t/app
+                                                      :almighty-bolt/t/mobile
                                                       :almighty-bolt/t/ui/widgets
                                                        #+(and darwin sbcl) :almighty-bolt/t/platform/macos/objc
                                                        #+(and darwin sbcl) :almighty-bolt/t/platform/macos/image

@@ -8,7 +8,8 @@
                     (#:overlays #:almighty-bolt/ui/overlays)
                     (#:theme #:almighty-bolt/ui/theme)
                     (#:style #:almighty-bolt/ui/style))
-  (:export #:layout-box))
+  (:export #:layout-box
+           #:style-metric))
 
 (in-package #:almighty-bolt/ui/layout)
 
@@ -274,7 +275,7 @@ what is inside is kept out of it while not all of it shows. The style of BOX's t
                     (widgets:scroll-state-content-height state) (float content-h 1d0)
                     (widgets:scroll-state-viewport-height state) h)
               (loop :for child :across children
-                    :do (decf (box:box-y child) offset))
+                    :do (decf (box:box-y child) (+ offset (widgets:scroll-state-over state))))
               (set-box box w h))))))))
 
 (defun layout-lazy-list (box context min-w max-w min-h max-h)
@@ -316,7 +317,9 @@ what is inside is kept out of it while not all of it shows. The style of BOX's t
     (loop :for child :across children
           :do (layout-box child context row-w row-w row-height row-height)
               (setf (box:box-x child) 0f0
-                    (box:box-y child) (float (- (* (box:box-n3 child) row-height-d) offset-d) 1f0)))
+                    (box:box-y child) (float (- (* (box:box-n3 child) row-height-d) offset-d
+                                                (widgets:scroll-state-over state))
+                                             1f0)))
     ;; The rows were chosen for the window the build thought there would be; if the window is
     ;; taller, or somewhere else, the next frame describes the rows it shows.
     (let ((first (if (plusp (length children)) (box:box-n3 (aref children 0)) 0))

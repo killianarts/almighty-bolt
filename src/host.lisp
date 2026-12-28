@@ -41,6 +41,9 @@
            #:run-host
            #:open-host
            #:close-host
+           #:attach-mobile-host
+           #:step-mobile-frame
+           #:mobile-lifecycle-event
            ;; What a platform supplies (see below).
            #:*platform*
            #:ui-thread-p
@@ -265,7 +268,9 @@ and one it asked for by a name it did not have then is the system font."
   ;; which it closes with; or NIL.
   (owner nil)
   ;; Called with no arguments, on the windows' thread, when the window closes, or NIL.
-  (on-close nil))
+  (on-close nil)
+  ;; Called with each state a phone's system moves the app to (ATTACH-MOBILE-HOST), or NIL.
+  (on-lifecycle nil))
 
 (defmethod print-object ((host host) stream)
   ;; What a REPL shows after (OPEN-APP ...), which returns the host: not its parts.
@@ -894,3 +899,60 @@ the windows' one."
                   (error "The window did not close in ~d seconds." timeout))
                 (sleep 0.01)))
     host))
+
+;;; --- a host that a phone drives ---
+;;;
+;;; On a phone the system owns the event loop, the one window and the thread: a native shell makes the
+;;; platform's host, attaches it, hands it events with HOST-DELIVER-EVENT and asks for frames with
+;;; STEP-MOBILE-FRAME, at the display's rate for as long as that says more are wanted. The host's
+;;; wake function, if it has one, is how a frame is asked for while none is being driven. All of it
+;;; is called on the system's main thread.
+
+(defun attach-mobile-host (host &key on-lifecycle)
+  "Take HOST, the platform's, as the app's one window, and ask for its first frame. ON-LIFECYCLE is
+called with each state the system moves the app to (:foreground, :background, :inactive,
+:memory-warning or :terminate), at once, since no frame is made while the app is away: it is where an
+app saves what it must. Returns HOST."
+  (when on-lifecycle
+    (setf (host-on-lifecycle host) on-lifecycle))
+  (compat:with-lock (*hosts-lock*)
+    (unless (member host *hosts*)
+      (setf *hosts* (append *hosts* (list host))))
+    (setf *running-host* host
+          *loop* :running))
+  (request-host-frame host)
+  host)
+
+(defun step-mobile-frame (host width height scale)
+  "Make and draw a frame of HOST, whose window is WIDTH by HEIGHT points at SCALE pixels a point.
+Returns true if another is wanted (something moves, or input is waiting), and how many times the app
+built this one."
+  ;; This frame answers what was asked for before it.
+  (compat:with-lock ((host-lock host))
+    (app-instance:take-frame-request (host-context host)))
+  (let ((builds (run-frame host (float width 1f0) (float height 1f0) (float scale 1f0))))
+    (values (not (host-idle-p host)) builds)))
+
+(defun mobile-lifecycle-event (host state)
+  "The system moved the app of HOST to STATE: :foreground, :background, :inactive, :memory-warning or
+:terminate."
+  (check-type state (member :foreground :background :inactive :memory-warning :terminate))
+  (host-deliver-event host (event:make-lifecycle-event :timestamp (clock:now-ns) :state state))
+  (case state
+    ((:background :inactive)
+     ;; No frame is coming, so none is waited for, to blink a caret or otherwise.
+     (set-alarm host nil))
+    (:memory-warning
+     ;; What can be made again goes.
+     (app-instance:forget-painting (host-app host))
+     (clrhash (app-instance:context-face-cache (host-context host)))
+     (setf (app-instance:context-last-face (host-context host)) nil)
+     (compat:collect-garbage)))
+  (let ((function (host-on-lifecycle host)))
+    (when function
+      (funcall function state)))
+  (when (eq state :terminate)
+    (window-closing host)
+    (compat:with-lock (*hosts-lock*)
+      (setf *loop* nil))))
+

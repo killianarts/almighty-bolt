@@ -14,9 +14,15 @@ are not listed.
 
 ### Added
 
+- Widgets work with fingers: taps, drags that scroll, flicks and the ends of lists as iOS and Android do them, ready for the mobile backends that do not exist yet ([notes](docs/releases/dev.md#touch-and-phones)).
+- `safe-area`, `safe-area-insets`, `keyboard-inset`, `font-scale`, `reduced-motion-p`, `high-contrast-p`, `haptic`, `back-pressed` and `back-gesture`, for a phone's screen and its person's settings ([notes](docs/releases/dev.md#touch-and-phones)).
+- `spring` and `tween` for numbers that move over time ([notes](docs/releases/dev.md#numbers-that-move)).
+- `text-field` takes `:secure`, `:keyboard`, `:return-key` and `:autocorrect`, and `canvas` takes `:multi-touch` ([notes](docs/releases/dev.md#touch-and-phones)).
 - The part of the library that needs no system (apps, widgets, layout, painting, replay) loads and passes its tests on ECL, the start of iOS and Android support. There is no mobile support yet ([notes](docs/releases/dev.md#the-core-on-ecl)).
 
 ### Changed
+
+- A style can draw what an Android list shows past its end (`paint-overscroll`), and `style-metric` has `:min-touch-target` ([notes](docs/releases/dev.md#touch-and-phones)).
 
 ### Deprecated
 

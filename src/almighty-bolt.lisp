@@ -95,6 +95,7 @@
                 #:duplicate-id-kinds
                 #:duplicate-id-container)
   (:import-from #:almighty-bolt/ui/widgets
+                #:safe-area
                 #:missing-id
                 #:missing-id-widget
                 #:label
@@ -277,6 +278,7 @@
                 #:paint-menu-item-chrome
                 #:paint-scrollbar
                 #:paint-scroll-edges
+                #:paint-overscroll
                 #:paint-list-row-chrome
                 #:paint-tooltip-chrome
                 #:paint-toast-chrome
@@ -295,7 +297,18 @@
                 #:ask-for-frame
                 #:current-context
                 #:push-nine-slice
-                #:this-window)
+                #:this-window
+                #:safe-area-insets
+                #:keyboard-inset
+                #:font-scale
+                #:reduced-motion-p
+                #:high-contrast-p
+                #:haptic
+                #:back-gesture
+                #:back-pressed)
+  (:import-from #:almighty-bolt/ui/animate
+                #:spring
+                #:tween)
   (:export #:run-app #:open-app #:close-app #:open-window #:close-window #:state #:reset-state
            #:session-let #:session-let*
            #:missing-id #:missing-id-widget #:missing-anchor #:missing-anchor-anchor
@@ -335,12 +348,16 @@
            #:paint-segments-chrome #:paint-tabs-chrome #:paint-dropdown-chrome
            #:paint-menu-chrome #:paint-menu-item-chrome #:paint-scrollbar
            #:paint-scroll-edges
+           #:paint-overscroll
            #:paint-list-row-chrome #:paint-tooltip-chrome #:paint-toast-chrome
            #:paint-spinner #:paint-splitter
            #:paint-panel-chrome #:paint-pressable-chrome
            #:paint-popover-chrome #:paint-dialog-chrome
            #:paint-scrim #:paint-divider #:paint-tree-focus #:paint-tree-row
            #:now #:ask-for-frame #:current-context #:this-window #:+cursors+
+           ;; Phones and tablets.
+           #:safe-area #:safe-area-insets #:keyboard-inset #:font-scale #:reduced-motion-p
+           #:high-contrast-p #:haptic #:back-gesture #:back-pressed #:spring #:tween
            #:pack-color #:push-rect #:push-rounded-rect #:push-rounded-gradient
            #:+fill-patterns+ #:push-pattern
            #:push-rounded-stroke #:push-shadow

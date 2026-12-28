@@ -70,7 +70,36 @@
            #:scale-event-scale
            #:focus-event
            #:make-focus-event
-           #:focus-event-focused-p))
+           #:focus-event-focused-p
+           #:touch-event
+           #:make-touch-event
+           #:touch-event-id
+           #:touch-event-kind
+           #:touch-event-x
+           #:touch-event-y
+           #:touch-event-pointer-kind
+           #:touch-event-pressure
+           #:insets-event
+           #:make-insets-event
+           #:insets-event-top
+           #:insets-event-right
+           #:insets-event-bottom
+           #:insets-event-left
+           #:insets-event-keyboard
+           #:trait-event
+           #:make-trait-event
+           #:trait-event-appearance
+           #:trait-event-font-scale
+           #:trait-event-reduced-motion-p
+           #:trait-event-high-contrast-p
+           #:back-gesture-event
+           #:make-back-gesture-event
+           #:back-gesture-event-phase
+           #:back-gesture-event-progress
+           #:back-gesture-event-edge
+           #:lifecycle-event
+           #:make-lifecycle-event
+           #:lifecycle-event-state))
 
 (in-package #:almighty-bolt/event)
 
@@ -224,3 +253,46 @@ committed. SELECTION-START and SELECTION-LENGTH are in characters of TEXT."
 (defstruct (focus-event (:include event))
   "The window gained or lost keyboard focus."
   (focused-p (required 'focused-p) :type boolean :read-only t))
+
+;;; --- what phones and tablets send ---
+
+(defstruct (touch-event (:include event))
+  "A finger, a stylus or a trackpad's pointer on a touch screen's system went down, moved, lifted or
+was taken away (:CANCELLED: a system gesture or a call took it, and nothing is to happen). ID names
+it from :BEGAN until it ends or is cancelled. PRESSURE is 0 to 1."
+  (id 0 :type fixnum :read-only t)
+  (kind (required 'kind) :type (member :began :moved :ended :cancelled) :read-only t)
+  (x 0d0 :type double-float :read-only t)
+  (y 0d0 :type double-float :read-only t)
+  (pointer-kind :touch :type (member :touch :mouse :stylus) :read-only t)
+  (pressure 0d0 :type double-float :read-only t))
+
+(defstruct (insets-event (:include event))
+  "How far in from each edge of the window the system's own parts reach (the status bar, the rounded
+corners, the home indicator), and KEYBOARD, how much of the bottom the software keyboard covers. The
+platform sends one a frame while the keyboard moves."
+  (top 0d0 :type double-float :read-only t)
+  (right 0d0 :type double-float :read-only t)
+  (bottom 0d0 :type double-float :read-only t)
+  (left 0d0 :type double-float :read-only t)
+  (keyboard 0d0 :type double-float :read-only t))
+
+(defstruct (trait-event (:include event))
+  "What the person set for the whole system: dark or light, how large text is (FONT-SCALE times the
+usual size), and less motion or more contrast."
+  (appearance :light :type (member :dark :light) :read-only t)
+  (font-scale 1d0 :type double-float :read-only t)
+  (reduced-motion-p nil :type boolean :read-only t)
+  (high-contrast-p nil :type boolean :read-only t))
+
+(defstruct (back-gesture-event (:include event))
+  "The system's gesture for going back, from the EDGE of the screen it began at: PROGRESS is how far
+it has come, 0 to 1. :COMMITTED goes back, :CANCELLED does not. A back button sends :COMMITTED alone."
+  (phase (required 'phase) :type (member :began :changed :committed :cancelled) :read-only t)
+  (progress 0d0 :type double-float :read-only t)
+  (edge :left :type (member :left :right) :read-only t))
+
+(defstruct (lifecycle-event (:include event))
+  "The system moved the app between the states it keeps apps in, or asked it to free memory."
+  (state (required 'state) :type (member :foreground :background :inactive :memory-warning :terminate)
+         :read-only t))

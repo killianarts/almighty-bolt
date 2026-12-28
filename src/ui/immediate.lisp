@@ -24,7 +24,15 @@
            #:current-context
            #:push-nine-slice
            #:this-window
-           #:ask-for-frame))
+           #:ask-for-frame
+           #:safe-area-insets
+           #:keyboard-inset
+           #:font-scale
+           #:reduced-motion-p
+           #:high-contrast-p
+           #:haptic
+           #:back-gesture
+           #:back-pressed))
 
 (in-package #:almighty-bolt/ui/immediate)
 
@@ -40,6 +48,9 @@
 (defclass immediate-app (core:app-instance)
   ((ui :initform (ui:make-ui) :accessor immediate-app-ui)
    (app :initarg :app :reader app)
+   ;; What the context's font scale and keyboard inset were in the last frame.
+   (font-scale :initform 1f0 :accessor immediate-app-font-scale)
+   (keyboard-inset :initform 0f0 :accessor immediate-app-keyboard-inset)
    ;; True if events were left in the queue by the last frame.
    (more-input :initform nil :accessor more-input)
    ;; What the last frame's error said, while frames fail, so that it is reported once.
@@ -77,6 +88,61 @@ canvas returned, to turn a point into a place in text."
 OPEN-WINDOW's :BESIDE, from the app's own function. NIL outside a frame, and in a frame with no
 window (a test's)."
   (and ui:*ui* (core:context-window (ui:ui-context ui:*ui*))))
+
+(defun safe-area-insets ()
+  "How far in from the top, right, bottom and left of the window the system's parts reach, in points,
+as four values: a phone's status bar, rounded corners and home indicator. 0 on a desktop. SAFE-AREA
+keeps an interface clear of them."
+  (let ((safe (core:context-safe-area (ui:ui-context ui:*ui*))))
+    (values (aref safe 0) (aref safe 1) (aref safe 2) (aref safe 3))))
+
+(defun keyboard-inset ()
+  "How much of the bottom of the window the software keyboard covers, in points."
+  (core:context-keyboard-inset (ui:ui-context ui:*ui*)))
+
+(defun font-scale ()
+  "How large the person has set text to be, as times the usual size (Dynamic Type on an iPhone, the
+font size on Android). The themes' fonts are that much larger already; a canvas that asks for fonts
+of its own multiplies their sizes by it."
+  (core:context-font-scale (ui:ui-context ui:*ui*)))
+
+(defun reduced-motion-p ()
+  "True if the person has asked the system for less motion. SPRING and TWEEN go to where they are
+going at once then."
+  (core:context-reduced-motion-p (ui:ui-context ui:*ui*)))
+
+(defun high-contrast-p ()
+  "True if the person has asked the system for more contrast."
+  (core:context-high-contrast-p (ui:ui-context ui:*ui*)))
+
+(defun haptic (kind)
+  "Play the haptic KIND, on a device that has them: :selection, :light, :medium, :heavy, :success,
+:warning or :error."
+  (core:context-haptic (ui:ui-context ui:*ui*) kind))
+
+(defun back-gesture ()
+  "What the system's back gesture did in this frame, as three values: its phase (:began, :changed,
+:committed or :cancelled), how far it has come (0 to 1) and the edge it came from (:left or :right);
+NIL if nothing. For an interface that moves with the finger."
+  (let ((event (ui:ui-back ui:*ui*)))
+    (when event
+      (values (core:back-gesture-event-phase event)
+              (float (core:back-gesture-event-progress event) 1f0)
+              (core:back-gesture-event-edge event)))))
+
+(defun back-pressed ()
+  "True once, in the frame the system's back gesture or button goes through: go back a screen. While
+something floats (a menu, a dialog) that takes it instead, as it takes Escape."
+  (let* ((ui ui:*ui*)
+         (key (ui:ui-back-key ui)))
+    (when (and key
+               (member key (ui:ui-keys ui) :test #'eq)
+               (not (loop :for i :below (ui:ui-hit-count ui)
+                          :thereis (let ((hit (aref (ui:ui-hits ui) i)))
+                                     (and (plusp (ui:hit-layer hit))
+                                          (member (ui:hit-id hit) '(:catcher :scrim)))))))
+      (ui:consume-key ui key)
+      t)))
 
 (defun ask-for-frame ()
   "Ask for another frame, which an interface that is animating does from its function."
@@ -195,11 +261,13 @@ counting its children."
                      (:text-area (hash:mix (hash:mix layout (box:box-n3 box)) (hash:hash-of (box:box-n2 box))))
                      (:label (hash:mix layout (hash:hash-of (box:box-n1 box))))
                      (:image (hash:mix layout (core:image-id (box:box-data box))))
-                     (:scroll (hash:mix layout (hash:hash-of (box:box-n1 box))))
+                     (:scroll (hash-numbers layout (box:box-n1 box)
+                                            (widgets:scroll-state-over (box:box-data box))))
                      (:split (hash:mix layout (box:box-n3 box)))
                      (:lazy-list (hash-numbers layout
                                                (ldb (byte 32 0) (round (* 16d0 (widgets:scroll-state-offset (box:box-data box)))))
-                                               (box:box-n1 box) (box:box-n2 box) (box:box-n3 box)))
+                                               (box:box-n1 box) (box:box-n2 box) (box:box-n3 box)
+                                               (widgets:scroll-state-over (box:box-data box))))
                      (:grid (hash-numbers layout (box:box-n3 box) (box:box-n1 box)
                                           (car (box:box-data box)) (cdr (box:box-data box))))
                      ((:menu :catcher :tooltip :popover :dialog :toasts :outline)
@@ -224,6 +292,8 @@ counting its children."
                                 (box:box-enabled box))))
       (setf paint
             (case kind
+              ((:scroll :lazy-list)
+               (hash-numbers paint (widgets:scroll-state-stretch (box:box-data box))))
               ((:text-field :combo-box)
                (let ((state (box:box-data box)))
                  (hash-numbers paint
@@ -351,7 +421,12 @@ key (RECT-OF, which a widget measures from) is the whole of it, wherever it is."
                              (ui:hit-x hit) shown-left (ui:hit-y hit) shown-top (ui:hit-w hit) shown-w
                              (ui:hit-h hit) shown-h (ui:hit-focusable hit) (box:box-focusable box)
                              (ui:hit-moves hit) (box:box-moves box)
-                             (ui:hit-layer hit) layer))
+                             (ui:hit-layer hit) layer
+                             (ui:hit-keeps-drag hit) (member (box:box-kind box) '(:canvas :splitter))
+                             (ui:hit-reaches hit)
+                             (and (box:box-interactive box)
+                                  (not (member (box:box-kind box)
+                                               '(:scroll :lazy-list :canvas :scrim :catcher))))))
                      (incf (ui:ui-hit-count ui))))
                  (let ((inert (or inert (eq (box:box-kind box) :surface))))
                    (if (box:box-clips-p box)
@@ -510,6 +585,10 @@ menu), turned to the other side or moved in where it would go out of the window.
          (style:paint-background (style:find-style (theme:theme-style bg-theme))
                                  list width height bg-theme)))
       (t
+       (when (ui:ui-touch-p ui)
+         (setf (ui:ui-touch-target ui)
+               (max (layout:style-metric root :min-touch-target)
+                    (if (eq (core:context-scroll-physics context) :android) 48f0 0f0))))
        (let ((same-layout (and (= (ui:ui-last-width ui) width)
                                (= (ui:ui-last-height ui) height)
                                (= (ui:ui-last-scale ui) scale)
@@ -619,10 +698,28 @@ error over it (SHOW-FAILURE), and the window goes on: the next frame is made as 
           (show-failure instance context list condition)
           nil))))
 
+(defun note-environment (instance context)
+  "See to what changed in what CONTEXT says of the screen since the last frame."
+  (let ((scale (core:context-font-scale context))
+        (keyboard (core:context-keyboard-inset context)))
+    (unless (= scale (immediate-app-font-scale instance))
+      ;; Every font is another: what was measured and painted with the old ones is made again.
+      (setf (immediate-app-font-scale instance) scale
+            (core:context-last-face context) nil
+            (ui:ui-last-layout-hash (immediate-app-ui instance)) -1)
+      (clrhash (core:context-face-cache context))
+      (app-instance:forget-painting instance))
+    (unless (= keyboard (immediate-app-keyboard-inset instance))
+      ;; The frame after lays out knows how tall its windows are now, and moves them to keep what has
+      ;; the keyboard in sight.
+      (setf (immediate-app-keyboard-inset instance) keyboard)
+      (core:request-frame context))))
+
 (defmethod core:frame ((instance immediate-app) context list)
   (let ((ui (immediate-app-ui instance))
         (inspected nil))
     (when (<= (core:context-build-number context) 1)
+      (note-environment instance context)
       (setf (more-input instance) (ui:begin-frame-input ui))
       (move-focus ui)
       (setf inspected (inspection:inspection-take-input ui)))
