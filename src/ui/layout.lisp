@@ -6,7 +6,8 @@
                     (#:widgets #:almighty-bolt/ui/widgets)
                     (#:text-widgets #:almighty-bolt/ui/text-widgets)
                     (#:overlays #:almighty-bolt/ui/overlays)
-                    (#:theme #:almighty-bolt/ui/theme))
+                    (#:theme #:almighty-bolt/ui/theme)
+                    (#:style #:almighty-bolt/ui/style))
   (:export #:layout-box))
 
 (in-package #:almighty-bolt/ui/layout)
@@ -191,15 +192,19 @@
                                 :main-size (if (box:box-fill box) :max :min)))
         (set-box box w h (children-overflow-p box w h))))))
 
-(defconstant +scroll-bar-room+ 12f0
-  "The room at the right of a scroll container that its bar is drawn in (8 points in from the edge,
-4 wide), with the gap before it: what is inside is kept out of it while not all of it shows.")
+(defun scroll-bar-room (box)
+  "The room at the right of the scroll container BOX that its bar is drawn in, with the gap before it:
+what is inside is kept out of it while not all of it shows. The style of BOX's theme says how much."
+  (float (style:style-metric (style:find-style (theme:theme-style (box:box-theme box))) :scrollbar-room)
+         1f0))
 
 (defun layout-scroll (box context min-w max-w min-h max-h)
   "Lay out a :scroll container: an unbounded vertical column viewed through a scrollable window."
   (declare (type single-float min-w max-w min-h max-h))
   (let ((children (box:box-children box))
-        (state (box:box-data box)))
+        (state (box:box-data box))
+        (bar-room (scroll-bar-room box)))
+    (declare (type single-float bar-room))
     (flet ((measure (i a b c d)
              (layout-box (aref children i) context a b c d))
            (place (i x y)
@@ -226,7 +231,7 @@
                        :do (setf edge (max edge (+ (box:box-x child) (box:box-w child)))))
                  edge)))
         (let* ((bounded (< max-w core:+unbounded+))
-               (narrower (max 0f0 (- max-w +scroll-bar-room+)))
+               (narrower (max 0f0 (- max-w bar-room)))
                ;; Laid out last at this width with room kept for the bar: start there.
                (bar (and bounded
                          (widgets:scroll-state-bar state)
@@ -252,7 +257,7 @@
             (let* ((h (height-for content-h))
                    (w (if bounded
                           max-w
-                          (core:constrain (if (> content-h h) (+ content-w +scroll-bar-room+) content-w)
+                          (core:constrain (if (> content-h h) (+ content-w bar-room) content-w)
                                           min-w max-w)))
                    ;; At the end of what is inside, if it is following, else where it was.
                    (offset (if (widgets:scroll-state-following state)
@@ -270,6 +275,7 @@
   (declare (type single-float min-w max-w min-h max-h))
   (let* ((children (box:box-children box))
          (state (box:box-data box))
+         (bar-room (scroll-bar-room box))
          (row-height (box:box-n2 box))
          (row-height-d (float row-height 1d0))
          (content-h-d (* (box:box-n3 box) row-height-d))
@@ -289,8 +295,8 @@
                       (loop :for child :across children
                             :do (setf widest (max widest (layout-box child context 0f0 max-w
                                                                      row-height row-height))))
-                      (core:constrain (if bar (+ widest +scroll-bar-room+) widest) min-w max-w)))))
-         (row-w (if bar (max 0f0 (- w +scroll-bar-room+)) w))
+                      (core:constrain (if bar (+ widest bar-room) widest) min-w max-w)))))
+         (row-w (if bar (max 0f0 (- w bar-room)) w))
          (offset-d (if (widgets:scroll-state-following state)
                        (max 0d0 (- content-h-d (float h 1d0)))
                        (max 0d0 (min (widgets:scroll-state-offset state)

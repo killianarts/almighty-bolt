@@ -6,6 +6,7 @@
                     (#:widgets #:almighty-bolt/ui/widgets)
                     (#:text-widgets #:almighty-bolt/ui/text-widgets)
                     (#:theme #:almighty-bolt/ui/theme)
+                    (#:style #:almighty-bolt/ui/style)
                     (#:app-pane #:almighty-bolt/ui/app-pane)
                     (#:immediate #:almighty-bolt/ui/immediate))
   (:export #:node-id
@@ -369,7 +370,7 @@ has the keyboard only if the pane has it (FOCUSED). A slider says how wide its t
                                       (list key (mapcar #'place value)))
                                      (t (list key value))))
                      (and (eq (node-role node) :slider) (/= zoom 1f0)
-                          (list :thumb-width (* zoom widgets:+thumb-size+))))))
+                          (list :thumb-width (* zoom style:+thumb-size+))))))
         (loop :for (key value) :on node :by #'cddr
               :append (case key
                         (:state '())

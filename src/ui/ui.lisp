@@ -57,6 +57,7 @@
            #:ui-focus
            #:ui-started
            #:ui-made-again
+           #:+nowhere+
            #:ui-pointer-x
            #:ui-pointer-y
            #:ui-down
@@ -168,6 +169,9 @@ pointer has gone far enough from there; DROPPING in the frame it is let go of, w
   ;; The key of the float it is in, or 0 for the screen.
   (layer 0 :type fixnum))
 
+(defconstant +nowhere+ -1000f0
+  "The pointer's x and its y while it is not in the window.")
+
 (defstruct (ui (:constructor make-ui ()))
   (boxes (make-array 128 :initial-element nil) :type simple-vector)
   (count 0 :type fixnum)
@@ -178,8 +182,8 @@ pointer has gone far enough from there; DROPPING in the frame it is let go of, w
   (floats (make-array 4 :adjustable t :fill-pointer 0))
   (context nil)
   ;; The pointer and keys, for this frame.
-  (pointer-x -1000f0 :type single-float)
-  (pointer-y -1000f0 :type single-float)
+  (pointer-x +nowhere+ :type single-float)
+  (pointer-y +nowhere+ :type single-float)
   (down nil)
   (pressed nil)
   ;; How many clicks in a row the press is, as the platform counts them.
@@ -587,7 +591,7 @@ were left."
                ((:move :enter)
                 (setf (ui-pointer-x ui) x (ui-pointer-y ui) y (ui-moved ui) t))
                (:leave
-                (setf (ui-pointer-x ui) -1000f0 (ui-pointer-y ui) -1000f0 (ui-moved ui) t))
+                (setf (ui-pointer-x ui) +nowhere+ (ui-pointer-y ui) +nowhere+ (ui-moved ui) t))
                (:down
                 ;; A press of the primary button with Control down is a secondary press, as a Mac
                 ;; takes it (+MODIFIER-SECONDARY-PRESS+; elsewhere it is a press). (Its release, with

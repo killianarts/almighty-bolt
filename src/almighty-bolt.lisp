@@ -249,6 +249,9 @@
                 #:invalidate-styles
                 #:style-metric
                 #:style-scrollbar-inset
+                #:style-scrollbar-track
+                #:style-button-text
+                #:scrollbar-thumb
                 #:paint-box-shadows
                 #:paint-box-border
                 #:paint-background
@@ -268,6 +271,7 @@
                 #:paint-menu-chrome
                 #:paint-menu-item-chrome
                 #:paint-scrollbar
+                #:paint-scroll-edges
                 #:paint-list-row-chrome
                 #:paint-tooltip-chrome
                 #:paint-toast-chrome
@@ -325,6 +329,7 @@
            #:widget-style #:style-name #:default-style #:aqua-style #:system-6-style #:genera-style #:studio-style
            #:define-style #:register-style
            #:find-style #:style-names #:invalidate-styles #:style-metric #:style-scrollbar-inset
+           #:style-scrollbar-track #:scrollbar-thumb #:style-button-text
            #:paint-box-shadows #:paint-box-border
            #:paint-background #:paint-focus #:paint-caret
            #:paint-button-chrome #:paint-field-chrome #:paint-gutter-chrome
@@ -332,6 +337,7 @@
            #:paint-checkbox-indicator #:paint-radio-indicator #:paint-switch-control
            #:paint-segments-chrome #:paint-tabs-chrome #:paint-dropdown-chrome
            #:paint-menu-chrome #:paint-menu-item-chrome #:paint-scrollbar
+           #:paint-scroll-edges
            #:paint-list-row-chrome #:paint-tooltip-chrome #:paint-toast-chrome
            #:paint-spinner #:paint-splitter
            #:paint-panel-chrome #:paint-pressable-chrome

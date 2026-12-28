@@ -1,8 +1,7 @@
 (defpackage #:almighty-bolt/ui/style
   (:use #:cl)
   (:local-nicknames (#:core #:almighty-bolt/internals)
-                    (#:theme #:almighty-bolt/ui/theme)
-                    (#:widgets #:almighty-bolt/ui/widgets))
+                    (#:theme #:almighty-bolt/ui/theme))
   (:export #:widget-style
            #:style-name
            #:style-generic-function
@@ -20,6 +19,11 @@
            #:paint-box-border
            #:style-metric
            #:style-scrollbar-inset
+           #:style-scrollbar-track
+           #:style-button-text
+           #:scrollbar-thumb
+           #:+thumb-size+
+           #:paint-scroll-edges
            ;; The chrome protocol generic functions.
            #:paint-background
            #:paint-focus
@@ -74,6 +78,8 @@
 ;;;     #xFFFFFFFF)
 
 ;;; --- registry & live reload ---
+
+(defconstant +thumb-size+ 16f0 "How wide the thumb of a slider is, for where a press puts it.")
 
 (defclass widget-style ()
   ((name :initarg :name :reader style-name :type keyword)))
@@ -189,9 +195,32 @@ keyword, stripping any trailing -STYLE). Customize widgets with normal DEFMETHOD
   (:generic-function-class style-generic-function)
   (:documentation "Width reserved on the right of a list box when its scrollbar is shown."))
 
+(defgeneric style-button-text (style theme)
+  (:generic-function-class style-generic-function)
+  (:documentation "The colour of the words, given none of their own, in a pressable that looks like a
+button (:LOOK :BUTTON) or is a toggle that is on: what reads on what STYLE draws under them."))
+
 (defgeneric style-metric (style metric)
   (:generic-function-class style-generic-function)
-  (:documentation "Return a layout or chrome metric for STYLE (e.g. :scrollbar-inset, :focus-outset)."))
+  (:documentation "Return a layout or chrome metric for STYLE. METRIC is
+:scrollbar-inset, how wide the scrollbar is, in from the right edge, where a press is the bar's;
+:scrollbar-room, how much of the width of a scroll container or lazy list is kept for the bar and the
+gap before it; :focus-outset."))
+
+(defgeneric style-scrollbar-track (style h context)
+  (:generic-function-class style-generic-function)
+  (:documentation "Where the thumb of a scrollbar H tall can be, for CONTEXT (:scroll, :menu or
+:list-box): how far down the bar its track begins, how long the track is, and the least the thumb is
+tall, as three values. Both the painting of the bar and the dragging of it go by this."))
+
+(defun scrollbar-thumb (style h shown-fraction position-fraction context)
+  "Where the thumb of a scrollbar H tall is: how far down the bar its top is, and how tall it is, as
+two values, and how far it can move, as a third."
+  (multiple-value-bind (start length least) (style-scrollbar-track style h context)
+    (let* ((length (max 0f0 (float length 1f0)))
+           (thumb (min length (max (float least 1f0) (* length (float shown-fraction 1f0)))))
+           (travel (- length thumb)))
+      (values (+ (float start 1f0) (* travel (float position-fraction 1f0))) thumb travel))))
 
 (defgeneric paint-background (style canvas width height theme)
   (:generic-function-class style-generic-function)
@@ -263,7 +292,14 @@ Returns (values text-color text-x text-max-width)."))
 (defgeneric paint-scrollbar (style canvas x y w h &key shown-fraction position-fraction context)
   (:generic-function-class style-generic-function)
   (:documentation "Draw a vertical scrollbar on the right edge of X, Y, W by H. CONTEXT is :scroll,
-:menu, or :list-box."))
+:menu, or :list-box. A method may also take :STATE, which is :pressed while the bar is dragged. The
+thumb is drawn where SCROLLBAR-THUMB says, which is where a press finds it."))
+
+(defgeneric paint-scroll-edges (style canvas x y w h &key above below)
+  (:generic-function-class style-generic-function)
+  (:documentation "Say that what shows in X, Y, W by H, the window of a scroll container, a lazy list
+or a list box without its scrollbar, goes on past its top edge (ABOVE) or its bottom edge (BELOW). It
+is drawn over what is inside. The default style draws nothing."))
 
 (defgeneric paint-list-row-chrome (style canvas x y w h &key index selected)
   (:generic-function-class style-generic-function)
@@ -373,6 +409,7 @@ Returns (values text-color text-x text-max-width)."))
 (defmethod style-metric ((style default-style) metric)
   (ecase metric
     (:scrollbar-inset (style-scrollbar-inset style))
+    (:scrollbar-room 12f0)
     (:focus-outset 2f0)))
 
 (defmethod paint-background ((style default-style) canvas width height theme)
@@ -471,7 +508,7 @@ Returns (values text-color text-x text-max-width)."))
 (defmethod paint-slider ((style default-style) canvas x y w h &key (value 0f0) (variant :bar) (state :normal) focused (enabled t))
   (declare (ignore style state))
   (let* ((theme theme:*theme*)
-         (thumb-x (+ x (/ widgets:+thumb-size+ 2) (* (max 1f0 (- w widgets:+thumb-size+)) value)))
+         (thumb-x (+ x (/ +thumb-size+ 2) (* (max 1f0 (- w +thumb-size+)) value)))
          (middle (+ y (/ h 2))))
     (cond
       ((eq variant :line)
@@ -487,14 +524,14 @@ Returns (values text-color text-x text-max-width)."))
        (core:push-rounded-rect canvas x (- middle 3) w 6 3 (theme:theme-track theme))
        (core:push-rounded-rect canvas x (- middle 3) (- thumb-x x) 6 3 (theme:theme-row-selected theme))
        (when focused
-         (core:push-rounded-rect canvas (- thumb-x (/ widgets:+thumb-size+ 2) 2)
-                                 (- middle (/ widgets:+thumb-size+ 2) 2)
-                                 (+ widgets:+thumb-size+ 4) (+ widgets:+thumb-size+ 4)
-                                 (+ (/ widgets:+thumb-size+ 2) 2) (theme:theme-ring theme)))
-       (core:push-rounded-rect canvas (- thumb-x (/ widgets:+thumb-size+ 2))
-                               (- middle (/ widgets:+thumb-size+ 2))
-                               widgets:+thumb-size+ widgets:+thumb-size+
-                               (/ widgets:+thumb-size+ 2) (theme:theme-thumb theme))))))
+         (core:push-rounded-rect canvas (- thumb-x (/ +thumb-size+ 2) 2)
+                                 (- middle (/ +thumb-size+ 2) 2)
+                                 (+ +thumb-size+ 4) (+ +thumb-size+ 4)
+                                 (+ (/ +thumb-size+ 2) 2) (theme:theme-ring theme)))
+       (core:push-rounded-rect canvas (- thumb-x (/ +thumb-size+ 2))
+                               (- middle (/ +thumb-size+ 2))
+                               +thumb-size+ +thumb-size+
+                               (/ +thumb-size+ 2) (theme:theme-thumb theme))))))
 
 (defmethod paint-progress ((style default-style) canvas x y w h &key (value 0f0))
   (declare (ignore style))
@@ -626,15 +663,25 @@ Returns (values text-color text-x text-max-width)."))
     (values (if highlighted (theme:theme-button-text theme) (theme:theme-text theme))
             (theme:theme-text theme))))
 
-(defmethod paint-scrollbar ((style default-style) canvas x y w h &key (shown-fraction 1f0) (position-fraction 0f0) (context :scroll))
+(defmethod style-button-text ((style default-style) theme)
   (declare (ignore style))
-  (let* ((track (- h 8f0))
-         (bar (max 12f0 (float (* track shown-fraction) 1f0)))
-         (pos (float (* (- track bar) position-fraction) 1f0)))
+  (theme:theme-button-text theme))
+
+(defmethod style-scrollbar-track ((style default-style) h context)
+  (declare (ignore style context))
+  (values 4f0 (- h 8f0) 12f0))
+
+(defmethod paint-scroll-edges ((style default-style) canvas x y w h &key above below)
+  (declare (ignore style canvas x y w h above below))
+  nil)
+
+(defmethod paint-scrollbar ((style default-style) canvas x y w h &key (shown-fraction 1f0) (position-fraction 0f0) (context :scroll) (state :normal))
+  (declare (ignore state))
+  (multiple-value-bind (top bar) (scrollbar-thumb style h shown-fraction position-fraction context)
     (if (eq context :menu)
-        (core:push-rounded-rect canvas (+ x w -6f0) (+ y 4f0 pos) 3f0 bar 1.5f0
+        (core:push-rounded-rect canvas (+ x w -6f0) (+ y top) 3f0 bar 1.5f0
                                 (theme:theme-field-border theme:*theme*))
-        (core:push-rounded-rect canvas (+ x w -8f0) (+ y 4f0 pos) 4f0 bar 2f0
+        (core:push-rounded-rect canvas (+ x w -8f0) (+ y top) 4f0 bar 2f0
                                 (theme:theme-field-border theme:*theme*)))))
 
 (defmethod paint-list-row-chrome ((style default-style) canvas x y w h &key index selected)

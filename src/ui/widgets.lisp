@@ -5,7 +5,8 @@
                     (#:ui #:almighty-bolt/ui/ui)
                     (#:text-edit #:almighty-bolt/text-edit)
                     (#:core #:almighty-bolt/internals)
-                    (#:theme #:almighty-bolt/ui/theme))
+                    (#:theme #:almighty-bolt/ui/theme)
+                    (#:style #:almighty-bolt/ui/style))
   (:import-from #:almighty-bolt/internals
                 #:image)
   (:export #:missing-id
@@ -101,7 +102,6 @@
            #:ui-face
            #:text-metrics
            #:*face*
-           #:+thumb-size+
            #:+dot-size+
            #:+switch-width+))
 
@@ -114,7 +114,6 @@
 ;;; application holds (the text, the number, the choice) is passed in each time and is what
 ;;; the widget shows, so the application is in charge.
 
-(defconstant +thumb-size+ 16f0)
 (defconstant +dot-size+ 16f0)
 
 (defconstant +switch-width+ 32f0 "How wide the track of a switch is; it is half as tall.")
@@ -405,12 +404,13 @@ that 0 is none given."
 (defun foreground-on (box)
   "The colour of the words in BOX, a pressable, that are given none: what reads on what it is drawn on,
 if that is the theme's selected row or a button's colour, and otherwise what it is outside BOX."
-  (let ((theme theme:*theme*)
-        (aux (box:box-aux box)))
+  (let* ((theme theme:*theme*)
+         (style (style:find-style (theme:theme-style theme)))
+         (aux (box:box-aux box)))
     (cond ((= (box:box-n3 box) 2)
-           (if (and aux (plusp (aref aux 0))) *foreground* (theme:theme-button-text theme)))
+           (if (and aux (plusp (aref aux 0))) *foreground* (style:style-button-text style theme)))
           ((/= (box:box-n2 box) 1f0) *foreground*)
-          ((box:box-enabled box) (theme:theme-button-text theme))
+          ((box:box-enabled box) (style:style-button-text style theme))
           (t (theme:theme-dim-text theme)))))
 
 (defun begin-pressable (id tooltip enabled selected look color radius left top right bottom flex)
@@ -567,12 +567,80 @@ The :id is required."
                (box:box-cross-align ,box) :stretch)
          ,@body))))
 
+;;; --- the bar of what scrolls ---
+;;;
+;;; The bar is not a box: it is drawn by the container, the lazy list or the list box it belongs to,
+;;; and a press on that, in the width of the bar, is the bar's. On the thumb, the press takes hold of
+;;; it, and the thumb follows the pointer (wherever that goes, out of the window too) until it is let
+;;; go; on the track, it moves by a windowful toward the pointer. The press is held under a key of the
+;;; bar's own, so that it is not a press on the list. Where the thumb is comes from the style, which
+;;; draws it there.
+
+(defstruct (scrollbar-press (:constructor make-scrollbar-press ()))
+  ;; How far down the thumb the press took hold of it, or NIL if it was on the track.
+  (grab nil :type (or null single-float))
+  ;; Where the pointer was when the thumb last moved: it moves only when the pointer does, so that
+  ;; the builds of one frame agree.
+  (last-y 0f0 :type single-float))
+
+(defun scrollbar-key (box)
+  (hash:mix (box:box-key box) (hash:hash-of :scrollbar)))
+
+(defun scrollbar-held-p (ui box)
+  "True while the thumb of BOX's scrollbar is held."
+  (and (/= (ui:ui-active ui) 0)
+       (= (ui:ui-active ui) (scrollbar-key box))
+       (let ((press (gethash (ui:ui-active ui) (ui:ui-states ui))))
+         (and press (scrollbar-press-grab press) t))))
+
+(defun work-scrollbar (ui box shown-fraction position-fraction context)
+  "Take the pointer's input for the scrollbar of BOX, which shows SHOWN-FRACTION of what it holds, at
+POSITION-FRACTION of the way down; CONTEXT is as for PAINT-SCROLLBAR. Returns :TO and the fraction of
+the way down it was dragged to, or :PAGE and -1 or 1 for a press above or below the thumb, or NIL."
+  (let* ((key (scrollbar-key box))
+         (held (= (ui:ui-active ui) key))
+         (rect (and (or held (and (ui:ui-pressed ui) (= (ui:ui-hot ui) (box:box-key box))))
+                    (ui:rect-of ui (box:box-key box)))))
+    (when rect
+      (let* ((style (style:find-style (theme:theme-style (box:box-theme box))))
+             (press (ui:state-of ui key #'make-scrollbar-press))
+             (pointer-x (ui:ui-pointer-x ui))
+             (pointer-y (ui:ui-pointer-y ui))
+             (y (- pointer-y (ui:rect-y rect))))
+        (multiple-value-bind (top thumb travel)
+            (style:scrollbar-thumb style (ui:rect-h rect) shown-fraction position-fraction context)
+          (cond
+            ((not held)
+             (when (and (< shown-fraction 1f0)
+                        (>= pointer-x (- (+ (ui:rect-x rect) (ui:rect-w rect))
+                                         (style:style-metric style :scrollbar-inset))))
+               (ui:consume-press ui)
+               (setf (ui:ui-active ui) key
+                     (scrollbar-press-last-y press) pointer-y
+                     (scrollbar-press-grab press) (and (<= top y (+ top thumb)) (- y top)))
+               (cond ((< y top) (values :page -1))
+                     ((> y (+ top thumb)) (values :page 1)))))
+            (t
+             (let ((grab (scrollbar-press-grab press)))
+               (when (ui:ui-released ui)
+                 (ui:consume-release ui)
+                 (setf (ui:ui-active ui) 0))
+               (when (and grab
+                          (plusp travel)
+                          (/= pointer-y (scrollbar-press-last-y press))
+                          ;; Out of the window, the pointer may be nowhere (a :LEAVE), and back.
+                          (not (and (= pointer-x ui:+nowhere+) (= pointer-y ui:+nowhere+))))
+                 (setf (scrollbar-press-last-y press) pointer-y
+                       (ui:ui-consumed ui) t)
+                 (let ((start (- top (* travel position-fraction))))
+                   (values :to (max 0f0 (min 1f0 (/ (- y grab start) travel))))))))))))))
+
 ;;; --- a scroll container ---
 ;;;
 ;;; What is inside is laid out as a column as tall as it wants to be, and the container shows a
-;;; window onto it, moved by the wheel. How far down the window is (the offset, in points) is kept by
-;;; the container's id, and is part of what decides the layout: the children are placed above the
-;;; window by it. The wheel goes first to what is inside (a list inside scrolls its rows), and what is
+;;; window onto it, moved by the wheel and by the bar at its edge. How far down the window is (the
+;;; offset, in points) is kept by the container's id, and is part of what decides the layout: the
+;;; children are placed above the window by it. The wheel goes first to what is inside (a list inside scrolls its rows), and what is
 ;;; left of it, while the pointer is over the container or anything in it, moves the window. What
 ;;; scrolls takes the wheel only if it can move the way the wheel goes: a list at its top leaves a
 ;;; wheel going up to the container it is in, as does a container at its top to the one it is in.
@@ -632,8 +700,8 @@ container, and is not inside.)"
                                   :thereis (eq parent scroll))))))
 
 (defun end-scroll (box &optional follow)
-  "Close the scroll container BOX: the wheel over it moves it, and the keyboard come to something
-inside brings that into sight. If FOLLOW, and it is at the end of what it holds, it stays at the
+  "Close the scroll container BOX: the wheel over it and its scrollbar move it, and the keyboard come
+to something inside brings that into sight. If FOLLOW, and it is at the end of what it holds, it stays at the
 end when more is put there (its layout puts it there)."
   (let* ((ui ui:*ui*)
          (key (box:box-key box))
@@ -647,6 +715,16 @@ end when more is put there (its layout puts it there)."
       (multiple-value-bind (dx dy) (ui:consume-wheel ui)
         (declare (ignore dx))
         (decf offset (* dy (float core:+points-per-line+ 1d0)))))
+    (when (plusp most)
+      (multiple-value-bind (action amount)
+          (work-scrollbar ui box (float (/ viewport (scroll-state-content-height state)) 1f0)
+                          (float (/ (max 0d0 (min offset most)) most) 1f0) :scroll)
+        (case action
+          (:to (setf offset (* most amount)))
+          ;; A line of what was in the window stays in it.
+          (:page (incf offset (* amount (max (/ viewport 2)
+                                             (- viewport (float core:+points-per-line+ 1d0)))))))))
+    (setf (box:box-look box) (if (scrollbar-held-p ui box) 2 0))
     ;; The keyboard came to something inside: show all of it, moving the window as little as can be.
     (let ((focus (ui:ui-focus ui)))
       (when (and rect (/= focus (scroll-state-last-focus state)) (/= focus 0)
@@ -1105,9 +1183,9 @@ MAXIMUM and STEP are integers, the returned value is an integer."
            (slide-to (x)
              (let ((rect (ui:rect-of ui key)))
                (when rect
-                 (let ((travel (max 1f0 (- (ui:rect-w rect) +thumb-size+))))
+                 (let ((travel (max 1f0 (- (ui:rect-w rect) style:+thumb-size+))))
                    (setf new (+ min-d
-                                (* (max 0d0 (min 1d0 (/ (- x (ui:rect-x rect) (/ +thumb-size+ 2))
+                                (* (max 0d0 (min 1d0 (/ (- x (ui:rect-x rect) (/ style:+thumb-size+ 2))
                                                         travel)))
                                    range))))))))
       (setf (box:box-enabled box) enabled
@@ -1353,6 +1431,16 @@ key when :KEY is given) now and whether the person changed it this frame."
             (box:box-n3 box) rows
             (box:box-flex box) (float flex 1f0))
       (when enabled
+        ;; Its bar first: a press there is not one on a row.
+        (let ((most (- count rows)))
+          (when (plusp most)
+            (multiple-value-bind (action amount)
+                (work-scrollbar ui box (/ (float rows 1f0) count)
+                                (/ (float (max 0 (min most (list-state-top state))) 1f0) most)
+                                :list-box)
+              (case action
+                (:to (setf (list-state-top state) (round (* most amount))))
+                (:page (incf (list-state-top state) (* amount (max 1 (1- rows)))))))))
         (let ((rect (ui:rect-of ui box-key)))
           (when (and (= (ui:ui-hot ui) box-key) (ui:ui-pressed ui))
             (ui:consume-press ui)
@@ -1392,6 +1480,8 @@ key when :KEY is given) now and whether the person changed it this frame."
       (setf (list-state-top state) (max 0 (min (list-state-top state) (max 0 (- count rows)))))
       (setf (box:box-data box) (cons labels state)
             (box:box-n2 box) (float (or new -1) 1f0)
+            ;; For the painter: whether its bar is held.
+            (box:box-n1 box) (if (scrollbar-held-p ui box) 1f0 0f0)
             (box:box-look box) (look-of ui box-key enabled))
       (ui:close-box ui)
       (let ((changed (not (eql new selected-index))))

@@ -2892,6 +2892,190 @@ and another live label that comes with the first press."
       (m:click session :id :press)
       (assert-equal "Pressed 1 time." (s:node-name (node-of screen :presses))))))
 
+;;; --- the bar of what scrolls, and what says that there is more ---
+
+(defun make-barred (theme)
+  "Drawn in THEME: a scroll container, a lazy list and a list box, each with more than it shows, whose
+right edges are at 220 points; the list box says what is picked in it."
+  (session-let ((picked 1))
+    (lambda ()
+      (with-theme (theme)
+        (padding (:all 20)
+          (column (:gap 20)
+            (scroll (:id :scroll :height 140 :width 200 :cross-align :stretch)
+              (dotimes (i 40)
+                (panel (:id i :all 0 :color :row-hover :height 20) (label "In" :id :words))))
+            (lazy-list (i (loop :for i :below 500 :collect i) :id :lazy :height 140 :width 200)
+              (panel (:id :cell :all 0 :color :row-hover :height 20) (label "Row" :id :words)))
+            (multiple-value-bind (index changed)
+                (list-box (loop :for i :below 40 :collect (format nil "Item ~d" i)) picked
+                          :id :list :rows 6 :width 200)
+              (when changed (setf picked index)))
+            (label (format nil "Picked ~d" picked) :id :picked)))))))
+
+(defun drag-in (screen id x from to)
+  "Press at X in the window, FROM points below the top of ID, move to TO points below it, and leave the
+button down. Returns where it is, for the release."
+  (let ((top (nth-value 1 (core:lookup-target (screen-app screen) id))))
+    (pointer screen :move x (+ top from))
+    (pointer screen :down x (+ top from) :button 0 :buttons 1)
+    (unless (= from to)
+      (pointer screen :move x (+ top to) :buttons 1))
+    (+ top to)))
+
+(defun first-shown (screen id)
+  (s:node-property (node-of screen id) :first-visible))
+
+(define-test the-bar-of-what-scrolls-is-dragged-by-its-thumb-in-every-style ()
+  (dolist (theme '(:light :aqua :system-6 :genera :studio))
+    (let ((screen (show-sized (lambda () (make-barred theme)) 400f0 640f0)))
+      (dolist (id '(:scroll :lazy))
+        ;; Taken by the thumb, at the top (under the arrow of a style that has one), to the bottom.
+        (let ((y (drag-in screen id 216 14 300)))
+          (assert-eql (- (s:node-property (node-of screen id) :content-height) 140f0)
+                      (offset-of screen id) theme id)
+          ;; The pointer out of the window (nowhere) does not move it, and back at where it took hold,
+          ;; the thumb is where it was.
+          (pointer screen :leave 0 0)
+          (assert-true (plusp (offset-of screen id)) theme id)
+          (pointer screen :move 500 (- y 286) :buttons 1)
+          (assert-true (< (abs (offset-of screen id)) 0.01) theme id)
+          ;; Let go, it stays.
+          (pointer screen :up 500 (- y 286) :button 0)
+          (pointer screen :move 216 y)
+          (assert-true (< (abs (offset-of screen id)) 0.01) theme id)))
+      (let ((y (drag-in screen :list 216 14 300)))
+        (pointer screen :up 216 y :button 0)
+        (assert-eql 34 (first-shown screen :list) theme)
+        ;; A press on the bar is not one on a row.
+        (assert-equal "Picked 1" (s:node-name (node-of screen :picked)) theme)))))
+
+(define-test a-press-on-the-track-of-a-bar-moves-by-a-windowful ()
+  (let ((screen (show-sized (lambda () (make-barred :genera)) 400f0 640f0)))
+    (flet ((tap (id at)
+             (pointer screen :up 216 (drag-in screen id 216 at at) :button 0)))
+      ;; A line of what showed stays.
+      (tap :scroll 135)
+      (assert-eql 116f0 (offset-of screen :scroll))
+      (tap :scroll 2)
+      (assert-eql 0f0 (offset-of screen :scroll))
+      (tap :list 120)
+      (assert-eql 5 (first-shown screen :list))
+      (assert-equal "Picked 1" (s:node-name (node-of screen :picked)))
+      ;; Beside the bar, it is a press on a row.
+      (pointer screen :up 100 (drag-in screen :list 100 5 5) :button 0)
+      (assert-equal "Picked 5" (s:node-name (node-of screen :picked))))))
+
+(defun commands-of (screen)
+  "What SCREEN draws, each a list of its kind, x, y, width, height, corner radius and colour."
+  (let ((list (screen-list screen)))
+    (loop :for i :below (core:display-list-count list)
+          :collect (list (core:display-list-kind list i)
+                         (core:display-list-x list i) (core:display-list-y list i)
+                         (core:display-list-width list i) (core:display-list-height list i)
+                         (core:display-list-parameter list i) (core:display-list-color list i)))))
+
+(define-test genera-is-square-has-a-wide-bar-and-shade-where-there-is-more ()
+  (let* ((screen (show-sized (lambda () (make-barred :genera)) 400f0 640f0))
+         (ink (theme-setting (find-theme :genera) :text)))
+    (labels ((gradients (id wide)
+               ;; The gradients in ID that are as wide as what shows (WIDE) or as the bar, as how far
+               ;; down each begins and its colour there.
+               (multiple-value-bind (x y w h) (core:lookup-target (screen-app screen) id)
+                 (loop :for (kind cx cy cw nil nil color) :in (commands-of screen)
+                       :when (and (= kind core:+command-rounded-gradient+)
+                                  (<= x cx (+ x w)) (<= y cy (+ y h))
+                                  (if wide (>= cw 180) (= cw 16)))
+                         :collect (cons (- cy y) color))))
+             (shaded (id)
+               ;; Which edges are in shade: :above, :below.
+               (loop :for (from) :in (gradients id t)
+                     :collect (if (< from 20) :above :below)))
+             (thumb (id) (cdr (first (gradients id nil)))))
+      ;; What is inside is kept out of the wide bar.
+      (assert-eql 180f0 (third (s:node-bounds (node-of screen 0))))
+      (dolist (id '(:scroll :lazy :list))
+        (let ((resting (thumb id)))
+          (assert-true (> (contrast-ratio resting ink) 15) id)
+          ;; At the top: more below only. In the middle: both. At the end: above only.
+          (assert-equal '(:below) (shaded id) id)
+          (let ((y (drag-in screen id 216 10 50)))
+            (assert-equal '(:above :below) (shaded id) id)
+            ;; Held, the thumb is darker, and not black.
+            (assert-true (> (contrast-ratio resting (thumb id)) 1.2) id)
+            (assert-true (> (contrast-ratio (thumb id) ink) 10) id)
+            (pointer screen :move 216 (+ y 200) :buttons 1)
+            (assert-equal '(:above) (shaded id) id)
+            (pointer screen :up 216 (+ y 200) :button 0)
+            (assert-eql resting (thumb id) id)))))
+    ;; Nothing has round corners, though a panel's :radius is 8 if not given.
+    (let ((square (show-sized
+                   (lambda ()
+                     (lambda ()
+                       (with-theme (:genera)
+                         (column ()
+                           (panel (:id :cell :all 8 :color :row-hover :border-color :text)
+                             (label "a" :id :words))
+                           (pressable (:id :key :all 8 :color :row-hover :border-color :text)
+                             (label "b" :id :words))
+                           (pressable (:id :glass :all 8 :color "#00000020")
+                             (label "c" :id :words))))))
+                   200f0 200f0)))
+      (loop :for (kind nil nil nil nil radius) :in (commands-of square)
+            :when (or (= kind core:+command-rounded-rect+) (= kind core:+command-rounded-gradient+)
+                      (> kind core:+command-rounded-stroke+))
+              :do (assert-true (zerop radius) kind)))))
+
+(define-test genera-buttons-are-light-stand-over-a-shadow-and-sink-when-pressed ()
+  (let ((ink (theme-setting (find-theme :genera) :text)))
+    (dolist (look '(:primary :secondary :pressable :coloured :toggle))
+      (let ((screen (show-sized
+                     (lambda ()
+                       (lambda ()
+                         (with-theme (:genera)
+                           (padding (:all 20)
+                             (ecase look
+                               ((:primary :secondary) (button "Go" :id :go :style look))
+                               (:pressable (pressable (:id :go :all 6 :look :button) (label "Go" :id :words)))
+                               (:coloured (pressable (:id :go :all 6 :color :row-hover) (label "Go" :id :words)))
+                               (:toggle (pressable (:id :go :all 6 :selected t) (label "Go" :id :words))))))))
+                     200f0 100f0)))
+        (multiple-value-bind (x y w h) (core:lookup-target (screen-app screen) :go)
+          (flet ((faces ()
+                   (loop :for (kind nil nil nil nil nil color) :in (commands-of screen)
+                         :when (= kind core:+command-rounded-gradient+) :collect color))
+                 (edges ()
+                   (loop :for (kind cx cy cw ch) :in (commands-of screen)
+                         :when (> kind core:+command-rounded-stroke+) :collect (list cx cy cw ch)))
+                 (words ()
+                   (remove-duplicates (loop :for (kind nil nil nil nil nil color) :in (commands-of screen)
+                                            :when (= kind core:+command-glyph+) :collect color)))
+                 (cast-shadow ()
+                   ;; What reaches past the face, down and to the right.
+                   (loop :for (kind cx cy cw ch nil color) :in (commands-of screen)
+                         :when (and (= kind core:+command-rect+) (< x cx (+ x 10)) (< y cy (+ y 10))
+                                    (> (+ cx cw) (+ x w)) (> (+ cy ch) (+ y h)))
+                           :collect color)))
+            (flet ((check-face ()
+                     ;; One light face, its words in ink that reads on it, and one edge, its own.
+                     (assert-eql 1 (length (faces)) look)
+                     (assert-true (> (contrast-ratio (first (faces)) ink) 7) look (faces))
+                     (assert-equal (list ink) (words) look)
+                     (assert-equal (list (list x y w h)) (edges) look)))
+              (check-face)
+              (unless (eq look :toggle)
+                (assert-true (cast-shadow) look)
+                ;; You can see the page through it.
+                (assert-true (every (lambda (color) (< (logand color #xFF) 128)) (cast-shadow)) look)
+                (let ((raised (first (faces))))
+                  (pointer screen :move (+ x 5) (+ y 5))
+                  (check-face)
+                  (assert-true (cast-shadow) look)
+                  (pointer screen :down (+ x 5) (+ y 5) :button 0 :buttons 1)
+                  (check-face)
+                  (assert-false (cast-shadow) look)
+                  (assert-true (> (contrast-ratio raised (first (faces))) 1.2) look))))))))))
+
 (defun kinds-and-colors-in (list x y w h)
   "The kind and colour of each command that starts in the rectangle, in the order drawn."
   (loop :for i :below (core:display-list-count list)

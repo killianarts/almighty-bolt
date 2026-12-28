@@ -2,7 +2,6 @@
   (:use #:cl)
   (:local-nicknames (#:core #:almighty-bolt/internals)
                     (#:theme #:almighty-bolt/ui/theme)
-                    (#:widgets #:almighty-bolt/ui/widgets)
                     (#:style #:almighty-bolt/ui/style))
   (:export #:aqua-style))
 
@@ -168,6 +167,10 @@
   (declare (ignore style))
   10f0)
 
+(defmethod style:style-scrollbar-track ((style aqua-style) h context)
+  (declare (ignore style))
+  (values 4f0 (- h 8f0) (case context (:menu 12f0) (:list-box 14f0) (t 16f0))))
+
 (defmethod style:paint-background ((style aqua-style) canvas width height theme)
   (declare (ignore style))
   (multiple-value-bind (light dark) (aqua-pinstripe-colors theme)
@@ -217,7 +220,7 @@
 
 (defmethod style:paint-slider ((style aqua-style) canvas x y w h &key (value 0f0) (variant :bar) (state :normal) focused (enabled t))
   (let* ((theme theme:*theme*)
-         (thumb-x (+ x (/ widgets:+thumb-size+ 2f0) (* (max 1f0 (- w widgets:+thumb-size+)) value)))
+         (thumb-x (+ x (/ style:+thumb-size+ 2f0) (* (max 1f0 (- w style:+thumb-size+)) value)))
          (middle (+ y (/ h 2f0))))
     (cond
       ((eq variant :line)
@@ -240,7 +243,7 @@
          (when (> filled 4f0)
            (draw-aqua-gel canvas x (- middle 3f0) filled 6f0 3f0
                           (theme:theme-button theme) (if enabled :normal :disabled) :shadow nil)))
-       (let* ((ts widgets:+thumb-size+)
+       (let* ((ts style:+thumb-size+)
               (tx (- thumb-x (/ ts 2f0)))
               (ty (- middle (/ ts 2f0)))
               (tr (/ ts 2f0)))
@@ -401,22 +404,14 @@
       (values fg fg))))
 
 (defmethod style:paint-scrollbar ((style aqua-style) canvas x y w h &key (shown-fraction 1f0) (position-fraction 0f0) (context :scroll))
-  (declare (ignore style))
-  (cond
-    ((eq context :menu)
-     (let* ((track (- h 8f0))
-            (bar (max 12f0 (float (* track shown-fraction) 1f0)))
-            (pos (float (* (- track bar) position-fraction) 1f0)))
-       (draw-aqua-scrollbar-thumb canvas (+ x w -7f0) (+ y 4f0 pos) 5f0 bar)))
-    (t
-     (let* ((track (- h 8f0))
-            (min-bar (if (eq context :list-box) 14f0 16f0))
-            (bar (max min-bar (float (* track shown-fraction) 1f0)))
-            (pos (float (* (- track bar) position-fraction) 1f0))
-            (tx (+ x w -9f0)))
-       (core:push-rounded-rect canvas tx (+ y 3f0) 6f0 (max 0f0 (- h 6f0)) 3f0 #xE4E7EDFF)
-       (core:push-rounded-stroke canvas tx (+ y 3f0) 6f0 (max 0f0 (- h 6f0)) 3f0 0.75f0 #xC0C5CEFF)
-       (draw-aqua-scrollbar-thumb canvas (+ tx 0.5f0) (+ y 4f0 pos) 5f0 bar)))))
+  (multiple-value-bind (top bar)
+      (style:scrollbar-thumb style h shown-fraction position-fraction context)
+    (if (eq context :menu)
+        (draw-aqua-scrollbar-thumb canvas (+ x w -7f0) (+ y top) 5f0 bar)
+        (let ((tx (+ x w -9f0)))
+          (core:push-rounded-rect canvas tx (+ y 3f0) 6f0 (max 0f0 (- h 6f0)) 3f0 #xE4E7EDFF)
+          (core:push-rounded-stroke canvas tx (+ y 3f0) 6f0 (max 0f0 (- h 6f0)) 3f0 0.75f0 #xC0C5CEFF)
+          (draw-aqua-scrollbar-thumb canvas (+ tx 0.5f0) (+ y top) 5f0 bar)))))
 
 (defmethod style:paint-list-row-chrome ((style aqua-style) canvas x y w h &key index selected)
   (declare (ignore style))

@@ -526,12 +526,15 @@ is when its selection shows."
             :do (let* ((row-y (+ y 1f0 (* i row-height)))
                        (fg (style:paint-list-row-chrome style list (+ x 1f0) row-y row-w row-height
                                                         :index index :selected (= index selected))))
-                  (core:context-push-text context list font (fit-text context font item (- w 24f0))
+                  (core:context-push-text context list font (fit-text context font item (- w (max 24f0 (+ inset 12f0))))
                                           (+ x 9f0) (+ row-y (/ (- row-height (+ ascent 4f0)) 2f0) ascent)
                                           fg)))
       (core:push-unclip list)
       (when has-bar
+        (style:paint-scroll-edges style list (+ x 1f0) (+ y 1f0) row-w (max 0f0 (- h 2f0))
+                                  :above (plusp top) :below (< (+ top rows) count))
         (style:paint-scrollbar style list x y w h
+                               :state (if (plusp (box:box-n1 box)) :pressed :normal)
                                :shown-fraction (/ (float rows 1f0) count)
                                :position-fraction (/ (float top 1f0) (max 1 (- count rows)))
                                :context :list-box)))))
@@ -585,6 +588,21 @@ dash at least a quarter; or NIL if the gap comes to nothing, and the divider is 
                              :position-fraction (/ (float top 1f0) (max 1 (- count shown)))
                              :context :menu))))
 
+(defun draw-scroll-edges (box list x y)
+  "What the style draws at the edges of the scroll container BOX that what is inside goes on past, in
+the width that is not the bar's. Half a point is not worth saying."
+  (let* ((state (box:box-data box))
+         (style (current-style))
+         (h (box:box-h box))
+         (content (widgets:scroll-state-content-height state))
+         (offset (widgets:scroll-state-offset state))
+         (above (> offset 0.5d0))
+         (below (> (- content h offset) 0.5d0)))
+    (when (or above below)
+      (style:paint-scroll-edges style list x y
+                                (max 0f0 (- (box:box-w box) (style:style-metric style :scrollbar-inset))) h
+                                :above above :below below))))
+
 (defun draw-scroll-bar (box list x y)
   "The bar at the right edge of the scroll container BOX when not all of its content shows."
   (let* ((state (box:box-data box))
@@ -592,6 +610,7 @@ dash at least a quarter; or NIL if the gap comes to nothing, and the divider is 
          (content (widgets:scroll-state-content-height state)))
     (when (> content h)
       (style:paint-scrollbar (current-style) list x y (box:box-w box) h
+                             :state (look-state box)
                              :shown-fraction (float (/ h content) 1f0)
                              :position-fraction (float (/ (widgets:scroll-state-offset state) (- content h)) 1f0)
                              :context :scroll))))
@@ -711,6 +730,7 @@ live box count."
                                  (> (- cy 8f0) h))
                        :do (paint-box ui child context list x y))
                (paint-children ui box context list x y))
+           (draw-scroll-edges box list x y)
            (core:push-unclip list)
            (paint-ring-past-edges ui box context list x y)
            (draw-scroll-bar box list x y)))

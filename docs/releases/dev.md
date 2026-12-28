@@ -50,10 +50,11 @@ Links to reference documentation: [`symbol`](../reference/page.md#symbol).
   renders them in classic Macintosh System 6 1-bit QuickDraw style (checkerboard stipples, hard
   offset shadows, double-ringed default buttons, X checkboxes, inverted selections, folder tabs,
   double-bordered modal dialogs, arrow-capped scrollbars, and Geneva/Monaco typography).
-  `:genera` renders them in Symbolics Genera Dynamic Windows style (orthogonal double-hairline
-  frames, 50% checkerboard stipple shadows, corner L-bracket focus indicators, inverted command
-  bars, diamond radio buttons, inset-square checkboxes, hollow block cursors, arrow-free margin
-  scrollbars, and Times/Courier typography). `:studio` draws them as the studio draws its own
+  `:genera` renders them in Symbolics Genera Dynamic Windows style (square corners
+  on everything, light and shaded faces on whatever can be pressed or dragged, which stand over a
+  shadow and sink when pressed, double-hairline frames round menus and dialogs, corner L-bracket focus indicators, diamond radio buttons,
+  inset-square checkboxes, hollow block cursors, wide scrollbars with a gripped thumb, shade at an
+  edge that what scrolls goes on past, and Times/Courier typography). `:studio` draws them as the studio draws its own
   (hairline edges, small corners, inverted selections, line sliders, underlined tabs, and
   red-edged invalid fields), dark in the `:studio` theme and light in `:studio-paper`.
   [`push-rounded-gradient`](../reference.md#canvas) draws vertical rounded-rectangle gradients on
@@ -65,6 +66,15 @@ Links to reference documentation: [`symbol`](../reference/page.md#symbol).
   `paint.lisp` from visual chrome methods. `:default`, `:aqua`, `:system-6`, `:genera`, and
   `:studio` all run on it, and every hook uses `style-generic-function`, so plain `defmethod`
   edits invalidate cached frames and repaint open windows automatically.
+- The scrollbar of a [`scroll`, a `lazy-list`](../reference.md#containers) and a `list-box` can be
+  dragged by its thumb, in every style, and a press on its track moves by a windowful. The bar of a
+  long menu is still only a mark of the place. A style that draws its own bar says where the thumb can
+  be with `style-scrollbar-track`, and draws it where `scrollbar-thumb` says; one whose bar is wide
+  gives the `:scrollbar-room` it needs from `style-metric`; and `paint-scroll-edges` draws what says
+  that there is more past an edge.
+- A style whose buttons are not the theme's `:button` colour gives the colour of the words on them, in
+  a [`pressable`](../reference.md#containers) that looks like a button or is a toggle that is on, with
+  `style-button-text`.
 - Unified procedural fill pattern primitive `push-pattern` (`+fill-patterns+`: `:pinstripe`,
   `:diagonal-stripe`, `:checkerboard`, `:dots`, and `:crosshatch`) on both Metal and Direct3D 11,
   9-slice scalable image chrome (`make-nine-slice`, `nine-slice-p`, `push-nine-slice`,

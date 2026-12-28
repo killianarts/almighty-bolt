@@ -400,7 +400,7 @@ in the semantic tree.
 
 A `list-box` scrolls to show the selected row on its first frame, and whenever
 the app gives a selected row other than the one it gave last; while the
-selection stays the same, the list stays where the wheel put it.
+selection stays the same, the list stays where the wheel or its bar put it.
 
 Containers take their options in a list and their children after it:
 `(bolt:column (:gap 10 :cross-align :center) ...)`. They are `column` and `row`
@@ -483,8 +483,9 @@ the GUI designer's canvas and the studio's App pane are on stages.
 
 `scroll` (`:id :height :width :min-width :min-height :max-width :max-height :gap :cross-align :flex :follow`) shows what is inside it, one under another, in a
 window that the wheel or a trackpad moves up and down, with a bar at the right
-edge when not all of it shows; what is inside is kept out of the 12 points the
-bar is drawn in while it shows, so that a child stretched across (`:cross-align
+edge when not all of it shows. The bar's thumb can be dragged, and a press above
+or below it moves by a windowful. What is inside is kept out of the room the
+bar is drawn in while it shows (12 points; 20 in the `:genera` style), so that a child stretched across (`:cross-align
 :stretch`) is laid out that much narrower and the bar is beside it, not over it.
 Where nothing limits its width, it is that much wider than what is inside. The
 rows of a `lazy-list` keep out of its bar the same way.
@@ -789,10 +790,12 @@ The settings (`+theme-settings+`):
   System 6 with checkerboard stipples, hard offset shadows, double-ringed
   default buttons, X checkboxes, inverted selections, folder tabs,
   double-bordered dialogs, and arrow-capped scrollbars; `:genera`,
-  Symbolics Genera Dynamic Windows with sharp orthogonal double-hairline frames,
-  checkerboard stipple shadows, corner L-bracket focus indicators, inverted
-  command bars, diamond radio buttons, inset-square checkboxes, hollow block
-  cursors, and arrow-free margin scrollbars; or `:studio`, the look of the
+  Symbolics Genera Dynamic Windows with square corners on everything (a
+  panel's or a pressable's `:radius` is not used), light and shaded faces on
+  whatever can be pressed or dragged, which stand over a shadow and sink when
+  pressed, double-hairline frames round menus and dialogs, corner L-bracket focus indicators, diamond radio buttons,
+  inset-square checkboxes, hollow block cursors, wide scrollbars with a
+  gripped thumb, and shade at an edge that what scrolls goes on past; or `:studio`, the look of the
   library's own studio, with hairline edges, small corners, what is chosen
   turned the other way round, sliders that are a line with an upright bar,
   tabs that are words over a line, chevrons, an edge in `:field-invalid` round
@@ -817,12 +820,21 @@ The settings (`+theme-settings+`):
   `paint-slider`, `paint-progress`, `paint-checkbox-indicator`,
   `paint-radio-indicator`, `paint-switch-control`, `paint-segments-chrome`,
   `paint-tabs-chrome`, `paint-dropdown-chrome`, `paint-menu-chrome`,
-  `paint-menu-item-chrome`, `paint-scrollbar`, `paint-list-row-chrome`,
+  `paint-menu-item-chrome`, `paint-scrollbar`, `paint-scroll-edges`,
+  `paint-list-row-chrome`,
   `paint-tooltip-chrome`, `paint-toast-chrome`, `paint-spinner`,
   `paint-splitter`, `paint-panel-chrome`, `paint-pressable-chrome`,
   `paint-popover-chrome`, `paint-dialog-chrome`, `paint-scrim`,
-  `paint-divider`, `paint-tree-focus`, `paint-tree-row`, `style-metric`, and
-  `style-scrollbar-inset`. Style helpers `register-style`, `find-style`,
+  `paint-divider`, `paint-tree-focus`, `paint-tree-row`, `style-metric`,
+  `style-scrollbar-inset`, and `style-scrollbar-track`. A bar is dragged where
+  it is drawn: `style-scrollbar-track` returns where the track begins, how long
+  it is and the least height of the thumb, `(scrollbar-thumb style h
+  shown-fraction position-fraction context)` returns the thumb's top and height
+  from it, `style-scrollbar-inset` is how far in from the right edge a press is
+  the bar's, and the `:scrollbar-room` of `style-metric` is the width kept for
+  the bar beside what scrolls. `style-button-text` is the colour of the words,
+  given none of their own, in a pressable that looks like a button or is a toggle
+  that is on. Style helpers `register-style`, `find-style`,
   `style-names`, `invalidate-styles`, `with-alpha`, `paint-box-shadows`,
   `paint-box-border`, `push-pattern` (`+fill-patterns+`), `make-nine-slice`,
   `nine-slice-p`, `push-nine-slice`, and `context-push-nine-slice` are exported

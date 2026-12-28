@@ -2,7 +2,6 @@
   (:use #:cl)
   (:local-nicknames (#:core #:almighty-bolt/internals)
                     (#:theme #:almighty-bolt/ui/theme)
-                    (#:widgets #:almighty-bolt/ui/widgets)
                     (#:style #:almighty-bolt/ui/style))
   (:export #:system-6-style))
 
@@ -68,40 +67,39 @@
   (loop :for i :from 0 :below 4
         :do (core:push-rect canvas (- cx i) (+ cy i) (+ 1 (* 2 i)) 1f0 color)))
 
-(defun draw-system-6-scrollbar (canvas x y h shown-fraction pos-fraction)
+(defconstant +least-capped-height+ 44f0 "How tall a scrollbar is at the least to have its arrows.")
+
+(defun draw-system-6-scrollbar (style canvas x y h shown-fraction pos-fraction context)
   (let* ((theme theme:*theme*)
          (w +scroll-width+)
+         (cap w)
          (fg (ink theme))
          (bg (paper theme))
          (stipple (theme:mix-colors bg fg 0.45)))
     (core:push-pattern canvas :checkerboard x y w h 0f0 bg stipple)
     (core:push-rounded-stroke canvas x y w h 0f0 1f0 fg)
-    (if (>= h 44f0)
-        (let* ((cap w)
-               (track-y (+ y cap))
-               (track-h (- h (* 2f0 cap)))
-               (bar (max 12f0 (* track-h shown-fraction)))
-               (travel (max 0f0 (- track-h bar)))
-               (pos (* travel pos-fraction)))
-          (core:push-rect canvas x y w cap bg)
-          (core:push-rounded-stroke canvas x y w cap 0f0 1f0 fg)
-          (draw-triangle-up canvas (+ x (/ w 2f0) -0.5f0) (+ y 3.5f0) fg)
-          (core:push-rect canvas x (+ y h (- cap)) w cap bg)
-          (core:push-rounded-stroke canvas x (+ y h (- cap)) w cap 0f0 1f0 fg)
-          (draw-triangle-down canvas (+ x (/ w 2f0) -0.5f0) (+ y h (- cap) 4f0) fg)
-          (core:push-rect canvas x (+ track-y pos) w bar bg)
-          (core:push-rounded-stroke canvas x (+ track-y pos) w bar 0f0 1f0 fg))
-        (let* ((bar (max 10f0 (* h shown-fraction)))
-               (travel (max 0f0 (- h bar)))
-               (pos (* travel pos-fraction)))
-          (core:push-rect canvas x (+ y pos) w bar bg)
-          (core:push-rounded-stroke canvas x (+ y pos) w bar 0f0 1f0 fg)))))
+    (when (>= h +least-capped-height+)
+      (core:push-rect canvas x y w cap bg)
+      (core:push-rounded-stroke canvas x y w cap 0f0 1f0 fg)
+      (draw-triangle-up canvas (+ x (/ w 2f0) -0.5f0) (+ y 3.5f0) fg)
+      (core:push-rect canvas x (+ y h (- cap)) w cap bg)
+      (core:push-rounded-stroke canvas x (+ y h (- cap)) w cap 0f0 1f0 fg)
+      (draw-triangle-down canvas (+ x (/ w 2f0) -0.5f0) (+ y h (- cap) 4f0) fg))
+    (multiple-value-bind (top bar) (style:scrollbar-thumb style h shown-fraction pos-fraction context)
+      (core:push-rect canvas x (+ y top) w bar bg)
+      (core:push-rounded-stroke canvas x (+ y top) w bar 0f0 1f0 fg))))
 
 (style:define-style system-6-style (style:default-style))
 
 (defmethod style:style-scrollbar-inset ((style system-6-style))
   (declare (ignore style))
   +scroll-width+)
+
+(defmethod style:style-scrollbar-track ((style system-6-style) h context)
+  (declare (ignore style context))
+  (if (>= h +least-capped-height+)
+      (values +scroll-width+ (- h (* 2f0 +scroll-width+)) 12f0)
+      (values 0f0 h 10f0)))
 
 (defmethod style:paint-background ((style system-6-style) canvas width height theme)
   (declare (ignore style))
@@ -161,7 +159,7 @@
 
 (defmethod style:paint-slider ((style system-6-style) canvas x y w h &key (value 0f0) (variant :bar) (state :normal) focused (enabled t))
   (let* ((theme theme:*theme*)
-         (thumb-x (+ x (/ widgets:+thumb-size+ 2f0) (* (max 1f0 (- w widgets:+thumb-size+)) value)))
+         (thumb-x (+ x (/ style:+thumb-size+ 2f0) (* (max 1f0 (- w style:+thumb-size+)) value)))
          (middle (+ y (/ h 2f0))))
     (cond
       ((eq variant :line)
@@ -344,8 +342,8 @@
       (values fg fg))))
 
 (defmethod style:paint-scrollbar ((style system-6-style) canvas x y w h &key (shown-fraction 1f0) (position-fraction 0f0) (context :scroll))
-  (declare (ignore style context))
-  (draw-system-6-scrollbar canvas (+ x w (- +scroll-width+)) y h shown-fraction position-fraction))
+  (draw-system-6-scrollbar style canvas (+ x w (- +scroll-width+)) y h
+                           shown-fraction position-fraction context))
 
 (defmethod style:paint-list-row-chrome ((style system-6-style) canvas x y w h &key index selected)
   (declare (ignore style index))

@@ -2,7 +2,6 @@
   (:use #:cl)
   (:local-nicknames (#:core #:almighty-bolt/internals)
                     (#:theme #:almighty-bolt/ui/theme)
-                    (#:widgets #:almighty-bolt/ui/widgets)
                     (#:style #:almighty-bolt/ui/style))
   (:export #:studio-style))
 
@@ -108,7 +107,7 @@
   (declare (ignore variant))
   (let* ((theme theme:*theme*)
          (ink (if enabled (theme:theme-thumb theme) (theme:theme-dim-text theme)))
-         (thumb-x (+ x (/ widgets:+thumb-size+ 2f0) (* (max 1f0 (- w widgets:+thumb-size+)) value)))
+         (thumb-x (+ x (/ style:+thumb-size+ 2f0) (* (max 1f0 (- w style:+thumb-size+)) value)))
          (middle (+ y (/ h 2f0)))
          (bar (if (eq state :pressed) 5f0 3f0))
          (tall 16f0)
