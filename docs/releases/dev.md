@@ -52,7 +52,8 @@ which desktops have.
 
 A window on Linux is on the accessibility bus (AT-SPI), where Orca reads every widget and works it,
 as VoiceOver and Narrator do on the other platforms, and is told of changes and of `:live` labels and
-toasts. It has been tried with pyatspi, not with Orca itself. See [Orca](../reference.md#orca).
+toasts. It has been worked with pyatspi, and tried briefly with Orca itself. See
+[Orca](../reference.md#orca).
 
 ### Minor features
 

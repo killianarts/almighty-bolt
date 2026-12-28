@@ -1218,10 +1218,12 @@ run it. x86-64 and ARM64.
   another compositor, such as a headless Weston (`scripts/headless-weston.sh`), it runs the checks
   that need no one at the pointer and keys.
 
-It has been tested on Ubuntu 26.04 on ARM64, in a virtual machine, with Mesa's software renderer,
-and its windows under sway 1.11 only, with the GTK portal, and with fcitx5 and Mozc tried by hand.
-The accessibility bus was read and worked with pyatspi, not with Orca. Not under GNOME or KDE, not
-with IBus, not with a GPU's driver, and not on x86-64.
+It has been tested on Ubuntu 26.04 on ARM64, in a virtual machine, with Mesa's software renderer.
+Its windows have been run under sway 1.11 with the GTK portal and under GNOME, and Japanese input
+tried by hand with Mozc, through fcitx5 under sway and IBus under GNOME. The accessibility bus was
+read and worked with pyatspi; Orca, under GNOME, was tried reading a few widgets and what was typed.
+Under GNOME, the title bar of a window already open stays as it was when the desktop changes between
+dark and light. Not under KDE, not with a GPU's driver, and not on x86-64.
 
 ## Views
 
