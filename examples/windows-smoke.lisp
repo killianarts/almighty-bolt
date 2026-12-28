@@ -95,6 +95,9 @@
 with it."
   (let ((typing (bolt:open-window 'make-typing :title "Typing" :width 240 :height 80)))
     (wait-for (lambda () (plusp (frames typing))))
+    ;; A desktop may give a new window the keyboard a moment after its first frame, which draws
+    ;; another: that is waited for first.
+    (wait-for (lambda () (host:host-keyboard-state typing)) 2)
     (host:wait-for-idle typing)
     (check "a window with nothing typed in rests" (and (at-rest-p (list typing)) (zerop (alarm-threads))))
     (m:click (host-session:open-session typing) :id :name)

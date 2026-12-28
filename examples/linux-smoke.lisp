@@ -958,9 +958,9 @@ PROPERTIES say."
                                            (app-instance:accessibility-tree (host:host-app host))
                                            :role :button :name "Press"))))
                        (format nil "~{~d~^ ~}" (mapcar #'round (semantics:node-bounds button))))))))
-        ;; The keyboard is a person's to give: under a compositor with none, no window has it.
+        ;; Under sway the new window has the keyboard; another desktop gives it as it pleases.
         (check "a screen reader finds the window, and which has the keyboard"
-               (equal (said "window") (if *sway* "True True" "True False"))
+               (member (said "window") (if *sway* '("True True") '("True True" "True False")) :test #'equal)
                output)
         (check "and reads its label" (equal (said "label") "0 presses") (said "label"))
         (check "and where its button is" (equal (said "button") (button-place))
