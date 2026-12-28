@@ -8,7 +8,12 @@
                     (#:style #:almighty-bolt/ui/style)
                     (#:widgets #:almighty-bolt/ui/widgets)
                     (#:text-widgets #:almighty-bolt/ui/text-widgets))
-  (:export #:dropdown
+  (:export #:menu
+           #:menu-state
+           #:make-menu-state
+           #:menu-state-open
+           #:open-menu
+           #:dropdown
            #:menu-button
            #:context-menu
            #:begin-context-menu
@@ -101,12 +106,24 @@
                             row))))
     (max 0 (min count fit (or max-rows count)))))
 
-(defun menu (ui owner state items spec &key checked typing max-rows)
+(defun next-row (items from step)
+  "The index of the row of ITEMS that STEP (1 or -1) from the index FROM goes to, past separators;
+FROM, if there is none that way."
+  (loop :for i := (+ from step) :then (+ i step)
+        :while (< -1 i (length items))
+        :unless (eq (nth i items) :separator)
+          :do (return i)
+        :finally (return (if (< -1 from (length items)) from -1))))
+
+(defun menu (ui owner state items spec &key checked typing max-rows hints)
   "Describe the open menu of the widget with the key OWNER, whose state is STATE: ITEMS (strings) in
 a float placed by SPEC, the one at CHECKED (an index) marked, over a catcher. Returns the index of the
 item chosen this frame, or NIL, and true if the menu closed this frame (an item was chosen, or the
 person pressed outside it or pressed Escape). With TYPING (a combo box's), the space bar and letters
 are left to the field that is being typed in.
+
+An item that is :SEPARATOR is a line between rows, which nothing chooses. HINTS, a list as long as
+ITEMS, has for each row the words shown at its end (its shortcut's keys), or NIL.
 
 A menu with more rows than fit in the window (or than MAX-ROWS) shows as many as fit, from the row
 its state says, as a lazy list does: the wheel moves them, the highlighted row is kept in view, and
@@ -157,10 +174,17 @@ letters typed move the highlight to the first row they begin."
             (ui:consume-press ui))
           (loop :for item :in (nthcdr top items)
                 :for i :from top :below (+ top shown)
-                :do (let* ((row (ui:open-box ui :menu-item :id i))
+                :do (if (eq item :separator)
+                        (let ((line (ui:open-box ui :divider :id i)))
+                          (setf (box:box-n1 line) 1f0
+                                (box:box-n3 line) 0
+                                (box:box-color line) (theme:theme-field-border theme:*theme*))
+                          (ui:close-box ui))
+                    (let* ((row (ui:open-box ui :menu-item :id i))
                            (key (box:box-key row)))
                       (push row rows)
                       (setf (box:box-text row) item
+                            (box:box-data row) (nth i hints)
                             (box:box-interactive row) t
                             (box:box-moves row) t
                             (box:box-n2 row) (if (eql i checked) 1f0 0f0))
@@ -178,7 +202,7 @@ letters typed move the highlight to the first row they begin."
                         (setf (ui:ui-active ui) 0)
                         (when (= (ui:ui-hot ui) key)
                           (setf chosen i)))
-                      (ui:close-box ui)))
+                      (ui:close-box ui))))
           ;; The wheel over the menu moves its rows (and nothing under it).
           (when (or (= (ui:ui-hot ui) (box:box-key float))
                     (find (ui:ui-hot ui) rows :key #'box:box-key))
@@ -200,11 +224,11 @@ letters typed move the highlight to the first row they begin."
           (cond ((eql k core:+key-down+)
                  (ui:consume-key ui event)
                  (setf (menu-state-highlight state)
-                       (if (< highlight 0) 0 (min (1- count) (1+ highlight)))))
+                       (next-row items (if (< highlight 0) -1 highlight) 1)))
                 ((eql k core:+key-up+)
                  (ui:consume-key ui event)
                  (setf (menu-state-highlight state)
-                       (if (< highlight 0) (1- count) (max 0 (1- highlight)))))
+                       (next-row items (if (< highlight 0) count highlight) -1)))
                 ((and (member k '(#\Return #\Space))
                       (not (and typing (eql k #\Space))))
                  (ui:consume-key ui event)
@@ -224,7 +248,8 @@ letters typed move the highlight to the first row they begin."
                          (menu-state-typed-at state) now))
                  (let* ((typed (menu-state-typed state))
                         (found (position-if (lambda (item)
-                                              (and (>= (length item) (length typed))
+                                              (and (stringp item)
+                                                   (>= (length item) (length typed))
                                                    (string-equal typed item :end2 (length typed))))
                                             items)))
                    (when found

@@ -3,7 +3,8 @@
 ;;;; editor does), worked as an agent works it, and closed, which ends the process. From the
 ;;;; repository root:
 ;;;;   make examples-smoke
-;;;; and on Windows, which has no make, as the Makefile's EXAMPLES-SMOKE target runs it.
+;;;; on Linux under a compositor of its own (scripts/headless-sway.sh make examples-smoke), and on
+;;;; Windows, which has no make, as the Makefile's EXAMPLES-SMOKE target runs it.
 ;;;; It says "The run-app check passed" when every check holds.
 
 (asdf:load-system "almighty-bolt-examples")
@@ -101,14 +102,26 @@
 
 (defun size-the-system-reads (octets)
   "The width and height of the PNG OCTETS as the system reads them, which the header alone does not
-show, or NIL if it cannot: macOS's sips decodes the image, and on Windows GDI+, not the WIC that the
-library writes it with."
+show, or NIL if it cannot: macOS's sips decodes the image, on Windows GDI+, not the WIC that the
+library writes it with, and on Linux cairo, asked through Python."
   (let ((path (temporary-png octets)))
     (unwind-protect
          (let ((text #+darwin
                      (uiop:run-program (list "sips" "-g" "pixelWidth" "-g" "pixelHeight" (namestring path))
                                        :output :string :ignore-error-status t)
-                     #-darwin
+                     #+linux
+                     (uiop:run-program
+                      (list "python3" "-c"
+                            "import ctypes, sys
+cairo = ctypes.CDLL('libcairo.so.2')
+cairo.cairo_image_surface_create_from_png.restype = ctypes.c_void_p
+image = ctypes.c_void_p(cairo.cairo_image_surface_create_from_png(sys.argv[1].encode()))
+if cairo.cairo_surface_status(image) == 0:
+    print('pixelWidth:', cairo.cairo_image_surface_get_width(image),
+          'pixelHeight:', cairo.cairo_image_surface_get_height(image))"
+                            (namestring path))
+                      :output :string :ignore-error-status t)
+                     #+win32
                      (powershell
                       (format nil "Add-Type -AssemblyName System.Drawing; $i = [System.Drawing.Image]::FromFile('~a'); 'pixelWidth: ' + $i.Width + ' pixelHeight: ' + $i.Height; $i.Dispose()"
                               (uiop:native-namestring path)))))
@@ -181,10 +194,11 @@ waited for, and photographed."
                                (uiop:temporary-directory))))
     (unwind-protect
          (progn
-           #+darwin
-           (uiop:run-program '("base64" "-D") :input (make-string-input-stream base64-text)
-                                              :output path :if-output-exists :supersede)
-           #-darwin
+           #-win32
+           (uiop:run-program '("base64" #+darwin "-D" #-darwin "-d")
+                             :input (make-string-input-stream base64-text)
+                             :output path :if-output-exists :supersede)
+           #+win32
            (progn
              (with-open-file (out text :direction :output :if-exists :supersede)
                (write-string base64-text out))
@@ -245,8 +259,8 @@ that wants a pipe, through netcat."
              (check "and a client that has only a pipe gets the same server through scripts/mcp-pipe.lisp"
                     (and (search "\"serverInfo\"" answers) (search "\"click\"" answers))
                     (subseq answers 0 (min 120 (length answers)))))
-           ;; And through nc, on a Mac: the lines go in and the answers come out.
-           #+darwin
+           ;; And through nc, on a Mac and Linux: the lines go in and the answers come out.
+           #-win32
            (let ((answers (uiop:run-program
                            (list "sh" "-c"
                                  (format nil "(printf '%s\\n%s\\n' '~a' '~a'; sleep 2) | nc -w 4 127.0.0.1 ~d"

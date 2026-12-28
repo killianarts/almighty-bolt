@@ -12,29 +12,50 @@ See [Upgrading to X.Y](../upgrading.md) if you are moving from X.(Y-1).
 <!-- highlights:start -->
 ## Highlights
 
-- Area: one line a user would care about.
-- Area: one line a user would care about.
+- Linux: windows under Wayland, with the desktop's dark and light, file dialogs and input methods,
+  a menu bar, and screen readers.
 <!-- highlights:end -->
 
 ## Platform and compatibility
 
 - Supported OSes and GPU APIs.
+- Linux is new: Wayland and OpenGL 3.3, tested only on Ubuntu 26.04 on ARM64 in a virtual machine.
 - Supported SBCL (and Coalton) versions.
 - **ECL (new, core only):** ECL 26.5.5 on macOS on Apple silicon. No windows, text engine or
   renderer. SBCL remains the Lisp for desktop apps.
 
 ## What's new in X.Y
 
-### Major feature name
+### Windows on Linux
 
-What it lets you do, in a sentence or two, and the problem it replaces.
+`open-app`, `run-app` and `open-window` open windows under a Wayland compositor. They take the
+pointer and the keyboard (its layout, dead keys and Compose sequences, and repeating keys), copy and
+paste with other programs, set the pointer's shape, follow the output's scale, fractional ones too,
+draw no frame while nothing changes, and are made again when code is compiled. X11 is not supported.
 
-```lisp
-(example)
-```
+A Wayland compositor places windows itself, so `:top`, `:left`, `:beside` and `:cascade` have no
+effect there. On GNOME a window opened from an editor's REPL, or by `run-app`, has GNOME's own title
+bar; for one opened from a terminal `sbcl`'s REPL, install `libdecor-0-plugin-1-cairo`. See [On Linux](../reference.md#on-linux) for what it needs and what is not there yet.
 
-What the example does or returns. List the new options if there are several.
-Links to reference documentation: [`symbol`](../reference/page.md#symbol).
+### The desktop on Linux
+
+A window on Linux is now dark or light as the desktop is, `open-file-dialog` and `save-file-dialog`
+show the desktop's own dialogs through `xdg-desktop-portal`, and Japanese, Chinese and Korean can be
+typed through the compositor's input method, composed at the caret with the candidates under it.
+
+Wayland gives an app no menu bar, so a window whose app uses `app-menu` draws one along its top, in
+the app's theme: the menus by the pointer, their shortcuts with Control, and F10 or a tap of Alt and
+the arrows for the keyboard. The app is laid out under it.
+
+Loading the library on Linux now also needs `libdbus-1.so.3` (`libdbus-1-3` on Debian and Ubuntu),
+which desktops have.
+
+### Screen readers on Linux
+
+A window on Linux is on the accessibility bus (AT-SPI), where Orca reads every widget and works it,
+as VoiceOver and Narrator do on the other platforms, and is told of changes and of `:live` labels and
+toasts. It has been worked with pyatspi, and tried briefly with Orca itself. See
+[Orca](../reference.md#orca).
 
 ### The core on ECL
 
@@ -201,6 +222,10 @@ way to where you want it, and ask for frames until it is there. See
 #### Layout
 
 #### Input
+
+- A click is no longer lost, or given to another widget, when the pointer moves or leaves the window,
+  or the wheel turns, before the next frame is drawn. The same goes for a secondary press, so its menu
+  opens where the press was.
 
 #### Machine interface
 

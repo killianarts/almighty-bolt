@@ -35,6 +35,8 @@
                     #+(and linux sbcl) (#:renderer #:almighty-bolt/render/gl/renderer)
                     #+(and linux sbcl) (#:atlas #:almighty-bolt/render/gl/glyph-atlas)
                     #+(and linux sbcl) (#:image-atlas #:almighty-bolt/render/gl/image-atlas)
+                    #+(and linux sbcl) (#:atspi #:almighty-bolt/platform/linux/atspi)
+                    #+(and linux sbcl) (#:dbus #:almighty-bolt/platform/linux/dbus)
                     #+win32 (#:uia #:almighty-bolt/platform/windows/uia)
                     #+win32 (#:com #:almighty-bolt/platform/windows/com)
                     (#:screen-reader #:almighty-bolt/screen-reader)))
@@ -68,6 +70,51 @@ and in an autorelease pool."
     (click screen :count-button)
     (click screen :count-button)
     (assert-equal "2" (text-in screen :count))))
+
+;;; A window draws when it can, so several events arrive between two frames: these go to the app with
+;;; no frame drawn after each, as the helpers that work a screen draw one.
+
+(defun arrive (screen kind x y &key button (buttons 0))
+  "An event of the pointer at X, Y that arrives with no frame drawn after it."
+  (core:handle-event (screen-app screen)
+                     (core:make-pointer-event :timestamp 0 :kind kind :x (float x 1d0) :y (float y 1d0)
+                                              :button button :buttons buttons
+                                              :click-count (if button 1 0))))
+
+(defun frames-drawn (screen)
+  "The frames the app asks for, to take what has arrived."
+  (dotimes (i 4)
+    (draw screen)))
+
+(define-test a-click-counts-though-the-pointer-moves-on-before-the-next-frame ()
+  (let ((screen (show 'counter:make-counter)))
+    (multiple-value-bind (x y width height) (core:lookup-target (screen-app screen) :count-button)
+      (let ((px (+ x (/ width 2)))
+            (py (+ y (/ height 2))))
+        (flet ((click-and-then (next)
+                 (arrive screen :move px py)
+                 (arrive screen :down px py :button 0 :buttons 1)
+                 (arrive screen :up px py :button 0)
+                 (funcall next)
+                 (frames-drawn screen)
+                 (text-in screen :count)))
+          (assert-equal "1" (click-and-then (lambda () (arrive screen :move 300 25))))
+          (assert-equal "2" (click-and-then (lambda () (arrive screen :leave 300 25))))
+          (assert-equal "3" (click-and-then
+                             (lambda ()
+                               (core:handle-event (screen-app screen)
+                                                  (core:make-wheel-event :timestamp 0 :x 300d0 :y 25d0
+                                                                         :dy 1d0))))))
+        ;; The press is the button's too, when the pointer has left it by the frame: coming back and
+        ;; letting go there is a click.
+        (arrive screen :move px py)
+        (arrive screen :down px py :button 0 :buttons 1)
+        (arrive screen :move 300 25 :buttons 1)
+        (frames-drawn screen)
+        (arrive screen :move px py :buttons 1)
+        (arrive screen :up px py :button 0)
+        (frames-drawn screen)
+        (assert-equal "4" (text-in screen :count))))))
 
 (define-test the-counter-made-again-by-new-code-keeps-its-count ()
   (let ((screen (show 'counter:make-counter)))
@@ -381,6 +428,19 @@ its presses, a label outside the area, and what was chosen last."
     (m:click session :role :menu-item :name "Copy")
     (assert-equal "Copy" (s:node-name (node-of screen :last)))))
 
+(define-test a-secondary-press-opens-its-menu-where-it-was-though-the-pointer-moves-on ()
+  (let ((screen (show 'make-actions)))
+    (destructuring-bind (x y w h) (s:node-bounds (node-of screen :inside))
+      (let ((px (+ x (/ w 2)))
+            (py (+ y (/ h 2))))
+        (arrive screen :move px py)
+        (arrive screen :down px py :button 1 :buttons 2)
+        (arrive screen :up px py :button 1)
+        (arrive screen :move 300 25)
+        (frames-drawn screen)
+        (assert-equal '("Cut" "Copy" "Paste") (menu-rows screen))
+        (assert-equal (list px py) (subseq (s:node-bounds (menu-of screen)) 0 2))))))
+
 #+(and darwin sbcl)                                ; elsewhere a press with Control down is a press
 
 (define-test a-control-press-on-a-button-in-the-area-opens-the-menu-and-does-not-press-it ()
@@ -411,6 +471,126 @@ its presses, a label outside the area, and what was chosen last."
         (button "Locked" :id :locked :enabled nil :tooltip "Not now")
         (button "No tip" :id :no-tip)
         (label (format nil "~d saves" saves) :id :saves)))))
+
+(defun make-app-menus ()
+  "Three menus of the app's own, with shortcuts and a separator, a field, and what was chosen last."
+  (session-let ((said "Nothing") (text ""))
+    (lambda ()
+      (column (:gap 8)
+        (let ((chosen (app-menu "File" '("Open" ("Save" :key #\s) :separator "Quit"))))
+          (when chosen (setf said chosen)))
+        (let ((chosen (app-menu "Edit" '(("Undo" :key #\z) ("Redo" :key #\z :shift t)))))
+          (when chosen (setf said chosen)))
+        (let ((chosen (app-menu "View" '("Larger"))))
+          (when chosen (setf said chosen)))
+        (setf text (text-field text :id :field))
+        (label said :id :last)))))
+
+(defun show-with-a-menu-bar ()
+  "MAKE-APP-MENUS where the system shows no menu bar (Linux), so one is drawn in the window."
+  (let ((screen (show 'make-app-menus)))
+    (setf (core:context-native-menus-p (screen-context screen)) nil)
+    (draw screen)
+    screen))
+
+(defun bar-titles (screen)
+  (let ((bar (first (s:find-nodes (core:accessibility-tree (screen-app screen)) :role :menu-bar))))
+    (and bar (mapcar #'s:node-name (s:node-children bar)))))
+
+(defun menu-items (screen)
+  (mapcar #'s:node-name (s:find-nodes (core:accessibility-tree (screen-app screen)) :role :menu-item)))
+
+(defun highlighted-item (screen)
+  (s:node-name (find-if (lambda (item) (s:node-property item :highlighted))
+                        (s:find-nodes (core:accessibility-tree (screen-app screen)) :role :menu-item))))
+
+(defun said (screen)
+  (s:node-name (node-of screen :last)))
+
+(define-test where-the-system-shows-no-menu-bar-one-is-drawn-above-the-app ()
+  (assert-eq nil (bar-titles (show 'make-app-menus)))
+  (let* ((screen (show-with-a-menu-bar))
+         (bar (first (s:find-nodes (core:accessibility-tree (screen-app screen)) :role :menu-bar))))
+    (assert-equal '("File" "Edit" "View") (bar-titles screen))
+    (destructuring-bind (x y width height) (s:node-bounds bar)
+      (assert-equal '(0f0 0f0 360f0) (list x y width))
+      ;; What the app describes is under it.
+      (assert-true (>= (second (s:node-bounds (node-of screen :field))) (+ y height))))))
+
+(define-test a-menu-of-the-bar-opens-with-its-shortcuts-and-chooses ()
+  (let* ((screen (show-with-a-menu-bar))
+         (session (screen-session screen)))
+    (m:click session :role :menu-button :name "File")
+    (assert-equal '("Open" "Save" "Quit") (menu-items screen))
+    (assert-equal #+darwin "Cmd+S" #-darwin "Ctrl+S"
+                  (s:node-property (first (s:find-nodes (m:see session) :role :menu-item :name "Save"))
+                                   :shortcut))
+    ;; With one open, the pointer on another title opens that one.
+    (destructuring-bind (x y width height)
+        (s:node-bounds (first (s:find-nodes (m:see session) :role :menu-button :name "Edit")))
+      (pointer screen :move (+ x (/ width 2)) (+ y (/ height 2))))
+    (assert-equal '("Undo" "Redo") (menu-items screen))
+    (m:click session :role :menu-item :name "Redo")
+    (assert-equal "Redo" (said screen))
+    (assert-eq nil (menu-of screen))
+    ;; A press outside an open menu closes it and chooses nothing.
+    (m:click session :role :menu-button :name "File")
+    (pointer screen :move 300 250)
+    (pointer screen :down 300 250 :button 0 :buttons 1)
+    (pointer screen :up 300 250 :button 0)
+    (assert-eq nil (menu-of screen))
+    (assert-equal "Redo" (said screen))))
+
+(define-test a-menus-shortcuts-choose-before-the-field-has-the-keys ()
+  (let ((screen (show-with-a-menu-bar)))
+    (click screen :field)
+    (key screen #\s :shortcut)
+    (assert-equal "Save" (said screen))
+    (key screen #\z :shortcut :shift)
+    (assert-equal "Redo" (said screen))
+    (core:handle-event (screen-app screen) (core:make-text-input-event :timestamp 0 :text "ab"))
+    (draw screen)
+    (key screen #\z :shortcut)
+    (assert-equal "Undo" (said screen))
+    ;; The key is the menu's alone: the field does not undo what was typed in it.
+    (assert-equal "ab" (s:node-value (node-of screen :field))))
+  ;; Where the system has a menu bar, it takes them before the app is given anything.
+  (let ((screen (show 'make-app-menus)))
+    (key screen #\s :shortcut)
+    (assert-equal "Nothing" (said screen))))
+
+(define-test f10-and-the-arrows-work-the-menu-bar ()
+  (let ((screen (show-with-a-menu-bar)))
+    (click screen :field)
+    (key screen core:+key-f10+)
+    (assert-equal "Open" (highlighted-item screen))
+    ;; What the input method types while a menu is open does not reach the field.
+    (core:handle-event (screen-app screen) (core:make-text-input-event :timestamp 0 :text "q"))
+    (draw screen)
+    (assert-equal "" (s:node-value (node-of screen :field)))
+    (key screen core:+key-down+)
+    (assert-equal "Save" (highlighted-item screen))
+    ;; Down goes past the separator.
+    (key screen core:+key-down+)
+    (assert-equal "Quit" (highlighted-item screen))
+    (key screen core:+key-up+)
+    (assert-equal "Save" (highlighted-item screen))
+    (key screen core:+key-right+)
+    (assert-equal '("Undo" "Redo") (menu-items screen))
+    (key screen core:+key-left+)
+    (assert-equal '("Open" "Save" "Quit") (menu-items screen))
+    ;; Left of the first is the last.
+    (key screen core:+key-left+)
+    (assert-equal '("Larger") (menu-items screen))
+    (key screen #\Return)
+    (assert-equal "Larger" (said screen))
+    (assert-eq nil (menu-of screen))
+    (key screen core:+key-f10+)
+    (key screen #\Escape)
+    (assert-eq nil (menu-of screen))
+    (key screen core:+key-f10+)
+    (key screen core:+key-f10+)
+    (assert-eq nil (menu-of screen))))
 
 (define-test a-caret-blinks-and-shows-while-its-text-changes ()
   (checks:check-caret :almighty))
@@ -7173,7 +7353,7 @@ IRawElementProviderSimple, or NIL."
                       :collect (cffi:mem-aref (cffi:mem-ref array :pointer 16) :int32 i))
            (cffi:foreign-funcall "SafeArrayDestroy" :pointer array :int32)))))
 
-#+win32
+#+(or win32 linux)
 
 (defun hand (screen x y button)
   "A press and release of BUTTON (0, or 1 the secondary) at X, Y, the pointer moved there first, and
@@ -7480,6 +7660,508 @@ the frames that follow: what the host's press does."
             invoke (uia-pattern button :invoke)))
     (assert-equal +uia-not-available+ (nth-value 1 (uia-says button :name)))
     (assert-equal +uia-not-available+ (com:com-call invoke 3 :int32))
+    (assert-equal "0" (text-in screen :count))))
+
+;;; --- what Orca reads, through AT-SPI ---
+;;;
+;;; The app is drawn as above and given a bridge as the Linux host gives one, with no window and no
+;;; bus: every place is the app's in points. Everything is then asked as a client asks over the
+;;; accessibility bus (the object's path, the interface and the method), and each answer and each
+;;; event is written into a D-Bus message and read out of it, so that one that is not what its
+;;; signature says fails here. What Orca does with them is for a person to try. The numbers are
+;;; atspi-constants.h's.
+
+#+(and linux sbcl)
+
+(defparameter *atspi-root* "/org/a11y/atspi/accessible/root")
+
+#+(and linux sbcl)
+
+(defun atspi-ask-all (reader path interface member &rest arguments)
+  "What MEMBER of INTERFACE on PATH answers, as a list, or :GONE if there is nothing to answer."
+  (multiple-value-bind (signature values)
+      (atspi:answer (reader-view reader) path
+                    (if (find #\. interface) interface (format nil "org.a11y.atspi.~a" interface))
+                    member arguments)
+    (if signature (dbus:marshalled signature values) :gone)))
+
+#+(and linux sbcl)
+
+(defun atspi-ask (reader path interface member &rest arguments)
+  (let ((answer (apply #'atspi-ask-all reader path interface member arguments)))
+    (if (eq answer :gone) :gone (first answer))))
+
+#+(and linux sbcl)
+
+(defun atspi-says (reader path property &optional (interface "Accessible"))
+  "The PROPERTY of INTERFACE on PATH."
+  (atspi-ask reader path "org.freedesktop.DBus.Properties" "Get"
+             (format nil "org.a11y.atspi.~a" interface) property))
+
+#+(and linux sbcl)
+
+(defun atspi-children (reader path)
+  (mapcar #'second (atspi-ask reader path "Accessible" "GetChildren")))
+
+#+(and linux sbcl)
+
+(defun atspi-window (reader)
+  (first (atspi-children reader *atspi-root*)))
+
+#+(and linux sbcl)
+
+(defun atspi-find (reader property value)
+  "The first object under the window's whose PROPERTY is VALUE."
+  (labels ((search-in (path)
+             (dolist (child (atspi-children reader path))
+               (when (equal value (atspi-says reader child property))
+                 (return-from atspi-find child))
+               (search-in child))))
+    (search-in (atspi-window reader))
+    nil))
+
+#+(and linux sbcl)
+
+(defun atspi-named (reader id)
+  "The object whose AccessibleId is ID's."
+  (atspi-find reader "AccessibleId" (string-downcase (princ-to-string id))))
+
+#+(and linux sbcl)
+
+(defun atspi-role (reader path)
+  (atspi-ask reader path "Accessible" "GetRole"))
+
+#+(and linux sbcl)
+
+(defun atspi-state-p (reader path bit)
+  (logbitp (mod bit 32) (nth (floor bit 32) (atspi-ask reader path "Accessible" "GetState"))))
+
+#+(and linux sbcl)
+
+(defun atspi-actions (reader path)
+  (mapcar #'first (atspi-ask reader path "Action" "GetActions")))
+
+#+(and linux sbcl)
+
+(defun atspi-do (reader path action)
+  "Do the action called ACTION: true if it was done."
+  (atspi-ask reader path "Action" "DoAction"
+             (or (position action (atspi-actions reader path) :test #'equal)
+                 (error "~a has no action ~a." (atspi-says reader path "Name") action))))
+
+#+(and linux sbcl)
+
+(defun atspi-text (reader path)
+  (atspi-ask reader path "Text" "GetText" 0 -1))
+
+#+(and linux sbcl)
+
+(defun atspi-extents (reader path &optional (coordinates 1))
+  (atspi-ask reader path "Component" "GetExtents" coordinates))
+
+#+(and linux sbcl)
+
+(defun atspi-events (reader &optional member)
+  "The events since this was last asked, oldest first, each (path member detail number value), of
+MEMBER if it is given."
+  (let ((events (told reader)))
+    (if member
+        (remove member events :key #'second :test-not #'equal)
+        events)))
+
+#+(and linux sbcl)
+
+(defun call-with-atspi-reader (screen function)
+  "Call FUNCTION with a reader of SCREEN whose bridge is AT-SPI's, as the Linux host makes it, which
+says that a screen reader runs and notes the events."
+  (let* ((reader (make-reader nil nil nil screen))
+         (application (atspi:make-application
+                       :emit (lambda (path class member detail first second any)
+                               (declare (ignore class))
+                               (let ((read (dbus:marshalled "siiva{sv}" (list detail first second any '()))))
+                                 (push (list path member detail first (fourth read)) (reader-told reader))))))
+         (bridge (atspi:make-bridge
+                  application
+                  :title "Test window"
+                  :size (lambda () (values 360 600))
+                  :tree (lambda () (core:accessibility-tree (screen-app screen)))
+                  :press (lambda (x y) (hand screen x y 0))
+                  :secondary-press (lambda (x y) (hand screen x y 1))
+                  :type-text (lambda (x y text)
+                               (hand screen x y 0)
+                               (dolist (kind '(:down :up))
+                                 (core:handle-event (screen-app screen)
+                                                    (core:make-key-event :timestamp 0 :kind kind :logical-key #\a
+                                                                         :modifiers core:+modifier-shortcut+)))
+                               (core:handle-event (screen-app screen) (core:make-text-input-event :timestamp 0 :text text))
+                               (dotimes (i 4) (draw screen))))))
+    (setf (reader-view reader) application
+          (reader-bridge reader) bridge
+          (screen-reader:bridge-assistive bridge) (constantly t)
+          (screen-after-draw screen)
+          (lambda ()
+            (screen-reader:frame-presented bridge (core:accessibility-stamp (screen-app screen)))))
+    (unwind-protect (funcall function reader)
+      (setf (screen-after-draw screen) nil)
+      (atspi:release-bridge application bridge))))
+
+#+(and linux sbcl)
+
+(defmacro with-atspi-reader ((reader screen) &body body)
+  `(call-with-atspi-reader ,screen (lambda (,reader) ,@body)))
+
+#+(and linux sbcl)
+
+(define-test atspi-reads-the-counter-as-a-window-with-a-label-and-a-button ()
+  (let ((screen (show 'counter:make-counter)))
+    (with-atspi-reader (reader screen)
+      (assert-equal 75 (atspi-role reader *atspi-root*))                 ; application
+      (assert-equal "Test window" (atspi-says reader *atspi-root* "Name"))
+      (assert-equal 1 (atspi-says reader *atspi-root* "ChildCount"))
+      (let ((window (atspi-window reader)))
+        (assert-equal 23 (atspi-role reader window))                     ; frame
+        (assert-equal *atspi-root* (second (atspi-says reader window "Parent")))
+        (assert-equal 2 (length (atspi-children reader window)))
+        (let ((count (atspi-named reader :count))
+              (button (atspi-named reader :count-button)))
+          (assert-equal 29 (atspi-role reader count))                    ; label
+          (assert-equal "0" (atspi-says reader count "Name"))
+          (assert-equal 43 (atspi-role reader button))                   ; push button
+          (assert-equal "button" (atspi-ask reader button "Accessible" "GetRoleName"))
+          (assert-equal "Count" (atspi-says reader button "Name"))
+          (assert-true (atspi-state-p reader button 8))                  ; enabled
+          (assert-true (atspi-state-p reader button 25))                 ; showing
+          ;; Each with the interfaces that work it, and not others.
+          (assert-equal '("click") (atspi-actions reader button))
+          (assert-true (member "org.a11y.atspi.Action" (atspi-ask reader button "Accessible" "GetInterfaces")
+                               :test #'equal))
+          (assert-false (member "org.a11y.atspi.Action" (atspi-ask reader count "Accessible" "GetInterfaces")
+                                :test #'equal))
+          (assert-eq :gone (atspi-ask reader count "Action" "DoAction" 0))
+          ;; The window is their parent, and they are its children in order.
+          (assert-equal window (second (atspi-says reader count "Parent")))
+          (assert-equal 1 (atspi-ask reader button "Accessible" "GetIndexInParent"))
+          (assert-equal button (second (atspi-ask reader window "Accessible" "GetChildAtIndex" 1))))))))
+
+#+(and linux sbcl)
+
+(define-test a-click-over-atspi-presses-the-button-and-tells-what-the-count-says ()
+  (let ((screen (show 'counter:make-counter)))
+    (with-atspi-reader (reader screen)
+      (let ((button (atspi-named reader :count-button))
+            (count (atspi-named reader :count)))
+        (atspi-events reader)
+        (assert-true (atspi-do reader button "click"))
+        (assert-equal "1" (atspi-says reader count "Name"))
+        (assert-equal "1" (text-in screen :count))
+        ;; The count is a live text, which is read out too.
+        (assert-equal (list (list count "PropertyChange" "accessible-name" 0 "1")
+                            (list count "TextChanged" "delete" 0 "0")
+                            (list count "TextChanged" "insert" 0 "1")
+                            (list (atspi-window reader) "Announcement" "" 1 "1"))
+                      (atspi-events reader))))))
+
+#+(and linux sbcl)
+
+(define-test atspi-has-each-element-where-its-widget-is ()
+  (let ((screen (show 'counter:make-counter)))
+    (with-atspi-reader (reader screen)
+      (dolist (id '(:count :count-button))
+        (multiple-value-bind (x y width height) (core:lookup-target (screen-app screen) id)
+          (assert-equal (mapcar #'round (list x y width height))
+                        (atspi-extents reader (atspi-named reader id))
+                        id)))
+      ;; A point finds what is under it, the window where nothing is, and nothing outside it.
+      (let ((window (atspi-window reader)))
+        (destructuring-bind (x y width height) (atspi-extents reader (atspi-named reader :count-button))
+          (flet ((at (x y)
+                   (second (atspi-ask reader window "Component" "GetAccessibleAtPoint" x y 1))))
+            (assert-equal (atspi-named reader :count-button) (at (+ x (floor width 2)) (+ y (floor height 2))))
+            (assert-equal window (at 300 500))
+            (assert-equal "/org/a11y/atspi/null" (at 5000 5000))))))))
+
+#+(and linux sbcl)
+
+(define-test atspi-keeps-the-same-paths-from-frame-to-frame-and-reload-to-reload ()
+  (let ((screen (show 'counter:make-counter)))
+    (with-atspi-reader (reader screen)
+      (let ((button (atspi-named reader :count-button))
+            (count (atspi-named reader :count)))
+        (assert-false (equal button count))
+        (atspi-do reader button "click")
+        (assert-equal button (atspi-named reader :count-button))
+        (let ((new (core:with-kept-state ((screen-state screen))
+                     (app:make-app-instance 'counter:make-counter))))
+          (core:inherit-state new (screen-app screen))
+          (setf (screen-app screen) new)
+          (draw screen))
+        (assert-equal button (atspi-named reader :count-button))
+        (assert-equal "1" (atspi-says reader count "Name"))))))
+
+#+(and linux sbcl)
+
+(define-test a-disabled-button-says-so-over-atspi-and-refuses-to-be-clicked ()
+  (let ((screen (show 'make-disabled)))
+    (with-atspi-reader (reader screen)
+      (let ((button (atspi-named reader :nope)))
+        (assert-false (atspi-state-p reader button 8))                   ; enabled
+        (assert-false (atspi-state-p reader button 24))                  ; sensitive
+        (atspi-events reader)
+        (assert-false (atspi-do reader button "click"))
+        (assert-equal '() (atspi-events reader))))))
+
+#+(and linux sbcl)
+
+(define-test an-element-whose-widget-went-away-is-gone-from-atspi-which-is-told ()
+  (let ((screen (show 'make-vanishing)))
+    (with-atspi-reader (reader screen)
+      (let ((here (atspi-named reader :here))
+            (window (atspi-window reader)))
+        (atspi-events reader)
+        (atspi-do reader (atspi-named reader :next) "click")
+        (let ((changes (atspi-events reader "ChildrenChanged"))
+              (there (atspi-named reader :there)))
+          (assert-true there)
+          (assert-eq :gone (atspi-says reader here "Name"))
+          (assert-true (find-if (lambda (event) (and (equal window (first event)) (equal "remove" (third event))
+                                                     (equal here (second (fifth event)))))
+                                changes))
+          (assert-true (find-if (lambda (event) (and (equal window (first event)) (equal "add" (third event))
+                                                     (equal there (second (fifth event)))))
+                                changes)))))))
+
+#+(and linux sbcl)
+
+(define-test atspi-reads-a-field-and-check-boxes-and-edits-the-field ()
+  (let ((screen (show 'todo:make-todo)))
+    (with-atspi-reader (reader screen)
+      (let ((field (atspi-named reader :draft))
+            (read-me (atspi-named reader 1))
+            (open-window (atspi-named reader 2)))
+        (assert-equal 79 (atspi-role reader field))                      ; entry
+        (assert-true (atspi-state-p reader field 7))                     ; editable
+        (assert-true (atspi-state-p reader field 11))                    ; focusable
+        (assert-true (atspi-state-p reader field 26))                    ; single line
+        (assert-equal "" (atspi-text reader field))
+        (assert-equal 7 (atspi-role reader read-me))                     ; check box
+        (assert-equal "Read the README" (atspi-says reader read-me "Name"))
+        (assert-true (atspi-state-p reader read-me 41))                  ; checkable
+        (assert-true (atspi-state-p reader read-me 4))                   ; checked
+        (assert-false (atspi-state-p reader open-window 4))
+        (atspi-events reader)
+        ;; The contents are typed in place of what the field held.
+        (assert-true (atspi-ask reader field "EditableText" "SetTextContents" "Feed the cat"))
+        (assert-equal "Feed the cat" (atspi-text reader field))
+        (assert-equal (list (list field "TextChanged" "insert" 0 "Feed the cat"))
+                      (atspi-events reader "TextChanged"))
+        (assert-true (atspi-ask reader field "EditableText" "SetTextContents" "Feed the dog"))
+        (assert-equal (list (list field "TextChanged" "delete" 9 "cat")
+                            (list field "TextChanged" "insert" 9 "dog"))
+                      (atspi-events reader "TextChanged"))
+        (assert-true (atspi-ask reader field "EditableText" "InsertText" 9 "old " 4))
+        (assert-equal "Feed the old dog" (atspi-text reader field))
+        (assert-true (atspi-ask reader field "EditableText" "DeleteText" 4 8))
+        (assert-equal "Feed old dog" (atspi-text reader field))
+        (assert-equal 12 (atspi-says reader field "CharacterCount" "Text"))
+        ;; A word at a time, with the space after it.
+        (assert-equal '("old " 5 9) (atspi-ask-all reader field "Text" "GetTextAtOffset" 6 1))
+        (assert-equal '("Feed " 0 5) (atspi-ask-all reader field "Text" "GetTextBeforeOffset" 6 1))
+        (assert-equal '("dog" 9 12) (atspi-ask-all reader field "Text" "GetTextAfterOffset" 6 1))
+        (assert-equal '("d" 7 8) (atspi-ask-all reader field "Text" "GetStringAtOffset" 7 0))
+        (assert-equal (char-code #\F) (atspi-ask reader field "Text" "GetCharacterAtOffset" 0))
+        (atspi-events reader)
+        (assert-true (atspi-do reader open-window "click"))
+        (assert-true (atspi-state-p reader open-window 4))
+        (assert-equal (list (list open-window "StateChanged" "checked" 1 0))
+                      (remove open-window (atspi-events reader "StateChanged") :key #'first :test-not #'equal))
+        (assert-equal "1 left" (text-in screen :left))
+        ;; Not a field: it is not edited.
+        (assert-eq :gone (atspi-ask reader read-me "EditableText" "SetTextContents" "no"))))))
+
+#+(and linux sbcl)
+
+(define-test atspi-gives-a-field-the-keyboard-and-tells-where-the-keyboard-is ()
+  (let ((screen (show 'todo:make-todo)))
+    (with-atspi-reader (reader screen)
+      (let ((field (atspi-named reader :draft)))
+        (assert-false (atspi-state-p reader field 12))                   ; focused
+        (atspi-events reader)
+        (assert-true (atspi-ask reader field "Component" "GrabFocus"))
+        (assert-true (atspi-state-p reader field 12))
+        (assert-true (member (list field "StateChanged" "focused" 1 0) (atspi-events reader) :test #'equal))
+        (assert-false (atspi-ask reader (atspi-named reader 1) "Component" "GrabFocus"))))))
+
+#+(and linux sbcl)
+
+(define-test atspi-reads-a-switch-a-spinner-and-a-choice-and-picks-an-option ()
+  (let ((screen (show 'make-settings)))
+    (with-atspi-reader (reader screen)
+      (let ((wifi (atspi-named reader :wifi))
+            (delivery (atspi-named reader :delivery)))
+        (assert-equal 7 (atspi-role reader wifi))                        ; a switch is a check box
+        (assert-false (atspi-state-p reader wifi 4))
+        (atspi-do reader wifi "click")
+        (assert-true (atspi-state-p reader wifi 4))
+        (assert-equal "On" (atspi-says reader (atspi-named reader :wifi-note) "Name"))
+        (assert-equal 42 (atspi-role reader (atspi-named reader :working))) ; progress bar
+        (assert-true (atspi-state-p reader (atspi-named reader :working) 3)) ; busy
+        (assert-equal 39 (atspi-role reader delivery))                   ; panel
+        (let ((options (atspi-children reader delivery)))
+          (assert-equal '("Standard" "Express" "Collect")
+                        (mapcar (lambda (o) (atspi-says reader o "Name")) options))
+          (assert-equal '(44 44 44) (mapcar (lambda (o) (atspi-role reader o)) options))
+          (assert-equal delivery (second (atspi-says reader (first options) "Parent")))
+          (assert-equal 1 (atspi-says reader delivery "NSelectedChildren" "Selection"))
+          (assert-equal (first options) (second (atspi-ask reader delivery "Selection" "GetSelectedChild" 0)))
+          (atspi-events reader)
+          (assert-true (atspi-ask reader delivery "Selection" "SelectChild" 2))
+          (assert-true (atspi-ask reader delivery "Selection" "IsChildSelected" 2))
+          (assert-false (atspi-ask reader delivery "Selection" "IsChildSelected" 0))
+          (assert-true (atspi-state-p reader (third options) 4))
+          (assert-true (member (list (third options) "StateChanged" "selected" 1 0) (atspi-events reader)
+                               :test #'equal))
+          ;; From its parent's corner, where an option's place is asked for so.
+          (destructuring-bind (x y width height) (atspi-extents reader (third options))
+            (destructuring-bind (left top . size) (atspi-extents reader delivery)
+              (declare (ignore size))
+              (assert-equal (list (- x left) (- y top) width height)
+                            (atspi-extents reader (third options) 2)))))))))
+
+#+(and linux sbcl)
+
+(define-test atspi-reads-and-sets-a-slider-and-reads-a-progress-bar ()
+  (let ((screen (show 'make-gallery)))
+    (with-atspi-reader (reader screen)
+      (let ((volume (atspi-named reader :volume))
+            (progress (atspi-named reader :progress)))
+        (assert-equal 51 (atspi-role reader volume))                     ; slider
+        (flet ((value (path name) (atspi-says reader path name "Value")))
+          (assert-equal 30d0 (value volume "CurrentValue"))
+          (assert-equal 0d0 (value volume "MinimumValue"))
+          (assert-equal 100d0 (value volume "MaximumValue"))
+          (assert-equal 5d0 (value volume "MinimumIncrement"))
+          (atspi-events reader)
+          (atspi-ask reader volume "org.freedesktop.DBus.Properties" "Set" "org.a11y.atspi.Value" "CurrentValue" 70d0)
+          (assert-true (< 68 (value volume "CurrentValue") 72))
+          (assert-true (find-if (lambda (event) (and (equal volume (first event))
+                                                     (equal "accessible-value" (third event))
+                                                     (< 68 (fifth event) 72)))
+                                (atspi-events reader "PropertyChange")))
+          (assert-equal 42 (atspi-role reader progress))                 ; progress bar
+          (assert-equal 0.25d0 (value progress "CurrentValue"))
+          (assert-equal 1d0 (value progress "MaximumValue"))
+          ;; A progress bar is not set.
+          (assert-eq :gone (atspi-ask reader progress "org.freedesktop.DBus.Properties" "Set"
+                                      "org.a11y.atspi.Value" "CurrentValue" 1d0)))))))
+
+#+(and linux sbcl)
+
+(define-test atspi-opens-a-dropdown-and-chooses-a-row-of-its-menu ()
+  (let ((screen (show 'make-picker)))
+    (with-atspi-reader (reader screen)
+      (let ((size (atspi-named reader :size)))
+        (assert-equal 11 (atspi-role reader size))                       ; combo box
+        (assert-equal "Medium" (atspi-text reader size))
+        (assert-true (atspi-state-p reader size 9))                      ; expandable
+        (assert-true (atspi-state-p reader size 5))                      ; collapsed
+        (atspi-events reader)
+        (assert-true (atspi-do reader size "expand"))
+        (assert-true (atspi-state-p reader size 10))                     ; expanded
+        (assert-equal (list (list size "StateChanged" "expanded" 1 0))
+                      (remove "expanded" (atspi-events reader "StateChanged") :key #'third :test-not #'equal))
+        ;; Open already, it stays open.
+        (assert-false (atspi-do reader size "expand"))
+        (assert-true (atspi-state-p reader size 10))
+        (let ((large (atspi-find reader "Name" "Large")))
+          (assert-equal 35 (atspi-role reader large))                    ; menu item
+          (atspi-events reader)
+          (assert-true (atspi-do reader large "click")))
+        (assert-equal (list (list size "StateChanged" "expanded" 0 0))
+                      (remove "expanded" (atspi-events reader "StateChanged") :key #'third :test-not #'equal))
+        (assert-equal "Large" (atspi-text reader size))
+        (assert-true (atspi-state-p reader size 5))))))
+
+#+(and linux sbcl)
+
+(define-test atspi-opens-a-menu-button-and-shows-a-context-menu ()
+  (let ((screen (show 'make-actions)))
+    (with-atspi-reader (reader screen)
+      (let ((actions (atspi-named reader :actions))
+            (inside (atspi-named reader :press)))
+        (assert-equal 43 (atspi-role reader actions))
+        (assert-true (atspi-state-p reader actions 42))                  ; has a popup
+        (assert-true (atspi-do reader actions "expand"))
+        (assert-true (atspi-state-p reader actions 10))
+        (assert-true (atspi-do reader actions "collapse"))
+        (assert-true (atspi-state-p reader actions 5))
+        ;; What is in a context menu's area shows its menu; what is not has none to show.
+        (assert-false (member "org.a11y.atspi.Action"
+                              (atspi-ask reader (atspi-named reader :outside) "Accessible" "GetInterfaces")
+                              :test #'equal))
+        (assert-true (atspi-do reader inside "show-menu"))
+        (assert-true (atspi-do reader (atspi-find reader "Name" "Paste") "click"))
+        (assert-equal "Paste" (atspi-says reader (atspi-named reader :last) "Name"))))))
+
+#+(and linux sbcl)
+
+(define-test atspi-gives-a-tooltip-as-the-description-of-its-widget ()
+  (let ((screen (show 'make-tips)))
+    (with-atspi-reader (reader screen)
+      (assert-equal "Save the document" (atspi-says reader (atspi-named reader :save) "Description"))
+      (assert-equal "Not now" (atspi-says reader (atspi-named reader :locked) "Description"))
+      (assert-equal "" (atspi-says reader (atspi-named reader :no-tip) "Description")))))
+
+#+(and linux sbcl)
+
+(define-test atspi-hears-live-texts-and-which-window-has-the-keyboard ()
+  (let ((screen (show 'make-notices)))
+    (with-atspi-reader (reader screen)
+      (let ((window (atspi-window reader)))
+        (atspi-named reader :saved)
+        (atspi-events reader)
+        (atspi-do reader (atspi-named reader :press) "click")
+        (assert-equal (list (list window "Announcement" "" 1 "Saved 1")
+                            (list window "Announcement" "" 1 "Message 1"))
+                      (atspi-events reader "Announcement"))
+        (assert-false (atspi-state-p reader window 1))                   ; active
+        (atspi:window-focus (reader-view reader) (reader-bridge reader) t)
+        (assert-true (atspi-state-p reader window 1))
+        (assert-equal '(("Activate" "") ("StateChanged" "active"))
+                      (mapcar (lambda (event) (list (second event) (third event))) (atspi-events reader)))
+        ;; Told once.
+        (atspi:window-focus (reader-view reader) (reader-bridge reader) t)
+        (assert-equal '() (atspi-events reader))))))
+
+#+(and linux sbcl)
+
+(define-test atspi-reads-the-menu-bar-drawn-in-the-window-and-works-it ()
+  (let ((screen (show-with-a-menu-bar)))
+    (with-atspi-reader (reader screen)
+      (let ((bar (find 34 (atspi-children reader (atspi-window reader))  ; menu bar
+                       :key (lambda (path) (atspi-role reader path)))))
+        (assert-true bar)
+        (let ((titles (atspi-children reader bar)))
+          (assert-equal '("File" "Edit" "View") (mapcar (lambda (o) (atspi-says reader o "Name")) titles))
+          (assert-equal '(33 33 33) (mapcar (lambda (o) (atspi-role reader o)) titles)) ; menu
+          (assert-true (atspi-do reader (first titles) "click"))
+          (assert-true (atspi-do reader (atspi-find reader "Name" "Open") "click"))
+          (assert-equal "Open" (said screen)))))))
+
+#+(and linux sbcl)
+
+(define-test a-closed-window-has-nothing-for-atspi ()
+  (let ((screen (show 'counter:make-counter))
+        (button nil)
+        (held nil))
+    (with-atspi-reader (reader screen)
+      ;; Held, as a client holds what it was given.
+      (setf held reader
+            button (atspi-named reader :count-button))
+      (atspi-events reader))
+    (assert-eq :gone (atspi-says held button "Name"))
+    (assert-eq :gone (atspi-ask held button "Action" "DoAction" 0))
+    (assert-equal '() (atspi-children held *atspi-root*))
+    (assert-true (member "Destroy" (atspi-events held) :key #'second :test #'equal))
     (assert-equal "0" (text-in screen :count))))
 
 ;;; --- what an app in a pane was given, and what it kept ---

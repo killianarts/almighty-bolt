@@ -7,6 +7,7 @@
                     (#:widgets #:almighty-bolt/ui/widgets)
                     (#:text-widgets #:almighty-bolt/ui/text-widgets)
                     (#:overlays #:almighty-bolt/ui/overlays)
+                    (#:menu-bar #:almighty-bolt/ui/menu-bar)
                     (#:theme #:almighty-bolt/ui/theme)
                     (#:style #:almighty-bolt/ui/style))
   (:export #:layout-box
@@ -516,19 +517,46 @@ them in the boxes, and return the width and height."
                               (max 48f0 (theme:theme-row-height theme:*theme*))
                               (theme:theme-row-height theme:*theme*)))
               (widest (max 0f0 (- min-w (* 2 pad)))))
+         ;; A separator is a line with room above and below it.
          (loop :for row :across children
-               :do (setf widest (max widest (layout-box row context 0f0 (- max-w (* 2 pad))
-                                                        row-height row-height))))
-         (loop :for row :across children
-               :for i :from 0
-               :do (layout-box row context widest widest row-height row-height)
-                   (setf (box:box-x row) pad
-                         (box:box-y row) (+ pad (* i row-height))))
-         (set-box box (core:constrain (+ widest (* 2 pad)) min-w max-w)
-                  (core:constrain (+ (* (length children) row-height) (* 2 pad))
-                                  min-h max-h))))
+               :unless (eq (box:box-kind row) :divider)
+                 :do (setf widest (max widest (layout-box row context 0f0 (- max-w (* 2 pad))
+                                                          row-height row-height))))
+         (let ((y pad))
+           (loop :for row :across children
+                 :do (cond ((eq (box:box-kind row) :divider)
+                            (layout-box row context widest widest 1f0 1f0)
+                            (setf (box:box-x row) pad
+                                  (box:box-y row) (+ y 4f0))
+                            (incf y 9f0))
+                           (t
+                            (layout-box row context widest widest row-height row-height)
+                            (setf (box:box-x row) pad
+                                  (box:box-y row) y)
+                            (incf y row-height))))
+           (set-box box (core:constrain (+ widest (* 2 pad)) min-w max-w)
+                    (core:constrain (+ y pad) min-h max-h)))))
       (:menu-item
        (set-box box (core:constrain (+ overlays:+menu-check-width+ 16f0
+                                       (float (core:context-measure context (widgets:ui-font context box) (box:box-text box)) 1f0)
+                                       ;; Its shortcut's keys, at its end.
+                                       (if (box:box-data box)
+                                           (+ 24f0 (float (core:context-measure context (widgets:ui-font context box) (box:box-data box)) 1f0))
+                                           0f0))
+                                    min-w max-w)
+                (core:constrain (theme:theme-row-height theme:*theme*) min-h max-h)))
+      (:menu-bar
+       ;; The titles side by side, across the window.
+       (let ((x menu-bar:+bar-padding+)
+             (row-height (theme:theme-row-height theme:*theme*)))
+         (loop :for title :across (box:box-children box)
+               :do (let ((width (layout-box title context 0f0 max-w row-height row-height)))
+                     (setf (box:box-x title) x
+                           (box:box-y title) menu-bar:+bar-padding+)
+                     (incf x width)))
+         (set-box box max-w (+ row-height (* 2 menu-bar:+bar-padding+)))))
+      (:menu-bar-item
+       (set-box box (core:constrain (+ (* 2 menu-bar:+header-padding+)
                                        (float (core:context-measure context (widgets:ui-font context box) (box:box-text box)) 1f0))
                                     min-w max-w)
                 (core:constrain (theme:theme-row-height theme:*theme*) min-h max-h)))

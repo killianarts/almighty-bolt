@@ -60,6 +60,7 @@
                 #:+key-down+
                 #:+key-left+
                 #:+key-right+
+                #:+key-f10+
                 #:+key-home+
                 #:+key-end+
                 #:+key-page-up+
@@ -338,6 +339,7 @@
                 #:context-web-sign-in
                 #:context-file-chooser
                 #:context-appearance
+                #:context-native-menus-p
                 #:context-theme
                 #:context-cursor
                 #:context-window
@@ -489,6 +491,7 @@
            #:+key-down+
            #:+key-left+
            #:+key-right+
+           #:+key-f10+
            #:+key-home+
            #:+key-end+
            #:+key-page-up+
@@ -761,6 +764,7 @@
            #:context-web-sign-in
            #:context-file-chooser
            #:context-appearance
+           #:context-native-menus-p
            #:context-theme
            #:context-cursor
            #:context-window

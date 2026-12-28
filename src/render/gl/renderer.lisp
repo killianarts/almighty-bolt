@@ -9,6 +9,7 @@
   (:export #:renderer
            #:make-renderer
            #:release-renderer
+           #:set-renderer-scale
            #:renderer-device
            #:renderer-capacity
            #:renderer-atlas
@@ -49,7 +50,8 @@
   ;; CAPACITY instances in foreign memory, which the commands are written into.
   (staging nil :read-only t)
   (capacity 0 :type fixnum :read-only t)
-  (atlas nil :read-only t)
+  ;; Made again when a window's scale changes (SET-RENDERER-SCALE).
+  (atlas nil)
   (images nil :read-only t)
   (runs (instances:make-runs) :read-only t)
   ;; A copy of the frame so far, which a backdrop blur reads, and the size it has; 0 until one is
@@ -85,6 +87,19 @@ image atlas is IMAGE-ATLAS-SIZE pixels square. Compiles the shaders, which takes
                       :capacity capacity
                       :atlas (atlas:make-glyph-atlas device :scale scale :width atlas-size :height atlas-size)
                       :images (image-atlas:make-image-atlas device :size image-atlas-size)))))
+
+(defun set-renderer-scale (renderer scale)
+  "Make RENDERER's glyph atlas again, empty, to rasterize at SCALE pixels a point: a window has moved to
+a screen of another scale. Drawing commands made before name glyphs that are gone."
+  (let ((old (renderer-atlas renderer))
+        (device (renderer-device renderer)))
+    (device:with-device (device)
+      (setf (renderer-atlas renderer)
+            (atlas:make-glyph-atlas device :scale scale
+                                           :width (atlas:glyph-atlas-width old)
+                                           :height (atlas:glyph-atlas-height old)))
+      (atlas:release-glyph-atlas old)))
+  renderer)
 
 (defun release-renderer (renderer)
   (device:with-device ((renderer-device renderer))

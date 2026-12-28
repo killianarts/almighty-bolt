@@ -1300,7 +1300,7 @@ moved; before that nothing is worked out until the system asks, and a window at
 rest does no work. (The system's own flag for VoiceOver was found to say no
 inside an app while VoiceOver was running, so it is not what this goes by
 alone.) A list is read as the rows that are showing. On Windows, Narrator reads the same
-tree (see [Narrator](#narrator)).
+tree (see [Narrator](#narrator)), and on Linux, Orca (see [Orca](#orca)).
 
 VoiceOver says a changed value only for the thing its cursor is on. A `label` or
 `paragraph` given `:live t` is read out, by announcement, whenever its text
@@ -1332,6 +1332,28 @@ While a client listens, the window tells UI Automation when the keyboard moved,
 when a value changed, when an option or a row was chosen, when a dropdown or a
 menu button opened or closed and when things came or went; a `:live` label's new words and a toast are read out as notifications of
 the window's, wherever Narrator is.
+
+### Orca
+
+On Linux, Orca, and any other client of AT-SPI, reads the same tree over the
+accessibility bus: the app is an application, each window a frame, and each
+widget an object with the role that fits it (label, button, entry, text, combo
+box for a combo box and a dropdown, check box, progress bar, slider, separator
+for a divider, a panel of radio buttons for a choice and page tabs for a tab
+bar, list and list item, tree and tree item, menu item, and the menu bar drawn
+in the window with its menus), its name, its states, its place in the window
+(Wayland does not say where the window is on the screen), a tooltip as its
+description, and the widget's `:id` as its accessible id.
+
+It is worked as with Narrator, by presses where things are: the actions `click`,
+`expand`, `collapse` and `show-menu`; a slider's value set; a field's text read
+a character, word or line at a time, and typed into; an option of a choice or a
+row selected; a field given the keyboard. Once something has asked what a window
+shows, or while the desktop says that a screen reader runs, the window tells
+when elements came or went or moved, when a value or a text changed, when the
+keyboard moved and when a dropdown opened or closed; a `:live` label's new words
+and a toast are announcements. An app run with `NO_AT_BRIDGE=1` is not on the
+accessibility bus, as GTK's are not.
 
 Two other things use the tree, in different systems because they are for
 different people.
@@ -1392,23 +1414,67 @@ keys would.
 
 ## On Linux
 
-Linux is partly supported: what needs no window works, and there are no windows yet, so `open-app`
-and `run-app` signal an error. An app can be run with no display, as its tests run it, on ARM64 or
-x86-64.
+Windows are Wayland's: under an X11 session there are none (`open-app` and `run-app` signal an
+error that says there is no compositor). An app can also be run with no display at all, as its tests
+run it. x86-64 and ARM64.
 
 - **What it needs.** The shared libraries of EGL and OpenGL 3.3 (Mesa's, or a GPU driver's), Pango
-  with its FreeType backend, HarfBuzz, Fontconfig, FreeType, GObject, gdk-pixbuf and zlib. On Debian
-  and Ubuntu: `libegl1 libgl1 libegl-mesa0 libgl1-mesa-dri libpango-1.0-0 libpangoft2-1.0-0
-  libharfbuzz0b libfontconfig1 libfreetype6 libglib2.0-0 libgdk-pixbuf-2.0-0 zlib1g`. Nothing is
-  compiled.
+  with its FreeType backend, HarfBuzz, Fontconfig, FreeType, GObject, gdk-pixbuf and zlib, and for
+  windows those of Wayland, libxkbcommon and libdecor. On Debian and Ubuntu: `libegl1 libgl1
+  libegl-mesa0 libgl1-mesa-dri libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libfontconfig1
+  libfreetype6 libglib2.0-0 libgdk-pixbuf-2.0-0 zlib1g libwayland-client0 libwayland-egl1
+  libwayland-cursor0 libxkbcommon0 libdecor-0-0 libdbus-1-3`. Nothing is compiled.
+- **The desktop's portal.** Dark and light, and the file dialogs, come from `xdg-desktop-portal`
+  with the backend of the desktop (`-gnome`, `-kde` or `-gtk`), which desktops install. Without it
+  a window is light and a file dialog chooses nothing.
+- **Title bars.** A compositor that draws none for its windows (GNOME's) gets them from a libdecor
+  plugin. `libdecor-0-plugin-1-gtk`, which desktops come with, draws GNOME's own, for windows on the
+  program's main thread: those of `run-app`, and those opened from an editor's REPL. Windows opened
+  from the main thread (a terminal `sbcl`'s REPL) are on a thread of their own, which that plugin
+  cannot draw for: `libdecor-0-plugin-1-cairo` gives them a plainer title bar, and without it they
+  have none, and libdecor prints that `libdecor-gtk.so` failed to init.
 - **Fonts.** `"System"` is what Fontconfig gives for `sans-serif` and `"System Mono"` for
   `monospace`, which each distribution chooses. `"Helvetica"`, `"Arial"`, `"Menlo"` and the other
   names apps written on a Mac or on Windows use are given a font of the same widths or the same kind,
   where one is installed.
+- **Placement.** The compositor places windows: `:top`, `:left`, `:beside` and `:cascade` have no
+  effect. A window that belongs to another is made its child.
+- **Threads.** As on macOS, a window opened from a thread other than the main one (an editor's REPL,
+  Sly's or SLIME's, is on one) runs on the main thread, which is interrupted for as long as a window
+  is open. Opened from the main thread, the windows have a thread of their own instead, so a
+  terminal `sbcl`'s REPL can open one too.
+- **Keys.** Control is the key of shortcuts. A character typed with AltGr, a dead key or a Compose
+  sequence arrives as text, and a shortcut on a layout with no Latin letters (Russian, Greek) is the
+  letter of the first layout that has them.
+- **Menus.** Wayland has no menu bar for an app, so a window whose app has `app-menu` menus draws
+  one along its top, in the app's theme, and the app is laid out under it. It has the app's menus and
+  nothing else. An item's shortcut is Control and its key, with Shift and Alt as it says, and takes
+  the key before the app is given it. F10, or a press and release of Alt, opens the first menu; the
+  arrows move in it and across to the others, Return chooses and Escape closes.
+- **Dark and light.** A window is dark or light as the desktop's color scheme says, and follows a
+  change.
+- **File dialogs.** `open-file-dialog` and `save-file-dialog` are the portal's, shown over the
+  window that asked.
+- **Input methods.** What Japanese, Chinese or Korean composes is drawn at the caret, its
+  candidates under it, through the compositor's text-input protocol (`zwp_text_input_v3`), which
+  fcitx5 and IBus serve where the compositor passes it on. On a compositor without it there is no
+  input method.
+- **Screen readers.** Orca reads and works the window: see [Orca](#orca). It
+  needs `at-spi2-core`, which desktops install.
 - **Its own tests** need the fonts `fonts-liberation`, `fonts-dejavu-core`, `fonts-noto-cjk` and
-  `fonts-lato`, and the `fc-match` command (`fontconfig`).
+  `fonts-lato`, and the `fc-match` command (`fontconfig`). The check that opens windows,
+  [`examples/linux-smoke.lisp`](../examples/linux-smoke.lisp), runs under a headless sway
+  (`scripts/headless-sway.sh`), with `sway`, `grim` and `wl-clipboard`, the portal
+  (`xdg-desktop-portal` and `-gtk`), `at-spi2-core`, `python3-gi` and `python3-pyatspi`. Under
+  another compositor, such as a headless Weston (`scripts/headless-weston.sh`), it runs the checks
+  that need no one at the pointer and keys.
 
 It has been tested on Ubuntu 26.04 on ARM64, in a virtual machine, with Mesa's software renderer.
+Its windows have been run under sway 1.11 with the GTK portal and under GNOME, and Japanese input
+tried by hand with Mozc, through fcitx5 under sway and IBus under GNOME. The accessibility bus was
+read and worked with pyatspi; Orca, under GNOME, was tried reading a few widgets and what was typed.
+Under GNOME, the title bar of a window already open stays as it was when the desktop changes between
+dark and light. Not under KDE, not with a GPU's driver, and not on x86-64.
 
 ## Views
 
@@ -1510,7 +1576,9 @@ one with a shortcut: Command and the key, with Shift or Option (Control on Windo
 string) on the frame it is chosen, from the menu or by its shortcut, and otherwise `nil`. The menu
 bar has the menus of the window that has the keyboard, as that window's last frame described them;
 it is made again only when they change. Edit and Window are the system's: Undo, Cut, Copy, Paste,
-Delete and Select All reach the app as their keys do.
+Delete and Select All reach the app as their keys do. On Windows and Linux the menus are the
+window's own, and there is no Edit or Window menu (see [On Windows](#on-windows) and
+[On Linux](#on-linux)).
 
 ## When a frame fails
 

@@ -6,6 +6,7 @@
                     (#:widgets #:almighty-bolt/ui/widgets)
                     (#:text-widgets #:almighty-bolt/ui/text-widgets)
                     (#:overlays #:almighty-bolt/ui/overlays)
+                    (#:menu-bar #:almighty-bolt/ui/menu-bar)
                     (#:theme #:almighty-bolt/ui/theme)
                     (#:style #:almighty-bolt/ui/style))
   (:export #:paint-box))
@@ -514,7 +515,21 @@ is when its selection shows."
           (when (= (box:box-n2 box) 1f0)
             (core:context-push-text context list font "✓" (+ x 6f0) baseline check-fg))
           (core:context-push-text context list font (box:box-text box)
-                                  (+ x overlays:+menu-check-width+) baseline fg))))))
+                                  (+ x overlays:+menu-check-width+) baseline fg)
+          (when (box:box-data box)
+            (core:context-push-text context list font (box:box-data box)
+                                    (- (+ x w) 16f0 (core:context-measure context font (box:box-data box)))
+                                    baseline fg)))))))
+
+(defun draw-menu-bar-item (box context list x y)
+  (let* ((font (widgets:ui-font context box))
+         (w (box:box-w box))
+         (h (box:box-h box)))
+    (let ((fg (style:paint-menu-item-chrome (current-style) list x y w h
+                                            :highlighted (eql (box:box-n3 box) 1))))
+      (multiple-value-bind (height ascent) (line-metrics context box)
+        (core:context-push-text context list font (box:box-text box)
+                                (+ x menu-bar:+header-padding+) (+ y (/ (- h height) 2f0) ascent) fg)))))
 
 (defun draw-spinner (box list x y)
   (style:paint-spinner (current-style) list x y (box:box-w box) (box:box-h box)
@@ -599,6 +614,7 @@ dash at least a quarter; or NIL if the gap comes to nothing, and the divider is 
     (:dropdown (draw-dropdown box context list x y))
     (:menu-button (draw-menu-button box context list x y))
     (:menu-item (draw-menu-item box context list x y))
+    (:menu-bar-item (draw-menu-bar-item box context list x y))
     (:tooltip (draw-tooltip box context list x y))
     (:toast (draw-toast box context list x y))
     (:spinner (draw-spinner box list x y))
@@ -748,7 +764,7 @@ live box count."
           (y (+ y (box:box-y box))))
       (ecase (box:box-kind box)
         ((:label :paragraph :button :text-field :combo-box :text-area :slider :progress :image :choice :checkbox :switch :spinner
-          :list-box :dropdown :menu-button :menu-item :tooltip
+          :list-box :dropdown :menu-button :menu-item :menu-bar-item :tooltip
           :toast :splitter :tab-bar)
          (paint-cached ui box context list x y))
         (:canvas
@@ -760,6 +776,10 @@ live box count."
              (core:push-clip list x y (box:box-w box) (box:box-h box))
              (core:append-display-list list fragment x y)
              (core:push-unclip list))))
+        ;; A menu's frame, its top and sides outside the window: its titles take a menu's colours.
+        (:menu-bar
+         (style:paint-menu-chrome (current-style) list (- x 8f0) (- y 8f0) (+ (box:box-w box) 16f0) (+ (box:box-h box) 8f0))
+         (paint-children ui box context list x y))
         (:scrim
          (style:paint-scrim (current-style) list x y (box:box-w box) (box:box-h box)))
         (:text-handle

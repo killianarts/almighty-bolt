@@ -1,5 +1,5 @@
 ;;;; The items a screen reader reads, shared by the platforms' bridges (VoiceOver's on macOS, UI
-;;;; Automation's on Windows).
+;;;; Automation's on Windows, AT-SPI's on Linux).
 
 (defpackage #:almighty-bolt/screen-reader
   (:use #:cl)
@@ -303,7 +303,9 @@ thing that is not told yet."
     ;; A tree view is an outline of rows.
     (:outline :outline)
     (:row :row)
-    ((:canvas :overlay :grid) :group)))
+    ((:canvas :overlay :grid) :group)
+    ;; The menu bar drawn in the window where the system shows none.
+    #+linux (:menu-bar :menu-bar)))
 
 (defun text-of (thing)
   "What a person is shown for THING, an item of a list or an option of a choice."
@@ -379,7 +381,7 @@ or closed."
       (:row (setf (item-label item) name
                   (item-value item) nil
                   (item-selected item) (and (getf state :selected) t)))
-      ((:radio-group :tab-group :list :outline :group) (setf (item-label item) name
+      ((:radio-group :tab-group :list :outline :group :menu-bar) (setf (item-label item) name
                                          (item-value item) nil)))
     (values (not (and (equal old-value (item-value item))
                       (equal old-label (item-label item))))

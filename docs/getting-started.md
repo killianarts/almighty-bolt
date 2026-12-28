@@ -10,6 +10,7 @@ almighty-bolt opens its window from a thread other than the main one and runs th
 - **SLIME** with threads works the same way.
 - **A terminal `sbcl`** runs its REPL on the main thread, which is the window's. There, use `run-app` (section 6) and do not expect a REPL while the window is open.
 - **On Windows** the windows have a thread of their own, so any REPL can open one, a terminal `sbcl`'s included.
+- **On Linux** an editor's REPL works as on macOS, and a terminal `sbcl`'s REPL can open a window too: see [Title bars](reference.md#on-linux) for how it looks on GNOME.
 
 In the REPL, point ASDF at the repository and load the examples:
 

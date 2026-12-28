@@ -14,6 +14,9 @@ are not listed.
 
 ### Added
 
+- Windows on Linux, under Wayland: `open-app` and `run-app` work, with the pointer, the keyboard (layouts, dead keys and Compose), the clipboard, cursor shapes, fractional scaling and hot reload ([notes](docs/releases/dev.md#windows-on-linux)).
+- On Linux, the desktop's dark and light, its file dialogs (through `xdg-desktop-portal`), input methods, and a menu bar drawn in the window for `app-menu` ([notes](docs/releases/dev.md#the-desktop-on-linux)). The library now needs `libdbus-1.so.3` on Linux.
+- On Linux, Orca and other AT-SPI clients read and work the window ([notes](docs/releases/dev.md#screen-readers-on-linux)).
 - A C interface for a phone app's native code to run the library through, `native/include/bolt_mobile.h`, checked on macOS with no screen ([notes](docs/releases/dev.md#the-c-interface-for-phones)).
 - An iOS shell, `native/ios/`: `BoltView`, a build script for an xcframework, and a sample app; run in the Simulator, not yet on a device ([notes](docs/releases/dev.md#an-ios-shell)).
 - An Android shell, `native/android/`: a library module with `BoltView`, a build script and a sample app, for Android 12 on arm64; run on an emulator, not yet on a device ([notes](docs/releases/dev.md#an-android-shell)).
@@ -48,6 +51,8 @@ are not listed.
 - On Linux, a click in the space that wide tracking leaves between letters goes to the nearer caret, where it could go several characters on ([notes](docs/releases/dev.md#text)).
 - On Linux, a line with a return or a line or paragraph separator in it keeps the text after it, and a line break in a line has no width, as on macOS ([notes](docs/releases/dev.md#text)).
 - On Linux, text can be measured and fonts loaded on any thread while another is using the text engine, which could corrupt memory ([notes](docs/releases/dev.md#text)).
+- A click is no longer lost, or given to another widget, when the pointer moves on before the next
+  frame is drawn ([notes](docs/releases/dev.md#input)).
 
 ### Security
 

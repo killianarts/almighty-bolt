@@ -2,7 +2,7 @@
 
 An immediate-mode, GPU-accelerated native GUI library for Common Lisp. Interfaces are plain functions run top-to-bottom on demand — with zero CPU usage when idle, instant `C-c C-c` hot-reloading, and swappable design systems.
 
-**Status:** 0.5 — macOS (Apple silicon, Metal) and Windows 11 (ARM64 and x64, Direct3D 11 & DirectWrite). SBCL 2.6+ only. Linux support is in progress (headless rendering and text).
+**Status:** 0.5 — macOS (Apple silicon, Metal) and Windows 11 (ARM64 and x64, Direct3D 11 & DirectWrite). SBCL 2.6+ only. Linux (Wayland, OpenGL) is new since 0.5, and tested only on Ubuntu 26.04 on ARM64 in a virtual machine.
 
 ![Widget gallery rendered in the :almighty design system](docs/images/gallery.png)
 *The built-in [Widget gallery](examples/gallery.lisp) running in the `:almighty` design system.*
@@ -36,7 +36,7 @@ The library draws nothing by itself: visual style comes from a [design system](#
 - **Immediate mode, idle at 0% CPU.** Interfaces are ordinary Lisp functions — no retained widget trees, observers, or signal graphs. Unlike typical immediate-mode toolkits, layout and drawing are skipped whenever nothing changes; animations request frames explicitly with `(bolt:ask-for-frame)`.
 - **Live hot-reloading.** Compiling your UI constructor updates every open window in place. `bolt:session-let` preserves app state, while widget IDs preserve carets, selections, scroll positions, and keyboard focus.
 - **Rich widget & container library.** Text, paragraphs, buttons, text fields, combo boxes, text areas, code views, sliders, segmented choices, tabs, trees, dropdowns, menu buttons, checkboxes, switches, spinners, list boxes, progress bars, images, dividers, spacers, scrims, and canvases — plus flexible layout containers (`row`, `column`, `grid`, `stack`, `scroll`, `lazy-list`, `split`, `dock`, `pressable`, `app-pane`), floating overlays (menus, popovers, dialogs, tooltips, toasts), and native Open/Save dialogs.
-- **Native rendering, text, IME & accessibility.** Direct GPU rendering via Metal or Direct3D 11, native text shaping with full CJK/dead-key IME composition, Undo/Redo in text controls, native clipboard and file panels, and real screen-reader trees for VoiceOver (macOS) and Narrator (Windows).
+- **Native rendering, text, IME & accessibility.** Direct GPU rendering via Metal, Direct3D 11 or OpenGL, native text shaping with full CJK/dead-key IME composition, Undo/Redo in text controls, native clipboard and file panels, and real screen-reader trees for VoiceOver (macOS), Narrator (Windows) and Orca (Linux).
 - **Swappable design systems & live themes.** Choose from standalone design systems (Almighty, Aqua, Genera) or define your own. Recompiling `define-theme` updates open windows immediately, following system dark/light mode automatically.
 - **Visual Views & Studio.** Lay out interfaces visually as `define-view` files and wire them with `bolt:view` with compile-time verification. The GUI designer, Theme designer, live inspector, and Emacs/Sly bridge live in the separate [`almighty-bolt-studio`](https://github.com/killianarts/almighty-bolt-studio) repository.
 - **Custom 2D Canvas.** GPU-accelerated drawing (rects, rounded gradients, procedural fill patterns, soft shadows, dashed borders, text, images, 9-slice) with direct pointer/keyboard events, cached when unchanged.
@@ -49,6 +49,7 @@ The library draws nothing by itself: visual style comes from a [design system](#
 
 - **macOS:** Apple silicon (or Mac with Metal support), SBCL 2.6+, and [`vend`](https://github.com/fosskers/vend) 0.4+ for fetching dependencies into `vendored/`.
 - **Windows:** Windows 11 (ARM64 or x64) and SBCL from sbcl.org (tested with 2.6.4 on ARM64 and 2.6.11 on x64). `vend` has not been tested on Windows yet; fetch `vendored/` on macOS or Linux and copy it over (replacing the `vendored/almighty-bolt-almighty` symlink with a real directory if present).
+- **Linux:** a Wayland session, SBCL 2.6+, and the system libraries listed in [On Linux](docs/reference.md#on-linux).
 
 ### Try it in 60 seconds
 
@@ -212,7 +213,7 @@ Mismatched IDs, widget kinds, or options are caught at compile time, and saving 
 
 ### Automation & MCP server
 
-Every widget emits a **semantic tree** (role, label, value, bounds, state) used by VoiceOver, Narrator, tests, and agents:
+Every widget emits a **semantic tree** (role, label, value, bounds, state) used by VoiceOver, Narrator, Orca, tests, and agents:
 
 - **`almighty-bolt/machine`** (built into the `almighty-bolt` system) drives an open window deterministically from Lisp with no sleeps:
 

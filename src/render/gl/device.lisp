@@ -10,6 +10,12 @@
            #:device-debug-p
            #:device-debug-count
            #:make-device
+           #:destroy-device
+           #:window-surface
+           #:make-window-surface
+           #:destroy-window-surface
+           #:with-window-surface
+           #:swap-buffers
            #:default-device
            #:with-device
            #:report-debug-messages
@@ -104,6 +110,15 @@
 
 (defconstant +egl-platform-surfaceless-mesa+ #x31DD)
 (defconstant +egl-platform-device-ext+ #x313F)
+(defconstant +egl-platform-wayland-khr+ #x31D8)
+(defconstant +egl-surface-type+ #x3033)
+(defconstant +egl-window-bit+ 4)
+(defconstant +egl-renderable-type+ #x3040)
+(defconstant +egl-opengl-bit+ 8)
+(defconstant +egl-red-size+ #x3024)
+(defconstant +egl-green-size+ #x3023)
+(defconstant +egl-blue-size+ #x3022)
+(defconstant +egl-alpha-size+ #x3021)
 (defconstant +egl-opengl-api+ #x30A2)
 (defconstant +egl-extensions+ #x3055)
 (defconstant +egl-none+ #x3038)
@@ -123,6 +138,17 @@
   (display :pointer) (config :pointer) (share :pointer) (attributes :pointer))
 (cffi:defcfun ("eglMakeCurrent" egl-make-current) :uint
   (display :pointer) (draw :pointer) (read :pointer) (context :pointer))
+(cffi:defcfun ("eglChooseConfig" egl-choose-config) :uint
+  (display :pointer) (attributes :pointer) (configs :pointer) (size :int) (count :pointer))
+(cffi:defcfun ("eglGetConfigAttrib" egl-get-config-attribute) :uint
+  (display :pointer) (config :pointer) (attribute :int) (value :pointer))
+(cffi:defcfun ("eglCreatePlatformWindowSurface" egl-create-window-surface) :pointer
+  (display :pointer) (config :pointer) (window :pointer) (attributes :pointer))
+(cffi:defcfun ("eglDestroySurface" egl-destroy-surface) :uint (display :pointer) (surface :pointer))
+(cffi:defcfun ("eglSwapBuffers" egl-swap-buffers) :uint (display :pointer) (surface :pointer))
+(cffi:defcfun ("eglSwapInterval" egl-swap-interval) :uint (display :pointer) (interval :int))
+(cffi:defcfun ("eglDestroyContext" egl-destroy-context) :uint (display :pointer) (context :pointer))
+(cffi:defcfun ("eglTerminate" egl-terminate) :uint (display :pointer))
 
 ;;; --- OpenGL ---
 
@@ -169,6 +195,7 @@ type."
 (define-gl (gl-blend-func "glBlendFunc") :void (source :uint) (destination :uint))
 (define-gl (gl-gen-framebuffers "glGenFramebuffers") :void (count :int) (names :pointer))
 (define-gl (gl-bind-framebuffer "glBindFramebuffer") :void (target :uint) (framebuffer :uint))
+(define-gl (gl-draw-buffer "glDrawBuffer") :void (buffer :uint))
 (define-gl (gl-framebuffer-texture-2d "glFramebufferTexture2D") :void
   (target :uint) (attachment :uint) (texture-target :uint) (texture :uint) (level :int))
 (define-gl (gl-check-framebuffer-status "glCheckFramebufferStatus") :uint (target :uint))
@@ -257,6 +284,7 @@ type."
 (defconstant +gl-clamp-to-edge+ #x812F)
 (defconstant +gl-unpack-alignment+ #x0CF5)
 (defconstant +gl-framebuffer+ #x8D40)
+(defconstant +gl-back+ #x0405)
 (defconstant +gl-color-attachment0+ #x8CE0)
 (defconstant +gl-framebuffer-complete+ #x8CD5)
 (defconstant +gl-color-buffer-bit+ #x4000)
@@ -383,11 +411,17 @@ is none), or :SOFTWARE, llvmpipe.")
             :thereis (string= "GL_KHR_debug"
                               (cffi:foreign-string-to-lisp (gl-get-stringi +gl-extensions+ i))))))
 
-(defun make-device (&key (driver *driver*) (debug *debug-layer*))
+(defun make-device (&key (driver *driver*) (debug *debug-layer*) wayland)
   "An OpenGL 3.3 Core context on DRIVER (see *DRIVER*), a debug context if DEBUG. A driver that
-keeps no debug messages still gives one, whose DEVICE-DEBUG-P is false (see REPORT-DEBUG-MESSAGES)."
+keeps no debug messages still gives one, whose DEVICE-DEBUG-P is false (see REPORT-DEBUG-MESSAGES).
+With WAYLAND, a wl_display, the context is on that compositor's EGL display, and can draw into its
+windows (MAKE-WINDOW-SURFACE)."
   (posix:with-traps-masked
-    (let ((display (open-display driver)))
+    (let ((display (if wayland
+                       (or (initialized +egl-platform-wayland-khr+ wayland)
+                           (error "EGL could not open the Wayland display (error #x~x). Is Mesa installed?"
+                                  (egl-get-error)))
+                       (open-display driver))))
       (egl-bind-api +egl-opengl-api+)
       (let ((device (%make-device :display display :context (create-context display debug)
                                   :driver driver)))
@@ -400,6 +434,98 @@ keeps no debug messages still gives one, whose DEVICE-DEBUG-P is false (see REPO
             (gl-debug-message-control +gl-dont-care+ +gl-dont-care+ +gl-debug-severity-notification+
                                       0 (cffi:null-pointer) 0)))
         device))))
+
+(defun destroy-device (device)
+  "Destroy DEVICE's context and its EGL display, which no other device uses."
+  (posix:with-traps-masked
+    (egl-destroy-context (device-display device) (device-context device))
+    (egl-terminate (device-display device)))
+  nil)
+
+;;; --- a window's surface ---
+
+(defstruct (window-surface (:constructor %make-window-surface (device surface)))
+  (device nil :read-only t)
+  (surface nil :read-only t)
+  ;; True once its swap interval has been set, which needs it to be current.
+  (paced nil))
+
+(defun window-config (display)
+  "A config for a window's surface: eight bits of red, green and blue, as every other target has, and
+no alpha, so that the compositor shows the window opaque."
+  (cffi:with-foreign-objects ((attributes :int 13) (configs :pointer 256) (count :int) (value :int))
+    (loop :for each :in (list +egl-surface-type+ +egl-window-bit+
+                              +egl-renderable-type+ +egl-opengl-bit+
+                              +egl-red-size+ 8 +egl-green-size+ 8 +egl-blue-size+ 8
+                              +egl-alpha-size+ 0
+                              +egl-none+)
+          :for i :from 0
+          :do (setf (cffi:mem-aref attributes :int i) each))
+    (when (or (zerop (egl-choose-config display attributes configs 256 count))
+              (zerop (cffi:mem-ref count :int)))
+      (error "EGL offers no config for a window (error #x~x)." (egl-get-error)))
+    ;; The sizes asked for are the least that will do, and EGL lists the deeper ones first: a window
+    ;; of ten bits a colour would be shown rounded to eight, not quite as a screenshot has it.
+    (or (loop :for i :below (cffi:mem-ref count :int)
+              :for config := (cffi:mem-aref configs :pointer i)
+              :do (egl-get-config-attribute display config +egl-red-size+ value)
+              :when (= (cffi:mem-ref value :int) 8)
+                :return config)
+        (cffi:mem-aref configs :pointer 0))))
+
+(defun make-window-surface (device native-window)
+  "The surface of NATIVE-WINDOW (a wl_egl_window), for DEVICE's context to draw into."
+  (posix:with-traps-masked
+    (let ((surface (egl-create-window-surface (device-display device) (window-config (device-display device))
+                                              native-window (cffi:null-pointer))))
+      (when (cffi:null-pointer-p surface)
+        (error "The window's EGL surface could not be made (error #x~x)." (egl-get-error)))
+      (%make-window-surface device surface))))
+
+(defun destroy-window-surface (surface)
+  (let ((device (window-surface-device surface)))
+    (posix:with-traps-masked
+      (egl-destroy-surface (device-display device) (window-surface-surface surface))))
+  nil)
+
+(defun make-surface-current (surface)
+  (let ((device (window-surface-device surface)))
+    (egl-bind-api +egl-opengl-api+)
+    (when (zerop (egl-make-current (device-display device) (window-surface-surface surface)
+                                   (window-surface-surface surface) (device-context device)))
+      (error "The window's OpenGL surface could not be made current (EGL error #x~x)." (egl-get-error)))
+    ;; A context with no config takes its default draw buffer from the first surface it is made
+    ;; current with. This one's first had none (MAKE-DEVICE), so it draws nowhere until told: what is
+    ;; then shown is whatever memory the buffer had.
+    (gl-bind-framebuffer +gl-framebuffer+ 0)
+    (gl-draw-buffer +gl-back+)
+    ;; Swapping does not wait for the display: a window that is not shown would wait for ever, and
+    ;; the frames are paced by wl_surface.frame.
+    (unless (window-surface-paced surface)
+      (egl-swap-interval (device-display device) 0)
+      (setf (window-surface-paced surface) t))))
+
+(defmacro with-window-surface ((surface) &body body)
+  "Run BODY with the context current on this thread and drawing into SURFACE, and no other thread
+using the device."
+  (let ((made (gensym "SURFACE"))
+        (device (gensym "DEVICE"))
+        (outer (gensym "OUTER")))
+    `(let* ((,made ,surface)
+            (,device (window-surface-device ,made)))
+       (posix:with-traps-masked
+         (sb-thread:with-recursive-lock ((device-lock ,device))
+           (let ((,outer *current*))
+             (make-surface-current ,made)
+             (unwind-protect (let ((*current* ,device)) ,@body)
+               (cond ((null ,outer) (release-current ,device))
+                     (t (make-current ,outer))))))))))
+
+(defun swap-buffers (surface)
+  "Show what was drawn into SURFACE. Call in WITH-WINDOW-SURFACE."
+  (let ((device (window-surface-device surface)))
+    (when (zerop (egl-swap-buffers (device-display device) (window-surface-surface surface)))
+      (error "The frame could not be shown (EGL error #x~x)." (egl-get-error)))))
 
 (defvar *default-device* nil)
 

@@ -83,7 +83,16 @@
                   :if-feature (:and :linux :sbcl)
                   :components
                   ((:file "posix")
-                   (:file "image-file")))))
+                   (:file "image-file")
+                   (:file "ui-queue")
+                   (:file "wayland")
+                   (:file "xkb")
+                   (:file "clipboard")
+                   (:file "ime")
+                   (:file "window")
+                   (:file "dbus")
+                   (:file "portal")
+                   (:file "atspi")))))
                (:module "text"
                 :serial t
                 :components
@@ -185,6 +194,7 @@
                  (:file "text-widgets")
                  (:file "overlays")
                  (:file "navigation")
+                 (:file "menu-bar")
                  (:file "inspection")
                  (:file "drag")
                  (:file "split")
