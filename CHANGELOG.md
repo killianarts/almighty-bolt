@@ -36,22 +36,22 @@ are not listed.
 - `push-rounded-gradient`: a rounded rectangle that goes from one color to another, top to bottom, on Metal and Direct3D 11 ([0.4](docs/releases/0.4.md#gradients-patterns-and-9-slice-images)).
 - Unified procedural fill pattern primitive `push-pattern` (`+fill-patterns+`: `:pinstripe`, `:diagonal-stripe`, `:checkerboard`, `:dots`, `:crosshatch`) in both Metal and Direct3D 11 shaders, plus pre-cropped 9-slice image helpers (`make-nine-slice`, `nine-slice-p`, `push-nine-slice`, `context-push-nine-slice`) ([0.4](docs/releases/0.4.md#gradients-patterns-and-9-slice-images)).
 - The scrollbar of a `scroll`, a `lazy-list` and a `list-box` can be dragged by its thumb, and a press on its track moves by a windowful, in every style ([0.4](docs/releases/0.4.md#scrollbars)).
-- Style hooks for what scrolls: `paint-scroll-edges` (what is drawn where the content goes on past an edge), `style-scrollbar-track` and `scrollbar-thumb` (where the thumb is, for drawing it and for dragging it), the `:scrollbar-room` metric (the width kept for the bar), `style-button-text` (the colour of the words in a pressable that looks like a button or is a toggle that is on), and `:state` for `paint-scrollbar` ([0.4](docs/releases/0.4.md#styles-of-your-own)).
+- Style hooks for what scrolls: `paint-scroll-edges` (what is drawn where the content goes on past an edge), `style-scrollbar-track` and `scrollbar-thumb` (where the thumb is, for drawing it and for dragging it), the `:scrollbar-room` metric (the width kept for the bar), `style-button-text` (the color of the words in a pressable that looks like a button or is a toggle that is on), and `:state` for `paint-scrollbar` ([0.4](docs/releases/0.4.md#styles-of-your-own)).
 - Theme settings that a style may draw by (editable in the theme designer and the inspector): `:border-width`, `:shadow-style` (`:none`, `:soft`, `:hard`, `:stipple`), `:focus-style` (`:ring`, `:glow`, `:marquee`, `:brackets`), `:caret-style` (`:bar`, `:thick`, `:block`), and `:surface-pattern` (`:solid`, `:pinstripe`, `:checkerboard`, `:dots`, `:crosshatch`) ([0.4](docs/releases/0.4.md#styles-of-your-own)).
 - Style hooks `style-pressable-text` (the color of the words in a plain pressable, or one of the app's own color) and `style-divider-color` (that of a dashed or thick divider given none) ([0.4](docs/releases/0.4.md#styles-of-your-own)).
 - `image` takes `:tint :foreground`, the color that a label beside it would have ([0.4](docs/releases/0.4.md#widgets)).
 - The caret of a text field, a combo box, a text area and a code view blinks, in every style: it shows from when it comes, moves or its text changes, for 530 ms, and then goes and comes back. A window asks for about two frames a second for it (`request-frame-at` in `almighty-bolt/internals`) and is idle between them ([0.4](docs/releases/0.4.md#widgets)).
 - Style hooks for where words go and how tall things are: `style-text-shift` (how far the words or the icon of a button, the words of a dropdown, a menu button, a segment, a tab, a check box, a radio or a switch, or what is in a pressable, are drawn from where they would be), the `:tab-padding-y` and `:plain-dropdown-room` metrics, and `:context` for `paint-field-chrome` (which of `:text-field`, `:combo-box`, `:text-area`, `:code-view` and `:list-box` it is drawing) ([0.4](docs/releases/0.4.md#styles-of-your-own)).
-- `with-alpha`: a color with another alpha ([0.4](docs/releases/0.4.md#gradients-patterns-and-9-slice-images)).
+- `with-alpha`: a packed color with its alpha channel replaced (`0..255`) ([0.4](docs/releases/0.4.md#gradients-patterns-and-9-slice-images)).
 - `divider` takes `:dash`, a number or `(dash gap)` as a panel's `:border-dash`, for a dashed or dotted rule: to quarter points, as a dashed stroke's; a gap that comes to nothing, or more than 4096 dashes, is drawn solid ([0.4](docs/releases/0.4.md#widgets)).
 - `text-field` takes `:align :center`, which puts text shorter than the field, and its placeholder, in its middle ([0.4](docs/releases/0.4.md#widgets)).
-- `checkbox` takes `:style :tick`: checked, the box is filled with the theme's accent and has a tick in it, dim when it is disabled, with the theme's corners ([0.4](docs/releases/0.4.md#widgets)).
+- `checkbox` takes `:style :tick`: checked, the box is filled with the theme's accent and has a checkmark in it, dim when it is disabled, with the theme's corners ([0.4](docs/releases/0.4.md#widgets)).
 
 ### Changed
 
 - **Breaking:** the library has no theme and no look of its own. A design system is loaded with it: `almighty-bolt-almighty`, `-aqua`, `-system-6`, `-genera` or `-prototype`, each a project of its own. With none, opening a window is an error that says so ([0.4](docs/releases/0.4.md#moving-an-app-from-03)).
 - **Breaking:** `define-theme` and `make-theme` have no base unless they are given one (it was `:dark`). A theme with none has to give `:background`, `:text`, `:accent` and `:style` ([0.4](docs/releases/0.4.md#moving-an-app-from-03)).
-- **Breaking:** the canvas of the GUI designer's parts, in a tool that shows them, takes `:theme` for `:appearance` ([0.4](docs/releases/0.4.md#the-theme-of-the-gui-designers-canvas)).
+- **Breaking:** `app-pane`'s `:appearance` is `:light` or `:dark` only (use `:theme` for a theme name), and the canvas of the GUI designer's parts takes `:theme` instead of `:appearance` ([0.4](docs/releases/0.4.md#app-pane-appearance-and-the-gui-designer-canvas)).
 - The widget gallery's dropdown has every theme that is loaded, and the theme designer starts from any of them ([0.4](docs/releases/0.4.md#design-systems)).
 - `make deps` also puts `almighty-bolt-almighty` in `vendored/`, for the examples, the designers and the tests, and needs `vend` 0.4 or later. The README says how to fetch the library and a design system into an app with `vend get` ([0.4](docs/releases/0.4.md#fetching-the-library-with-vend)).
 
@@ -62,7 +62,7 @@ are not listed.
 
 ### Fixed
 
-- The words of a `tree`'s selected row are in the theme's button text colour, as a `list-box`'s are, and so are words given no `:color` in a `pressable` that is `:selected` and has no `:selected-color`. A tree with `:row` still draws its own ([0.4](docs/releases/0.4.md#bug-fixes)).
+- The words of a `tree`'s selected row are in the theme's button text color, as a `list-box`'s are, and so are words given no `:color` in a `pressable` that is `:selected` and has no `:selected-color`. A tree with `:row` still draws its own ([0.4](docs/releases/0.4.md#bug-fixes)).
 - What is stretched across a `scroll` or a `lazy-list` (or as wide as it) no longer goes under its bar while not all of it shows: it is laid out narrower by the room the bar needs, and the bar is beside it. A `scroll` that nothing limits the width of has the bar's room beside what is inside. A scroll that is turned lays out once, at the width it had, and the text in it is not broken into lines again ([0.4](docs/releases/0.4.md#bug-fixes)).
 
 ## [0.3.0] - 2026-12-15
