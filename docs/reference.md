@@ -1141,23 +1141,40 @@ keys would.
 
 ## On Linux
 
-Linux is partly supported: what needs no window works, and there are no windows yet, so `open-app`
-and `run-app` signal an error. An app can be run with no display, as its tests run it, on ARM64 or
-x86-64.
+Windows are Wayland's: under an X11 session there are none (`open-app` and `run-app` signal an
+error that says there is no compositor). An app can also be run with no display at all, as its tests
+run it. x86-64 and ARM64.
 
 - **What it needs.** The shared libraries of EGL and OpenGL 3.3 (Mesa's, or a GPU driver's), Pango
-  with its FreeType backend, HarfBuzz, Fontconfig, FreeType, GObject, gdk-pixbuf and zlib. On Debian
-  and Ubuntu: `libegl1 libgl1 libegl-mesa0 libgl1-mesa-dri libpango-1.0-0 libpangoft2-1.0-0
-  libharfbuzz0b libfontconfig1 libfreetype6 libglib2.0-0 libgdk-pixbuf-2.0-0 zlib1g`. Nothing is
-  compiled.
+  with its FreeType backend, HarfBuzz, Fontconfig, FreeType, GObject, gdk-pixbuf and zlib, and for
+  windows those of Wayland, libxkbcommon and libdecor. On Debian and Ubuntu: `libegl1 libgl1
+  libegl-mesa0 libgl1-mesa-dri libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libfontconfig1
+  libfreetype6 libglib2.0-0 libgdk-pixbuf-2.0-0 zlib1g libwayland-client0 libwayland-egl1
+  libwayland-cursor0 libxkbcommon0 libdecor-0-0`. Nothing is compiled.
+- **Title bars.** A compositor that draws none for its windows (GNOME's) gets them from a libdecor
+  plugin, `libdecor-0-plugin-1-gtk` or `libdecor-0-plugin-1-cairo`; without one the window has no
+  title bar.
 - **Fonts.** `"System"` is what Fontconfig gives for `sans-serif` and `"System Mono"` for
   `monospace`, which each distribution chooses. `"Helvetica"`, `"Arial"`, `"Menlo"` and the other
   names apps written on a Mac or on Windows use are given a font of the same widths or the same kind,
   where one is installed.
+- **Placement.** The compositor places windows: `:top`, `:left`, `:beside` and `:cascade` have no
+  effect. A window that belongs to another is made its child.
+- **Threads.** The windows have a thread of their own, so any REPL can open one, a terminal `sbcl`'s
+  included.
+- **Keys.** Control is the key of shortcuts. A character typed with AltGr, a dead key or a Compose
+  sequence arrives as text, and a shortcut on a layout with no Latin letters (Russian, Greek) is the
+  letter of the first layout that has them.
+- **Not yet:** dark or light from the desktop's setting, file dialogs, input methods, menus and a
+  screen reader.
 - **Its own tests** need the fonts `fonts-liberation`, `fonts-dejavu-core`, `fonts-noto-cjk` and
-  `fonts-lato`, and the `fc-match` command (`fontconfig`).
+  `fonts-lato`, and the `fc-match` command (`fontconfig`). The check that opens windows,
+  [`examples/linux-smoke.lisp`](../examples/linux-smoke.lisp), runs under a headless sway
+  (`scripts/headless-sway.sh`), with `sway`, `grim` and `wl-clipboard`.
 
-It has been tested on Ubuntu 26.04 on ARM64, in a virtual machine, with Mesa's software renderer.
+It has been tested on Ubuntu 26.04 on ARM64, in a virtual machine, with Mesa's software renderer,
+and its windows under sway 1.11 only: not under GNOME or KDE, not with a GPU's driver, and not on
+x86-64.
 
 ## Views
 

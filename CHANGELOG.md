@@ -14,6 +14,8 @@ are not listed.
 
 ### Added
 
+- Windows on Linux, under Wayland: `open-app` and `run-app` work, with the pointer, the keyboard (layouts, dead keys and Compose), the clipboard, cursor shapes, fractional scaling and hot reload ([notes](docs/releases/dev.md#windows-on-linux)).
+
 ### Changed
 
 ### Deprecated

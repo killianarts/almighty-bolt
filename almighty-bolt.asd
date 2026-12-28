@@ -79,7 +79,12 @@
                   :if-feature :linux
                   :components
                   ((:file "posix")
-                   (:file "image-file")))))
+                   (:file "image-file")
+                   (:file "ui-queue")
+                   (:file "wayland")
+                   (:file "xkb")
+                   (:file "clipboard")
+                   (:file "window")))))
                (:module "text"
                 :serial t
                 :components

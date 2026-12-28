@@ -12,8 +12,7 @@ See [Upgrading to X.Y](../upgrading.md) if you are moving from X.(Y-1).
 <!-- highlights:start -->
 ## Highlights
 
-- Area: one line a user would care about.
-- Area: one line a user would care about.
+- Linux: windows, under Wayland.
 <!-- highlights:end -->
 
 ## Platform and compatibility
@@ -23,16 +22,15 @@ See [Upgrading to X.Y](../upgrading.md) if you are moving from X.(Y-1).
 
 ## What's new in X.Y
 
-### Major feature name
+### Windows on Linux
 
-What it lets you do, in a sentence or two, and the problem it replaces.
+`open-app`, `run-app` and `open-window` open windows under a Wayland compositor. They take the
+pointer and the keyboard (its layout, dead keys and Compose sequences, and repeating keys), copy and
+paste with other programs, set the pointer's shape, follow the output's scale, fractional ones too,
+draw no frame while nothing changes, and are made again when code is compiled. X11 is not supported.
 
-```lisp
-(example)
-```
-
-What the example does or returns. List the new options if there are several.
-Links to reference documentation: [`symbol`](../reference/page.md#symbol).
+A Wayland compositor places windows itself, so `:top`, `:left`, `:beside` and `:cascade` have no
+effect there. See [On Linux](../reference.md#on-linux) for what it needs and what is not there yet.
 
 ### Minor features
 

@@ -10,6 +10,8 @@
            #:glyph-atlas-texture
            #:glyph-atlas-uv-texture
            #:glyph-atlas-scale
+           #:glyph-atlas-width
+           #:glyph-atlas-height
            #:glyph-atlas-count
            #:glyph-atlas-generation
            #:glyph-atlas-full
