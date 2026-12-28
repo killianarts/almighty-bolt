@@ -116,6 +116,28 @@ and in an autorelease pool."
         (frames-drawn screen)
         (assert-equal "4" (text-in screen :count))))))
 
+(define-test a-press-of-each-button-in-one-frame-is-judged-where-it-was ()
+  (let ((screen (show 'counter:make-counter)))
+    (multiple-value-bind (x y width height) (core:lookup-target (screen-app screen) :count-button)
+      (let ((px (+ x (/ width 2)))
+            (py (+ y (/ height 2))))
+        ;; The secondary button goes down elsewhere while the primary is down on the button.
+        (arrive screen :move px py)
+        (arrive screen :down px py :button 0 :buttons 1)
+        (arrive screen :down 300 25 :button 1 :buttons 3)
+        (frames-drawn screen)
+        (arrive screen :move px py :buttons 1)
+        (arrive screen :up px py :button 0)
+        (frames-drawn screen)
+        (assert-equal "1" (text-in screen :count))
+        ;; And just after the primary has come up.
+        (arrive screen :down px py :button 0 :buttons 1)
+        (frames-drawn screen)
+        (arrive screen :up px py :button 0)
+        (arrive screen :down 300 25 :button 1 :buttons 2)
+        (frames-drawn screen)
+        (assert-equal "2" (text-in screen :count))))))
+
 (define-test the-counter-made-again-by-new-code-keeps-its-count ()
   (let ((screen (show 'counter:make-counter)))
     (click screen :count-button)
@@ -440,6 +462,22 @@ its presses, a label outside the area, and what was chosen last."
         (frames-drawn screen)
         (assert-equal '("Cut" "Copy" "Paste") (menu-rows screen))
         (assert-equal (list px py) (subseq (s:node-bounds (menu-of screen)) 0 2))))))
+
+(define-test a-primary-press-after-a-secondary-one-in-the-same-frame-finds-its-menu-open ()
+  (let ((screen (show 'make-actions)))
+    (flet ((middle (id)
+             (destructuring-bind (x y w h) (s:node-bounds (node-of screen id))
+               (values (+ x (/ w 2)) (+ y (/ h 2))))))
+      (multiple-value-bind (area-x area-y) (middle :inside)
+        (multiple-value-bind (button-x button-y) (middle :press)
+          (arrive screen :down area-x area-y :button 1 :buttons 2)
+          (arrive screen :down button-x button-y :button 0 :buttons 3)
+          (arrive screen :up button-x button-y :button 0)
+          (frames-drawn screen)
+          ;; The press is outside the menu that the one before it opened: it puts the menu away and
+          ;; goes nowhere else.
+          (assert-eq nil (menu-of screen))
+          (assert-equal "Pressed 0" (s:node-name (node-of screen :press))))))))
 
 #+(and darwin sbcl)                                ; elsewhere a press with Control down is a press
 
@@ -7035,6 +7073,70 @@ compiler made can stay on its stack, where the garbage collector takes it to be 
                          :thereis (/= (aref drawn i) (aref drawn 0)))))
     (device:release-offscreen-target target)))
 
+#+(and sbcl (or darwin linux))
+
+(defvar *compositions-ended* 0
+  "How many times a host has told its input method that a composition is over.")
+
+#+(and sbcl (or darwin linux))
+
+(defmethod host:end-text-composition :before (host)
+  (declare (ignore host))
+  (incf *compositions-ended*))
+
+#+(and sbcl (or darwin linux))
+
+(defun make-composing-in-a-pane ()
+  (let ((inner (lambda () (make-composing))))
+    (lambda ()
+      (column (:id :page :fill t :cross-align :stretch)
+        (setf *inner* (app-pane inner :id :running :flex 1))))))
+
+#+(and sbcl (or darwin linux))
+
+(define-test the-input-method-is-told-when-another-field-takes-the-keyboard ()
+  ;; The field left behind drops what was being composed in it. The input method has to as well, or
+  ;; it goes on with it in the other one.
+  (loop :for (constructor pane) :in '((make-composing nil) (make-composing-in-a-pane t))
+        :do (let ((host (make-drawing-host :capacity 8192 :scale 1)))
+              (setf (host:host-app host) (core:with-kept-state ((core:make-kept-state))
+                                           (app:make-app-instance constructor)))
+              (labels ((frame ()
+                         (with-drawing (host:run-frame host 360f0 320f0 1f0)))
+                       (middle (id)
+                         (multiple-value-bind (x y w h)
+                             (core:lookup-target (if pane *inner* (host:host-app host)) id)
+                           (multiple-value-bind (px py)
+                               (if pane (core:lookup-target (host:host-app host) :running) (values 0 0))
+                             (values (float (+ px x (/ w 2)) 1d0) (float (+ py y (/ h 2)) 1d0)))))
+                       (told (event)
+                         ;; How often the input method is told in the frame after EVENT, or in one
+                         ;; in which nothing happens.
+                         (let ((before *compositions-ended*))
+                           (when event
+                             (core:handle-event (host:host-app host) event))
+                           (frame)
+                           (- *compositions-ended* before)))
+                       (pointer-on (kind id)
+                         (multiple-value-bind (x y) (middle id)
+                           (core:make-pointer-event :timestamp 0 :kind kind :x x :y y :button 0
+                                                    :buttons (if (eq kind :down) 1 0)
+                                                    :click-count 1)))
+                       (click (id)
+                         (+ (told (pointer-on :down id))
+                            (told (pointer-on :up id)))))
+                (loop :repeat 3 :do (frame))
+                (click :first)
+                ;; The same field still has it, frame after frame.
+                (assert-eql 0 (click :first) constructor)
+                ;; Told when the press takes the keyboard to another one, and only once, also while
+                ;; the button is still held and nothing happens.
+                (assert-eql 1 (told (pointer-on :down :second)) constructor)
+                (assert-eql 0 (told nil) constructor)
+                (assert-eql 0 (told (pointer-on :up :second)) constructor)
+                (assert-eql 0 (click :second) constructor)
+                (assert-eql 1 (click :notes) constructor)))))
+
 ;;; --- inspection (runtime picking and outlines) ---
 
 (defun attach-inspection (screen &key (picking t))
@@ -7898,6 +8000,37 @@ says that a screen reader runs and notes the events."
         (assert-equal button (atspi-named reader :count-button))
         (assert-equal "1" (atspi-says reader count "Name"))))))
 
+(defvar *chips-shown* t)
+
+(defun make-chips ()
+  (lambda ()
+    (column (:gap 4)
+      (label "First" :id :first)
+      (when *chips-shown*
+        (label "Second" :id :second)
+        (label "Third" :id :third))
+      (label "Last" :id :last))))
+
+#+(and linux sbcl)
+
+(define-test atspi-takes-children-away-from-the-last-so-each-index-still-holds ()
+  (let* ((*chips-shown* t)
+         (screen (show 'make-chips)))
+    (with-atspi-reader (reader screen)
+      (let ((window (atspi-window reader))
+            (second (atspi-named reader :second))
+            (third (atspi-named reader :third)))
+        (atspi-events reader)
+        (setf *chips-shown* nil)
+        (draw screen)
+        (assert-equal (list (list window "ChildrenChanged" "remove" 2)
+                            (list window "ChildrenChanged" "remove" 1))
+                      (loop :for (path member detail index) :in (atspi-events reader)
+                            :when (equal member "ChildrenChanged")
+                              :collect (list path member detail index)))
+        (assert-equal :gone (atspi-ask reader second "Accessible" "GetRole"))
+        (assert-equal :gone (atspi-ask reader third "Accessible" "GetRole"))))))
+
 #+(and linux sbcl)
 
 (define-test a-disabled-button-says-so-over-atspi-and-refuses-to-be-clicked ()
@@ -8146,6 +8279,51 @@ says that a screen reader runs and notes the events."
           (assert-true (atspi-do reader (first titles) "click"))
           (assert-true (atspi-do reader (atspi-find reader "Name" "Open") "click"))
           (assert-equal "Open" (said screen)))))))
+
+#+(and linux sbcl)
+
+(defun atspi-focused (reader)
+  "The names of what the events say took the keyboard, oldest first."
+  (loop :for (path member detail number) :in (atspi-events reader "StateChanged")
+        :when (and (equal detail "focused") (= number 1))
+          :collect (atspi-says reader path "Name")))
+
+#+(and linux sbcl)
+
+(define-test atspi-follows-the-keyboard-through-an-open-menu-and-a-choice ()
+  ;; What Orca reads as a person arrows through them.
+  (let ((screen (show 'make-picker)))
+    (with-atspi-reader (reader screen)
+      (let ((size (atspi-named reader :size)))
+        (assert-equal "Size Medium" (atspi-says reader size "Name"))
+        (key screen #\Tab)
+        (key screen #\Tab)
+        (atspi-events reader)
+        (key screen #\Space)
+        (assert-equal '("Medium") (atspi-focused reader))
+        (assert-true (atspi-state-p reader (atspi-find reader "Name" "Medium") 12))
+        (key screen core:+key-down+)
+        (assert-equal '("Large") (atspi-focused reader))
+        (assert-true (atspi-state-p reader (atspi-find reader "Name" "Large") 12))
+        (key screen #\Return)
+        (let ((events (atspi-events reader)))
+          (assert-true (member (list size "PropertyChange" "accessible-name" 0 "Size Large") events
+                               :test #'equal))
+          (assert-true (member (list size "StateChanged" "focused" 1 0) events :test #'equal))))))
+  (let ((screen (show 'make-settings)))
+    (with-atspi-reader (reader screen)
+      (let* ((delivery (atspi-named reader :delivery))
+             (options (atspi-children reader delivery)))
+        (key screen #\Tab)
+        (atspi-events reader)
+        (key screen #\Tab)
+        (assert-equal '("Standard") (atspi-focused reader))
+        (assert-true (atspi-state-p reader (first options) 12))
+        (assert-false (atspi-state-p reader delivery 12))
+        (key screen core:+key-down+)
+        (assert-equal '("Express") (atspi-focused reader))
+        (assert-true (atspi-state-p reader (second options) 12))
+        (assert-false (atspi-state-p reader (first options) 12))))))
 
 #+(and linux sbcl)
 

@@ -703,6 +703,44 @@ PROPERTIES say."
 
 ;;; The input method: the check is the compositor's input method, as fcitx5 or IBus would be.
 
+(defvar *second-text* "" "What the second field of the two holds, as of its last frame.")
+
+(defun make-two-fields-app ()
+  (let ((first "") (second ""))
+    (lambda ()
+      (bolt:column (:gap 30)
+        (setf first (bolt:text-field first :id :first :width 300))
+        (setf second (bolt:text-field second :id :second :width 300))
+        (setf *field-text* first
+              *second-text* second)))))
+
+(defun check-input-method-moving ()
+  "A composition is left behind: the input method is made to stop, and what it commits all the same,
+as IBus does, goes nowhere."
+  (let ((host (bolt:open-window #'make-two-fields-app :title "Linux fields" :width 400 :height 200))
+        (nihon (format nil "~c~c" (code-char #x65E5) (code-char #x672C))))
+    (setf *field-text* "" *second-text* "")
+    (host:wait-for-first-frame host)
+    (place "Linux fields")
+    (click 140 114)
+    (wait-for (lambda () (sync) *method-active*))
+    (method-says :preedit nihon)
+    (host:wait-for-idle host)
+    (click 140 180)
+    (host:wait-for-idle host)
+    (method-says :commit nihon)
+    (host:wait-for-idle host)
+    (method-says :commit "a")
+    (check "a composition left for another field is not committed into it, and what comes next is"
+           (wait-for (lambda () (string= *second-text* "a")) 3)
+           (list *field-text* *second-text*))
+    (method-says :commit nihon)
+    (check "nor is the same text taken for it later"
+           (wait-for (lambda () (string= *second-text* (format nil "a~a" nihon))) 3)
+           *second-text*)
+    (bolt:close-window host)
+    (wait-for (lambda () (not (host:host-open-p host))))))
+
 (wayland:define-interface "zwp_input_method_manager_v2" 1
   :requests (("get_input_method" "on" "wl_seat" "zwp_input_method_v2") ("destroy" "")))
 
@@ -777,6 +815,8 @@ PROPERTIES say."
 
 (defun check-input-method ()
   (become-an-input-method)
+  ;; Before the popup below: sway 1.11 has crashed on a window opened after one.
+  (check-input-method-moving)
   (let* ((host (bolt:open-window #'make-typing-app :title "Linux input" :width 400 :height 200))
          (context (host:host-context host)))
     (host:wait-for-first-frame host)
@@ -918,6 +958,17 @@ PROPERTIES say."
       (stroke :alt #\q)
       (sleep 0.3)
       (check "Alt with another key opens nothing" (not (open-p)))
+      (stroke :control :alt)
+      (sleep 0.3)
+      (check "nor does a tap of Alt with Control held" (not (open-p)))
+      (stroke :escape)
+      ;; Control let go first, so that it is not held when Alt comes up.
+      (key :control t)
+      (key :alt t)
+      (key :control nil)
+      (key :alt nil)
+      (sleep 0.3)
+      (check "though Control is let go before Alt is" (not (open-p)))
       (stroke :alt)
       (stroke :escape)
       (check "and Escape closes what is open" (wait-for (lambda () (not (open-p))))))
@@ -1039,6 +1090,14 @@ PROPERTIES say."
       (check "a program that calls RUN-APP opens its window"
              (wait-for (lambda () (search "Only a window" (sh "swaymsg" "-t" "get_tree"))) 120))
       (sleep 0.5)
+      ;; The loop is on this program's main thread, where the GNOME title bar's GTK loads.
+      (let ((count (string-trim
+                    '(#\Space #\Newline)
+                    (sh "timeout" "40" "python3" "-c"
+                        (format nil "import pyatspi, sys; print(sum(1 for a in pyatspi.Registry.getDesktop(0) ~
+                                     if a is not None and a.get_process_id() == int(sys.argv[1])))")
+                        (princ-to-string (uiop:process-info-pid process))))))
+        (check "which is one application on the accessibility bus" (equal count "1") count))
       (swaymsg "[title=\"^Only a window$\"] kill")
       (check "and ends when the window is closed"
              (wait-for (lambda () (not (uiop:process-alive-p process))) 20))

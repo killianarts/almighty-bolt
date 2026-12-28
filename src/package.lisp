@@ -288,6 +288,7 @@
                 #:context-frame-requested
                 #:context-requester
                 #:context-text-input-p
+                #:context-text-input-moved
                 #:context-text-input-rect
                 #:set-text-input-caret
                 #:place-text-input-caret
@@ -695,6 +696,7 @@
            #:context-frame-requested
            #:context-requester
            #:context-text-input-p
+           #:context-text-input-moved
            #:context-text-input-rect
            #:set-text-input-caret
            #:place-text-input-caret

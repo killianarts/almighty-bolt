@@ -34,6 +34,8 @@
            #:item-selected
            #:item-enabled
            #:item-focused
+           #:item-highlighted
+           #:bridge-focus-of
            #:item-live
            #:item-identifier
            #:item-help
@@ -84,7 +86,7 @@
 (defstruct (bridge (:constructor make-bridge (&key target
                                                   (tree (lambda () nil))
                                                   (press (lambda (x y) (declare (ignore x y)) nil))
-                                                  secondary-press type-text convert
+                                                  secondary-press type-text convert focus-of
                                                   (make-element (lambda (item) (declare (ignore item)) nil))
                                                   (drop-element (lambda (item) (declare (ignore item)) nil))
                                                   (assistive (constantly nil))
@@ -130,6 +132,9 @@
   (watched nil)
   ;; The item that was last said to have the focus, so that a change is told once.
   (announced-focus nil)
+  ;; Given the bridge, the item to say has the focus, where a platform says it otherwise than the
+  ;; one that has the keyboard (FOCUSED-ITEM, which NIL stands for).
+  (focus-of nil :type (or null function))
   ;; Whether the system says that a screen reader is running, and how a notification is told to the
   ;; system (POSTER), which is given an element (or the target) and :LAYOUT-CHANGED, :VALUE-CHANGED,
   ;; :SELECTION-CHANGED, :FOCUSED-CHANGED, :MOVED or :RESIZED, and for a layout change the elements that
@@ -167,6 +172,8 @@
   (expanded nil)
   (enabled t)
   (focused nil)
+  ;; True for the row of an open menu that the keyboard or the pointer is on.
+  (highlighted nil)
   ;; True for a text that is read out whenever it changes.
   (live nil)
   (identifier nil)
@@ -338,6 +345,7 @@ or closed."
             (item-resized item) resized))
     (setf (item-enabled item) (not (getf state :disabled))
           (item-focused item) (and (getf state :focused) t)
+          (item-highlighted item) (and (getf state :highlighted) t)
           (item-live item) (and (getf state :live) t)
           (item-identifier item) (and id (string-downcase (princ-to-string id)))
           (item-help item) (getf node :help))
@@ -555,7 +563,7 @@ for a list, an opening or closing for a thing that opens, the new focus, and the
 text that changed. A screen reader says what
 changed on the thing that its cursor is on, so only the last is read out wherever the cursor is."
   (multiple-value-bind (changed structure chosen moved resized arrived opened) (refresh bridge)
-    (let ((focus (focused-item bridge))
+    (let ((focus (funcall (or (bridge-focus-of bridge) #'focused-item) bridge))
           (post (bridge-poster bridge)))
       (when structure
         (funcall post (bridge-target bridge) :layout-changed))

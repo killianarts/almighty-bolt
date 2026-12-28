@@ -6,6 +6,7 @@
                     (#:core #:almighty-bolt/internals))
   (:export #:*drawing-view*
            #:ui-click-focused
+           #:ui-text-focus
            #:ui
            #:make-ui
            #:*ui*
@@ -311,6 +312,8 @@ pointer has gone far enough from there; DROPPING in the frame it is let go of, w
   ;; True if the keyboard is where it is because the pointer pressed there (a field), so that
   ;; a press anywhere else takes it away; a button the keyboard went to by Tab keeps it.
   (click-focused nil)
+  ;; The widget that had the input method in the last frame, 0 for none.
+  (text-focus 0 :type fixnum)
   ;; The shape the pointer has, from the widget it is over (or that a press began on) in this build.
   (cursor :arrow)
   ;; True if this build took something from the frame's input, which may have changed what
@@ -540,7 +543,10 @@ something described says so (an editable text with the keyboard, a canvas that p
   (when context
     (setf (core:context-text-input-p context) nil
           (core:context-input-traits context) nil
-          (core:context-takes-back-p context) nil))
+          (core:context-takes-back-p context) nil)
+    ;; Kept through the builds of one frame: a pane says it in the build that draws its app.
+    (when (<= (core:context-build-number context) 1)
+      (setf (core:context-text-input-moved context) nil)))
   (setf (ui-context ui) context
         (ui-count ui) 0
         (ui-build-stamp ui) (1+ (ui-build-stamp ui))
@@ -1071,8 +1077,8 @@ it was taken away), once; else NIL."
 (defun begin-frame-input (ui)
   "Turn the events that have arrived into the input of this frame: where the pointer is, an
 edge for a button that went down or up, the keys, the wheel. At most one change of the
-primary button is taken a frame, nothing that moves the pointer after a button went down or
-up, so that the frame finds the pointer where the button changed, a Tab only when no key was
+primary button or press of another is taken a frame, nothing that moves the pointer after it,
+so that the frame finds the pointer where the button changed, a Tab only when no key was
 taken before it, and a press only when no key or text was, so that what happened first is
 seen first; the rest wait for the next
 frame. Returns true if some were left."
@@ -1105,20 +1111,20 @@ frame. Returns true if some were left."
                 ;; A press of the primary button with Control down is a secondary press, as a Mac
                 ;; takes it (+MODIFIER-SECONDARY-PRESS+; elsewhere it is a press). (Its release, with
                 ;; no press of the primary before it, does nothing.)
-                (cond ((or (not (eql (core:pointer-event-button event) 0))
+                (cond ((or changed-button (ui-secondary-pressed ui)) (return))
+                      ((or (not (eql (core:pointer-event-button event) 0))
                            (core:modifier-down-p (core:pointer-event-modifiers event)
                                                  core:+modifier-secondary-press+))
                        (setf (ui-pointer-x ui) x (ui-pointer-y ui) y
                              (ui-secondary-pressed ui) t
                              (ui-press-modifiers ui) (core:pointer-event-modifiers event)))
-                      (changed-button (return))
                       (t (setf (ui-pointer-x ui) x (ui-pointer-y ui) y
                                (ui-down ui) t (ui-pressed ui) t changed-button t
                                (ui-click-count ui) (max 1 (core:pointer-event-click-count event))
                                (ui-press-modifiers ui) (core:pointer-event-modifiers event)))))
                (:up
                 (cond ((not (eql (core:pointer-event-button event) 0)))
-                      (changed-button (return))
+                      ((or changed-button (ui-secondary-pressed ui)) (return))
                       (t (setf (ui-pointer-x ui) x (ui-pointer-y ui) y
                                (ui-down ui) nil (ui-released ui) t changed-button t)))))))
           (core:wheel-event

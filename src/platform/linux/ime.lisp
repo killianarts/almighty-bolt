@@ -32,8 +32,12 @@
   (preedit-begin 0)
   (preedit-end 0)
   (committed nil)
-  ;; True while the app has been given a composition that has not ended.
-  (composing nil))
+  ;; True while the app has been given a composition that has not ended, and its text.
+  (composing nil)
+  (shown nil)
+  ;; The text of a composition that was reset. IBus commits what it composes when it is made to
+  ;; stop, and by then another thing has the keyboard.
+  (dropped nil))
 
 (defun composition (ime kind text &optional (start 0) (length 0))
   (funcall (ime-deliver ime) (ime-surface ime)
@@ -64,17 +68,22 @@
     (setf (ime-committed ime) nil
           (ime-preedit ime) nil)
     (when (and committed (plusp (length committed)))
-      (if (ime-composing ime)
-          (composition ime :committed committed)
-          (funcall (ime-deliver ime) (ime-surface ime)
-                   (event:make-text-input-event :timestamp (clock:now-ns) :text committed)))
-      (setf (ime-composing ime) nil))
+      (cond ((equal committed (ime-dropped ime)))
+            ((ime-composing ime)
+             (composition ime :committed committed))
+            (t
+             (funcall (ime-deliver ime) (ime-surface ime)
+                      (event:make-text-input-event :timestamp (clock:now-ns) :text committed))))
+      (setf (ime-composing ime) nil
+            (ime-dropped ime) nil))
     (cond ((and preedit (plusp (length preedit)))
            ;; A cursor of -1 is one not to be shown: it goes at the end.
            (let* ((start (if (minusp begin) (length preedit) (characters-before preedit begin)))
                   (length (if (minusp end) 0 (max 0 (- (characters-before preedit end) start)))))
              (composition ime (if (ime-composing ime) :changed :started) preedit start length)
-             (setf (ime-composing ime) t)))
+             (setf (ime-composing ime) t
+                   (ime-shown ime) preedit
+                   (ime-dropped ime) nil)))
           (t (cancel-composition ime)))))
 
 (defun handle (ime opcode arguments)
@@ -138,7 +147,8 @@ where the caret is, in surface coordinates, if that has changed."
   "Drop what is being composed: the app has nothing to give it to."
   (when (ime-composing ime)
     (setf (ime-composing ime) nil
-          (ime-preedit ime) nil)
+          (ime-preedit ime) nil
+          (ime-dropped ime) (ime-shown ime))
     (when (ime-enabled ime)
       (wayland:request (ime-proxy ime) 2)
       (wayland:request (ime-proxy ime) 7)

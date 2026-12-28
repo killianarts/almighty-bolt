@@ -748,6 +748,16 @@ error over it (SHOW-FAILURE), and the window goes on: the next frame is made as 
       (setf (immediate-app-keyboard-inset instance) keyboard)
       (core:request-frame context))))
 
+(defun note-text-focus (ui context)
+  "Say in CONTEXT if the input method has gone from one widget to another since the last frame: what
+it was composing was for the first one, which has dropped it, so the input method is to drop it too
+rather than go on with it in the second."
+  (let ((now (if (core:context-text-input-p context) (ui:ui-focus ui) 0))
+        (before (ui:ui-text-focus ui)))
+    (when (and (/= now 0) (/= before 0) (/= now before))
+      (setf (core:context-text-input-moved context) t))
+    (setf (ui:ui-text-focus ui) now)))
+
 (defmethod core:frame ((instance immediate-app) context list)
   (let* ((ui (immediate-app-ui instance))
          (inspected nil)
@@ -801,6 +811,7 @@ error over it (SHOW-FAILURE), and the window goes on: the next frame is made as 
          ;; and builds again has not got this far.)
          (setf (immediate-app-failure instance) nil)
          (setf (ui:ui-started ui) t)
+         (note-text-focus ui context)
          (ui:end-frame-input ui)
          (when (more-input instance)
            (core:request-frame context))

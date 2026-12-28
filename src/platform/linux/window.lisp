@@ -429,10 +429,12 @@ library's deltas are the way the content moves, the other way."
 ;;; --- the keyboard ---
 
 (defun alt-tap (session window code state)
-  "A press and release of Alt with nothing between opens the menu bar, as F10 does."
+  "A press and release of Alt with nothing between, and no other modifier held, opens the menu bar,
+as F10 does."
   (let ((alt (member (xkb:key-sym (session-xkb session) code) '(#xffe9 #xffea)))) ; Alt_L, Alt_R
     (cond ((= state 1)
-           (setf (session-alt-alone session) alt))
+           (setf (session-alt-alone session)
+                 (and alt (zerop (logandc2 (modifiers session) event:+modifier-alt+)))))
           ((and alt (session-alt-alone session))
            (setf (session-alt-alone session) nil)
            (deliver window (event:make-key-event :timestamp (clock:now-ns) :kind :down
@@ -816,8 +818,13 @@ what RELEASE-EXPORT takes back, or NIL."
                                                      (cffi:callback on-commit)
                                                      (cffi:callback on-dismiss-popup))
                    *decor-interface* (function-table (cffi:callback on-decor-error))))
-           (setf *session* session
-                 (session-decor session) (decor-new (session-connection-display session) *decor-interface*))
+           (setf *session* session)
+           ;; libdecor's GTK plugin, GNOME's title bar, brings GTK into the process, which would put
+           ;; itself on the accessibility bus as a second application. Nothing runs GTK's loop, so
+           ;; it would never answer, and a screen reader that asks it waits until it gives up.
+           (posix:with-environment-variable ("NO_AT_BRIDGE" "1")
+             (setf (session-decor session)
+                   (decor-new (session-connection-display session) *decor-interface*)))
            ;; The seat's capabilities, the keymap and the outputs' scales.
            (wayland:roundtrip connection)
            (wayland:roundtrip connection)
@@ -870,7 +877,7 @@ if the connection has failed."
          (decor (decor-get-fd (session-decor session))))
     (append (list (list display posix:+pollin+)
                   (list (session-repeat-fd session) posix:+pollin+))
-            (unless (= decor display)
+            (when (and (>= decor 0) (/= decor display))
               (list (list decor posix:+pollin+)))
             (when (session-clipboard session)
               (clipboard:clipboard-wait-list (session-clipboard session))))))
