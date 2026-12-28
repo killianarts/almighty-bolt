@@ -70,7 +70,7 @@ Links to reference documentation: [`symbol`](../reference/page.md#symbol).
   words for what is primary or chosen. It is a theme to choose, not what the system's dark appearance
   gives, which is still `:dark`. A theme of your own can do the same with a light `:face-text`: its faces then
   have less light on them, and the words on primary and chosen faces are its `:button-text`. New `:face-small`
-  colors are for handles a few points wide. `:studio` draws them as the studio draws its own
+  colors are for handles a few points wide. `:studio` draws them as the studio drew its own up to 0.3
   (hairline edges, small corners, inverted selections, line sliders, underlined tabs, and
   red-edged invalid fields), dark in the `:studio` theme and light in `:studio-paper`.
   [`push-rounded-gradient`](../reference.md#canvas) draws vertical rounded-rectangle gradients on
@@ -137,6 +137,18 @@ Links to reference documentation: [`symbol`](../reference/page.md#symbol).
 #### Machine interface
 
 ## Backwards incompatible changes in X.Y
+
+### The studio is a tool of its own
+
+The studio is no longer in `apps/studio`: it has a repository of its own, `almighty-bolt-studio`, with
+its tests, its screenshots and its plan. The system is still `almighty-bolt-studio`, opened with
+`(almighty-bolt-studio:open-studio)`; load that repository's `load.lisp`. `make studio-shots` and
+`make studio-smoke` are `make shots` and `make smoke` there. The GUI designer, the theme designer and
+the [bridge to Emacs](../reference.md#the-studio-and-emacs) are still here. The studio is now drawn in
+the `:almighty` theme; its look up to 0.3 is the `:studio` and `:studio-paper` themes.
+
+A tool that shows the GUI designer's parts can give the color of the dot that says the code fits the
+view: `almighty-bolt-gui-designer:*ok-color*`.
 
 ### Area
 

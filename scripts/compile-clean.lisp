@@ -40,8 +40,7 @@
                     "almighty-bolt-7guis/launcher" "almighty-bolt-7guis/acceptance"
                     "almighty-bolt-stress/acceptance" "almighty-bolt-bench"
                     "almighty-bolt-theme-designer" "almighty-bolt-theme-designer/tests"
-                    "almighty-bolt-gui-designer" "almighty-bolt-gui-designer/tests"
-                    "almighty-bolt-studio" "almighty-bolt-studio/tests"))
+                    "almighty-bolt-gui-designer" "almighty-bolt-gui-designer/tests"))
       (asdf:load-system name))))
 
 (uiop:delete-directory-tree (uiop:ensure-directory-pathname *cache*) :validate t

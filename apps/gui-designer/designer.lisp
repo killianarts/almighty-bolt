@@ -13,7 +13,8 @@
            #:read-view
            #:wiring-text
            #:*heading*
-           #:*tile-icon*))
+           #:*tile-icon*
+           #:*ok-color*))
 
 (in-package #:almighty-bolt-gui-designer)
 
@@ -308,6 +309,10 @@ shows the parts (the studio) gives one of its own.")
   "A function of a kind of widget (or :VIEW, for a view of the person's) that gives the image its
 catalogue tile shows, or NIL. A tool that shows the designer's parts (the studio) gives one with its
 own icons; without one, or for a kind it has none for, a tile shows a small square.")
+
+(defvar *ok-color* "#3dd68c"
+  "The color of the dot that says the code fits the view. A tool that shows the designer's parts (the
+studio) gives the one that suits its theme.")
 
 (defun tile-icon (kind)
   "The icon of a catalogue tile for KIND, 16 points square, in the text's colour."
@@ -1105,7 +1110,7 @@ longer has: then ask first (Save Anyway does it)."
                       (bolt:panel (:id :wiring-dot :width 8 :height 8 :radius 4
                                    :color (cond ((not live) :dim-text)
                                                 (problems :field-invalid)
-                                                (t "#3dd68c"))))
+                                                (t *ok-color*))))
                       (small-caps where :wiring-where))
                     (loop :for problem :in problems
                           :for i :from 0

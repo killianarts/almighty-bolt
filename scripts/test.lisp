@@ -20,8 +20,7 @@
     "almighty-bolt-7guis/acceptance"
     "almighty-bolt-stress/acceptance"
     "almighty-bolt-theme-designer"
-    "almighty-bolt-gui-designer"
-    "almighty-bolt-studio")
+    "almighty-bolt-gui-designer")
   "The systems whose tests are run, in order, each in a Lisp of its own.")
 
 (defun lisp (&rest arguments)

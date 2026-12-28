@@ -1,6 +1,6 @@
 ;;;; A client of the system's accessibility API (AXUIElement), the one VoiceOver and the Accessibility
 ;;;; Inspector use, for the smoke checks that read a window of this process as a screen reader does
-;;;; (examples/accessibility-smoke.lisp, apps/studio/smoke.lisp). Loaded by them, not a system.
+;;;; (examples/accessibility-smoke.lisp, and almighty-bolt-studio's). Loaded by them, not a system.
 
 (sb-alien:load-shared-object
  "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")

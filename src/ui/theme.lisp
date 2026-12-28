@@ -1099,9 +1099,9 @@ arguments, made once."
            :slider-stipple "#0e0f13" :progress-stipple "#111217"
            :field-invalid-stipple "#16181d" :field-invalid-border "#afb4be"))
 
-;;; The look of the studio's own widgets: grey, black and white, hairlines and small corners, what is
+;;; The look the studio had before it was drawn in :almighty: grey, black and white, hairlines and small corners, what is
 ;;; chosen turned the other way round, and the system's fonts. :studio is the dark, :studio-paper the
-;;; light. They are for apps: the studio's own themes are in apps/studio/theme.lisp.
+;;; light.
 (define-theme :studio (:base :dark)
   :style :studio
   :background "#000000"

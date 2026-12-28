@@ -14,6 +14,7 @@ are not listed.
 
 ### Added
 
+- `*ok-color*` in `almighty-bolt-gui-designer`: the color of the dot that says the code fits the view, for a tool that shows the designer's parts in a theme of its own.
 - Public pure-CLOS Look-and-Feel Styling Protocol: `define-style` (1-line class + registration shorthand), `register-style`, `find-style`, `style-names`, `invalidate-styles`, `style-metric`, built-in style classes (`default-style`, `aqua-style`, `system-6-style`, `genera-style`, `almighty-style`, `studio-style`), `style-generic-function` auto-hot-reload for plain `defmethod` definitions, and ~30 semantic `paint-*` chrome hooks using `canvas` as the display-list parameter.
 - Unified procedural fill pattern primitive `push-pattern` (`+fill-patterns+`: `:pinstripe`, `:diagonal-stripe`, `:checkerboard`, `:dots`, `:crosshatch`) in both Metal and Direct3D 11 shaders, plus pre-cropped 9-slice image helpers (`make-nine-slice`, `nine-slice-p`, `push-nine-slice`, `context-push-nine-slice`).
 - The scrollbar of a `scroll`, a `lazy-list` and a `list-box` can be dragged by its thumb, and a press on its track moves by a windowful, in every style.
@@ -39,6 +40,8 @@ are not listed.
 ### Deprecated
 
 ### Removed
+
+- The studio (`apps/studio`, the system `almighty-bolt-studio`), with `make studio-shots` and `make studio-smoke`: it is a tool of its own now, in the repository `almighty-bolt-studio`. The GUI designer, the theme designer and the bridge to Emacs stay ([notes](docs/releases/dev.md#the-studio-is-a-tool-of-its-own)).
 
 ### Fixed
 

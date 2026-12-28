@@ -7,7 +7,7 @@
 
 (in-package #:almighty-bolt/ui/studio)
 
-;;; The look of the studio's own widgets, for any app: hairlines in place of fills, small corners, what
+;;; The look the studio's own widgets had up to 0.3, for any app: hairlines in place of fills, small corners, what
 ;;; is chosen turned the other way round (the background's colour on the text's), tabs that are words
 ;;; over a line, sliders that are a line with an upright bar, chevrons, and soft shadows only under
 ;;; what floats.

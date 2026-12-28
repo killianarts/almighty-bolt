@@ -1,4 +1,4 @@
-.PHONY: deps test compile-clean bench-null image bench-run bench-overhead bench-app bench-compile bench-report snapshots studio-shots replay 7guis 7guis-smoke 7guis-repl-smoke 7guis-hot-smoke examples-smoke windows-smoke accessibility-smoke smoke clean
+.PHONY: deps test compile-clean bench-null image bench-run bench-overhead bench-app bench-compile bench-report snapshots replay 7guis 7guis-smoke 7guis-repl-smoke 7guis-hot-smoke examples-smoke windows-smoke accessibility-smoke smoke clean
 
 # ASDF looks only in this tree (project and vendored/), never in ~/common-lisp/.
 SBCL = sbcl --noinform --non-interactive --no-sysinit --no-userinit
@@ -36,7 +36,6 @@ smoke:
 	$(MAKE) examples-smoke
 	$(MAKE) windows-smoke
 	$(MAKE) accessibility-smoke
-	$(MAKE) studio-smoke
 	$(MAKE) emacs-smoke
 
 # The null app in a window: the library's own cost. Run it from a terminal of your
@@ -71,11 +70,6 @@ bench-report:
 # A picture of each task after a few events: make snapshots OUT=/tmp/shots/
 snapshots:
 	OUT=$(OUT) sbcl --noinform --non-interactive --no-sysinit --no-userinit --load scripts/snapshot-apps.lisp
-
-# The studio in each of its modes, dark and light, at the prototype's size, to compare with its frames
-# (apps/studio/screenshots/): make studio-shots OUT=/tmp/shots/ (tmp/studio-shots/ if not given).
-studio-shots:
-	OUT=$(OUT) $(SBCL) --load scripts/studio-shots.lisp
 
 # An executable of the example apps: make image, then
 # TASK=counter build/apps (MEASURE=1 reports to the process that started it).
@@ -151,16 +145,6 @@ accessibility-smoke:
 	$(SBCL_APP) $(REGISTRY) --load examples/accessibility-smoke.lisp > $$out 2>&1; \
 	grep -v -e '^;' -e '^$$' $$out; \
 	grep -q -e "The accessibility check passed" -e "The accessibility check was skipped" $$out && ! grep -q "FAIL" $$out; status=$$?; rm -f $$out; exit $$status
-
-# The studio in a real window, read and worked through the system's accessibility API as VoiceOver
-# does (UI Automation's client, as Narrator does, on Windows): the counter in the App pane at 100%
-# and 200%, made again when its code is compiled, and a pane moved by its tab's menu
-# (apps/studio/smoke.lisp). Skipped, saying why, as the accessibility check is.
-studio-smoke:
-	@out=$$(mktemp); \
-	$(SBCL_APP) $(REGISTRY) --load apps/studio/smoke.lisp > $$out 2>&1; \
-	grep -v -e '^;' -e '^$$' $$out; \
-	grep -q -e "The studio check passed" -e "The studio check was skipped" $$out && ! grep -q "FAIL" $$out; status=$$?; rm -f $$out; exit $$status
 
 # The Emacs side of the bridge to the studio (emacs/almighty-bolt.el), in real buffers, with ERT in
 # a batch Emacs: what it does with what the image asks, and what it tells the image. Part of make

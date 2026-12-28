@@ -808,7 +808,7 @@ The settings (`+theme-settings+`):
   what is live, and `:almighty-dark` is it on a page that is nearly black, with gray faces and light words, and
   pale ones with dark words for what is primary or chosen, see
   [the extra colors](#the-extra-colors-of-almighty); or `:studio`,
-  the look of the library's own studio, with hairline edges, small corners, what is chosen
+  the look the studio had up to 0.3, with hairline edges, small corners, what is chosen
   turned the other way round, sliders that are a line with an upright bar,
   tabs that are words over a line, chevrons, an edge in `:field-invalid` round
   what is wrong, and soft shadows only under what floats). Read with
@@ -1304,7 +1304,8 @@ It changes the theme the picked widget is drawn in: type a setting (`accent`, `r
 
 ## The studio and Emacs
 
-The studio runs in the Lisp that Sly is connected to, and `emacs/almighty-bolt.el` keeps a buffer and
+The studio is a tool of its own, in the repository `almighty-bolt-studio`. It runs in the Lisp that Sly
+is connected to, and `emacs/almighty-bolt.el` keeps a buffer and
 the studio in step through it. In Emacs:
 
 ```elisp

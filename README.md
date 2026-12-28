@@ -292,8 +292,7 @@ tools and how to point an MCP client at the server
 
 Linux support, additional widgets, and tooling polish are tracked in
 [docs/roadmap.md](docs/roadmap.md). (Images/icons, custom themes, multiple
-windows, the theme designer, the GUI designer, and studio are already
-implemented.)
+windows, the theme designer and the GUI designer are already implemented.)
 
 ## Examples
 
@@ -316,11 +315,9 @@ implemented.)
   app to load and wire, which an open window shows at once:
   `(almighty-bolt-gui-designer:open-designer)` after loading the system
   `almighty-bolt-gui-designer`.
-- [`apps/studio/`](apps/studio): the start of the studio, the parts of the GUI
-  designer and of the theme designer as panes of one window, arranged by
-  dragging their tabs:
-  `(almighty-bolt-studio:open-studio)` after loading the system
-  `almighty-bolt-studio`.
+- `almighty-bolt-studio`, a repository of its own: the studio, the parts of the
+  GUI designer and of the theme designer as panes of one window, with the app
+  being made running in it.
 - [`examples/7guis/`](examples/7guis): the seven 7GUIs tasks.
   [`bench/stress/`](bench/stress) has a dashboard, a million-row list and a text
   editor with input-method support.
