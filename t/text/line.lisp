@@ -10,6 +10,7 @@
                     #+linux (#:font #:almighty-bolt/text/pango/font)
                     #+linux (#:line #:almighty-bolt/text/pango/line)
                     #+linux (#:linux-host #:almighty-bolt/platform/linux/host)
+                    #+linux (#:raster #:almighty-bolt/text/pango/glyph-raster)
                     (#:core #:almighty-bolt/internals)))
 
 (in-package #:almighty-bolt/t/text/line)
@@ -237,6 +238,23 @@ autorelease pool."
       (assert-eql 2 (line:index-at-x line (+ (line:caret-x line 2) 0.5f0)))
       (assert-eql 3 (line:index-at-x line 1000f0)))))
 
+;; Not on Windows, where it has not been run: DirectWrite breaks a line at these even when it is not
+;; wrapping.
+#-win32
+(define-test a-line-stays-one-line-whatever-would-break-it ()
+  (with-fonts (sans mono)
+    (let ((joined (line:get-line sans "abcd")))
+      ;; Line feed, return, both, the line and paragraph separators, next line, the two tabs down.
+      (dolist (codes '((10) (13) (13 10) (#x2028) (#x2029) (#x85) (11) (12)))
+        (let* ((text (format nil "ab~{~c~}cd" (mapcar #'code-char codes)))
+               (line (line:get-line sans text))
+               (end (length text)))
+          ;; None of them has a width, and what follows them is after what came before.
+          (assert-true (close-to (line:text-line-width joined) (line:text-line-width line) 0.1) codes)
+          (assert-true (close-to (line:caret-x joined 3) (line:caret-x line (1- end)) 0.1) codes)
+          (assert-true (close-to (line:text-line-ascent joined) (line:text-line-ascent line)) codes)
+          (assert-eql end (line:index-at-x line 500f0) codes))))))
+
 ;;; --- breaking a paragraph ---
 
 (define-test a-paragraph-breaks-into-lines-that-fit ()
@@ -344,6 +362,70 @@ autorelease pool."
         (dotimes (i 200) (line:get-line sans (format nil "row ~d" i)))
         (assert-true (eq mine (line:get-line mono "mine")))))))
 
+;;; --- threads ---
+
+;;; Pango's engine alone: the Core Text and DirectWrite ones take no lock.
+
+#+linux
+(define-test a-line-still-held-after-the-cache-let-it-go-still-answers ()
+  ;; Another thread that asks much of a font can turn its cache over while this one has a line.
+  (with-fonts (sans mono)
+    (let* ((line (line:get-line sans "Held on to"))
+           (caret (line:caret-x line 4)))
+      (line:clear-line-cache sans)
+      (dotimes (i 50) (line:get-line sans (format nil "taking its place ~d" i)))
+      (assert-eql caret (line:caret-x line 4))
+      (assert-eql 4 (line:index-at-x line (+ caret 0.5f0))))))
+
+#+linux
+(defun drawn (line i)
+  "The glyph at I of LINE rasterized: its bitmap's width, height and ink, or NIL for one with none."
+  (let ((bitmap (raster:rasterize-glyph (aref (line:text-line-glyph-fonts line) i)
+                                        (aref (line:text-line-glyphs line) i)
+                                        2)))
+    (and bitmap (list (raster:glyph-bitmap-width bitmap)
+                      (raster:glyph-bitmap-height bitmap)
+                      (reduce #'+ (raster:glyph-bitmap-pixels bitmap))))))
+
+#+linux
+(defun measured-and-drawn (size shared)
+  "What a thread that works in *SANS* at SIZE points, and measures in the font SHARED, is told."
+  (let ((line:*lines-per-generation* 8)
+        (own (font:make-font *sans* size)))
+    (append
+     (loop :for i :below 150
+           :for text := (format nil "row ~d of the text" i)
+           :for line := (line:get-line own text)
+           :collect (list (line:text-line-width line)
+                          (line:caret-x line 5)
+                          (line:measure-text shared text)
+                          (length (line:break-lines own text 40))
+                          (drawn line 0)))
+     ;; Every size of a face is one FreeType face, which each thread sets to its own: much drawing,
+     ;; so that the others are often in the middle of theirs.
+     (let ((line (line:get-line own "The quick brown fox jumps over the lazy dog")))
+       (loop :repeat 60
+             :append (loop :for i :below (line:text-line-glyph-count line)
+                           :collect (drawn line i)))))))
+
+#+linux
+(define-test text-is-measured-and-drawn-from-several-threads-at-once ()
+  ;; The same face at several sizes, and one font that all share, with little room in its cache.
+  (let* ((sizes '(11 14 19 27))
+         (shared (font:make-font *mono* 12))
+         (alone (mapcar (lambda (size) (measured-and-drawn size shared)) sizes))
+         (together (mapcar #'sb-thread:join-thread
+                           (mapcar (lambda (size)
+                                     (sb-thread:make-thread
+                                      (lambda ()
+                                        (handler-case (measured-and-drawn size shared)
+                                          (error (condition) (princ-to-string condition))))))
+                                   sizes))))
+    (loop :for size :in sizes
+          :for expected :in alone
+          :for got :in together
+          :do (assert-true (equalp expected got) size))))
+
 ;;; --- font files ---
 
 (defun font-fixture ()
@@ -357,7 +439,8 @@ has it, so there the file is a copy whose names say BoltVu where they said DejaV
                            (let ((all (make-array (file-length in) :element-type '(unsigned-byte 8))))
                              (read-sequence all in)
                              all)))
-                  (copy (uiop:tmpize-pathname (merge-pathnames "boltvu.ttf" (uiop:temporary-directory)))))
+                  ;; The same file every run, written over.
+                  (copy (merge-pathnames "almighty-bolt-boltvu.ttf" (uiop:temporary-directory))))
               ;; The names are there as one byte a character, and as two (UTF-16, high byte first).
               (flet ((rename (old new)
                        (loop :for at := (search old bytes) :then (search old bytes :start2 (1+ at))
@@ -466,6 +549,23 @@ has it, so there the file is a copy whose names say BoltVu where they said DejaV
              (width (line:measure-text plain text)))
         (assert-eql 1 (length (line:break-lines plain text (+ width 1))))
         (assert-true (> (length (line:break-lines tracked text (+ width 1))) 1))))))
+
+;;; A click with wide tracking is as often in the space between two letters as on a letter.
+(define-test a-click-in-wide-tracking-finds-the-nearer-caret ()
+  (with-text-engine
+    (let* ((line (line:get-line (font:make-font *sans* 16 :regular 20) "abcd"))
+           (carets (loop :for i :to 4 :collect (line:caret-x line i))))
+      (loop :for (left right) :on carets
+            :for i :from 0
+            :while right
+            :do (flet ((at (part) (line:index-at-x line (+ left (* part (- right left))))))
+                  (assert-eql i (at 0.4f0) i)
+                  (assert-eql (1+ i) (at 0.6f0) i)))
+      ;; Going right never goes back.
+      (let ((found (loop :for x :from 0 :to (+ 5 (ceiling (line:text-line-width line)))
+                         :collect (line:index-at-x line (float x 1f0)))))
+        (assert-equal (sort (copy-list found) #'<) found)
+        (assert-equal '(0 1 2 3 4) (remove-duplicates found))))))
 
 (define-test a-window-s-fonts-are-kept-by-name-size-weight-and-tracking ()
   (with-text-engine

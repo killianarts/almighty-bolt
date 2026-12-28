@@ -126,20 +126,21 @@ number from 1 to 1000, or a name such as :regular, :medium or :bold: see WEIGHT-
 points of space after each character. The face is the upright one of NAME's family whose weight is
 nearest WEIGHT; if the system has no font called NAME, it is the system's own font. \"System\" is the
 system's sans-serif font, and \"System Mono\" its monospaced one."
-  (let* ((weight (weight-number weight))
-         (face (nearest-face (resolve-family name) weight))
-         (description (describe-face face weight (float size 1d0)))
-         (run-font (pango:load-run-font description size))
-         (record (pango:run-font-record run-font)))
-    (%make-font :name name
-                :size (float size 1f0)
-                :weight weight
-                :tracking (float tracking 1f0)
-                :description description
-                :run-font run-font
-                :ascent (pango:run-font-ascent record)
-                :descent (pango:run-font-descent record)
-                :leading (pango:run-font-leading record))))
+  (pango:with-text-lock
+    (let* ((weight (weight-number weight))
+           (face (nearest-face (resolve-family name) weight))
+           (description (describe-face face weight (float size 1d0)))
+           (run-font (pango:load-run-font description size))
+           (record (pango:run-font-record run-font)))
+      (%make-font :name name
+                  :size (float size 1f0)
+                  :weight weight
+                  :tracking (float tracking 1f0)
+                  :description description
+                  :run-font run-font
+                  :ascent (pango:run-font-ascent record)
+                  :descent (pango:run-font-descent record)
+                  :leading (pango:run-font-leading record)))))
 
 (defun font-face-name (font)
   "The PostScript name of the face FONT is drawn in, such as \"DejaVuSans-Bold\"."
@@ -173,7 +174,8 @@ and one it asked for by a name it did not have then is the system font."
     (unless file
       (error "There is no font file ~a." path))
     (let ((name (uiop:native-namestring file)))
-      (or (gethash name *loaded-files*)
-          (setf (gethash name *loaded-files*)
-                (or (pango:add-font-file name)
-                    (error "The fonts in ~a could not be loaded." name)))))))
+      (pango:with-text-lock
+        (or (gethash name *loaded-files*)
+            (setf (gethash name *loaded-files*)
+                  (or (pango:add-font-file name)
+                      (error "The fonts in ~a could not be loaded." name))))))))

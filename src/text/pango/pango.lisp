@@ -1,7 +1,8 @@
 (defpackage #:almighty-bolt/text/pango/pango
   (:use #:cl)
   (:local-nicknames (#:posix #:almighty-bolt/platform/linux/posix))
-  (:export #:+scale+
+  (:export #:with-text-lock
+           #:+scale+
            #:+glyph-empty+
            #:+glyph-unknown+
            #:+wrap-word-char+
@@ -111,6 +112,18 @@
 (defconstant +glyph-empty+ #x0FFFFFFF "PANGO_GLYPH_EMPTY: a glyph that draws nothing and is nothing.")
 (defconstant +glyph-unknown+ #x10000000 "PANGO_GLYPH_UNKNOWN_FLAG: a character no font has.")
 (defconstant +wrap-word-char+ 2 "PANGO_WRAP_WORD_CHAR: break between words, and inside one too wide.")
+
+;;; --- threads ---
+
+;; A window's thread lays text out and draws its glyphs, and any other may measure text or load a
+;; font. Neither Pango's objects nor a FreeType face may be used from two threads at once, and the
+;; engine's caches are ordinary tables, so whatever touches any of them holds this.
+(defvar *lock* (sb-thread:make-mutex :name "Pango"))
+
+(defmacro with-text-lock (&body body)
+  "Run BODY while no other thread is in the text engine. It may be entered again from inside."
+  `(sb-thread:with-recursive-lock (*lock*)
+     ,@body))
 
 ;;; --- GObject ---
 
@@ -256,40 +269,42 @@ lowest says that the glyph starts a cluster), each 32 bits.")
 this process; it takes the name without regard to case or spaces), each a plist of :FAMILY,
 :WEIGHT (as CSS numbers it, or NIL for a variable font's own entry), :SLANT and :WIDTH (as
 Fontconfig numbers them)."
-  (posix:with-traps-masked
-    (let ((pattern (fc-pattern-create))
-          (objects (fc-object-set-create)))
-      (fc-pattern-add-string pattern "family" family)
-      (dolist (object '("family" "weight" "slant" "width" "file" "index"))
-        (fc-object-set-add objects object))
-      (let ((set (fc-font-list (cffi:null-pointer) pattern objects)))
-        (unwind-protect
-             (loop :with fonts := (cffi:mem-ref set :pointer 8)
-                   :for i :below (cffi:mem-ref set :int 0)
-                   :for face := (cffi:mem-aref fonts :pointer i)
-                   :collect (let ((weight (pattern-integer face "weight")))
-                              (list :family (pattern-string face "family")
-                                    :weight (and weight (fc-weight-to-opentype weight))
-                                    :slant (or (pattern-integer face "slant") 0)
-                                    :width (or (pattern-integer face "width") 100))))
-          (fc-font-set-destroy set)
-          (fc-object-set-destroy objects)
-          (fc-pattern-destroy pattern))))))
+  (with-text-lock
+    (posix:with-traps-masked
+      (let ((pattern (fc-pattern-create))
+            (objects (fc-object-set-create)))
+        (fc-pattern-add-string pattern "family" family)
+        (dolist (object '("family" "weight" "slant" "width" "file" "index"))
+          (fc-object-set-add objects object))
+        (let ((set (fc-font-list (cffi:null-pointer) pattern objects)))
+          (unwind-protect
+               (loop :with fonts := (cffi:mem-ref set :pointer 8)
+                     :for i :below (cffi:mem-ref set :int 0)
+                     :for face := (cffi:mem-aref fonts :pointer i)
+                     :collect (let ((weight (pattern-integer face "weight")))
+                                (list :family (pattern-string face "family")
+                                      :weight (and weight (fc-weight-to-opentype weight))
+                                      :slant (or (pattern-integer face "slant") 0)
+                                      :width (or (pattern-integer face "width") 100))))
+            (fc-font-set-destroy set)
+            (fc-object-set-destroy objects)
+            (fc-pattern-destroy pattern)))))))
 
 (defun generic-family (name)
   "The family Fontconfig gives for the generic NAME (sans-serif, monospace), as the system is set up."
-  (posix:with-traps-masked
-    (let ((pattern (fc-pattern-create)))
-      (fc-pattern-add-string pattern "family" name)
-      (fc-config-substitute (cffi:null-pointer) pattern 0)
-      (fc-default-substitute pattern)
-      (cffi:with-foreign-object (result :int)
-        (let ((match (fc-font-match (cffi:null-pointer) pattern result)))
-          (fc-pattern-destroy pattern)
-          (when (cffi:null-pointer-p match)
-            (error "The system has no fonts: Fontconfig gives none for ~a." name))
-          (prog1 (pattern-string match "family")
-            (fc-pattern-destroy match)))))))
+  (with-text-lock
+    (posix:with-traps-masked
+      (let ((pattern (fc-pattern-create)))
+        (fc-pattern-add-string pattern "family" name)
+        (fc-config-substitute (cffi:null-pointer) pattern 0)
+        (fc-default-substitute pattern)
+        (cffi:with-foreign-object (result :int)
+          (let ((match (fc-font-match (cffi:null-pointer) pattern result)))
+            (fc-pattern-destroy pattern)
+            (when (cffi:null-pointer-p match)
+              (error "The system has no fonts: Fontconfig gives none for ~a." name))
+            (prog1 (pattern-string match "family")
+              (fc-pattern-destroy match))))))))
 
 ;;; --- the shared objects ---
 
@@ -318,44 +333,48 @@ Fontconfig numbers them)."
 
 (defun font-map ()
   "The process's font map, at 72 dots an inch, so that a size in points is that many units."
-  (or *font-map*
-      (posix:with-traps-masked
-        (let ((map (pango-ft2-font-map-new)))
-          (pango-ft2-font-map-set-resolution map 72d0 72d0)
-          (pango-fc-font-map-set-default-substitute map (cffi:callback substitute-pattern)
-                                                    (cffi:null-pointer) (cffi:null-pointer))
-          (setf *font-map* map)))))
+  (with-text-lock
+    (or *font-map*
+        (posix:with-traps-masked
+          (let ((map (pango-ft2-font-map-new)))
+            (pango-ft2-font-map-set-resolution map 72d0 72d0)
+            (pango-fc-font-map-set-default-substitute map (cffi:callback substitute-pattern)
+                                                      (cffi:null-pointer) (cffi:null-pointer))
+            (setf *font-map* map))))))
 
 (defun context ()
-  (or *context*
-      (let ((map (font-map)))
-        (posix:with-traps-masked
-          (let ((context (pango-font-map-create-context map)))
-            (pango-context-set-round-glyph-positions context 0)
-            (setf *context* context))))))
+  (with-text-lock
+    (or *context*
+        (let ((map (font-map)))
+          (posix:with-traps-masked
+            (let ((context (pango-font-map-create-context map)))
+              (pango-context-set-round-glyph-positions context 0)
+              (setf *context* context)))))))
 
 (defun fonts-changed ()
   "Tell the font map that the fonts Fontconfig has have changed."
-  (posix:with-traps-masked
-    (pango-fc-font-map-config-changed (font-map))))
+  (with-text-lock
+    (posix:with-traps-masked
+      (pango-fc-font-map-config-changed (font-map)))))
 
 (defun add-font-file (path)
   "Add the fonts in the file at PATH, a namestring, to those this process has, and return their
 families' names, or NIL if it holds none that can be read."
-  (posix:with-traps-masked
-    (cffi:with-foreign-object (count :int)
-      (let ((families
-              (loop :with faces := 1
-                    :for id :from 0
-                    :while (< id faces)
-                    :for pattern := (fc-free-type-query path id (cffi:null-pointer) count)
-                    :until (cffi:null-pointer-p pattern)
-                    :do (setf faces (cffi:mem-ref count :int))
-                    :collect (prog1 (pattern-string pattern "family")
-                               (fc-pattern-destroy pattern)))))
-        (when (and families (plusp (fc-config-app-font-add-file (cffi:null-pointer) path)))
-          (fonts-changed)
-          (remove-duplicates (remove nil families) :test #'string= :from-end t))))))
+  (with-text-lock
+    (posix:with-traps-masked
+      (cffi:with-foreign-object (count :int)
+        (let ((families
+                (loop :with faces := 1
+                      :for id :from 0
+                      :while (< id faces)
+                      :for pattern := (fc-free-type-query path id (cffi:null-pointer) count)
+                      :until (cffi:null-pointer-p pattern)
+                      :do (setf faces (cffi:mem-ref count :int))
+                      :collect (prog1 (pattern-string pattern "family")
+                                 (fc-pattern-destroy pattern)))))
+          (when (and families (plusp (fc-config-app-font-add-file (cffi:null-pointer) path)))
+            (fonts-changed)
+            (remove-duplicates (remove nil families) :test #'string= :from-end t)))))))
 
 ;;; --- FreeType ---
 
@@ -401,11 +420,12 @@ families' names, or NIL if it holds none that can be read."
 (defun slot-bitmap-top (slot) (cffi:mem-ref slot :int 196))
 
 (defun ft-library ()
-  (or *ft-library*
-      (cffi:with-foreign-object (out :pointer)
-        (unless (zerop (ft-init-freetype out))
-          (error "FreeType could not start."))
-        (setf *ft-library* (cffi:mem-ref out :pointer)))))
+  (with-text-lock
+    (or *ft-library*
+        (cffi:with-foreign-object (out :pointer)
+          (unless (zerop (ft-init-freetype out))
+            (error "FreeType could not start."))
+          (setf *ft-library* (cffi:mem-ref out :pointer))))))
 
 (defvar *faces* (make-hash-table :test 'equal)
   "The FT_Face of each (file index) glyphs have been drawn from.")
@@ -451,7 +471,8 @@ its address.")
 (pushnew 'forget-objects sb-ext:*save-hooks*)
 
 (defun run-font-record (run-font)
-  (aref *run-fonts* (1- run-font)))
+  (with-text-lock
+    (aref *run-fonts* (1- run-font))))
 
 (defun variation-coordinates (font)
   (let ((hb (pango-font-get-hb-font font)))
@@ -488,6 +509,8 @@ sizes that is as large, or its largest) and to the record's variation."
   (cffi:mem-ref (cffi:mem-ref face :pointer 160) :uint16 26))
 
 (defun run-font-ft-face (run-font pixels)
+  "RUN-FONT's face set to PIXELS pixels an em. Every size of a face is the one FT_Face, so a caller
+holds WITH-TEXT-LOCK for as long as it uses it."
   (sized-face (run-font-record run-font) pixels))
 
 (defun measure-face (record)
@@ -526,16 +549,18 @@ sizes that is as large, or its largest) and to the record's variation."
   "The run font of the PangoFont FONT, which was asked for at SIZE points (a font of bitmaps says it
 is the size of its bitmaps). Allocates nothing for one met before."
   (let ((address (cffi:pointer-address font)))
-    (or (gethash address *run-fonts-by-pointer*)
-        (progn (g-object-ref font)
-               (setf (gethash address *run-fonts-by-pointer*) (new-run-font font (float size 1d0)))))))
+    (with-text-lock
+      (or (gethash address *run-fonts-by-pointer*)
+          (progn (g-object-ref font)
+                 (setf (gethash address *run-fonts-by-pointer*) (new-run-font font (float size 1d0))))))))
 
 (defun load-run-font (description size)
   "The run font that Pango draws text described by DESCRIPTION, at SIZE points, in."
-  (let ((context (context)))
-    (posix:with-traps-masked
-      (let ((font (pango-context-load-font context description)))
-        (when (cffi:null-pointer-p font)
-          (error "Pango could not load a font."))
-        (prog1 (run-font font size)
-          (g-object-unref font))))))
+  (with-text-lock
+    (let ((context (context)))
+      (posix:with-traps-masked
+        (let ((font (pango-context-load-font context description)))
+          (when (cffi:null-pointer-p font)
+            (error "Pango could not load a font."))
+          (prog1 (run-font font size)
+            (g-object-unref font)))))))

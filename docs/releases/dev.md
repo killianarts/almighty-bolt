@@ -44,6 +44,13 @@ Links to reference documentation: [`symbol`](../reference/page.md#symbol).
 
 #### Text
 
+- On Linux, a click in the space that wide tracking leaves between letters now goes to the nearer
+  caret. It could go several characters on.
+- On Linux, a line with a return or a line or paragraph separator in it keeps the text after it, which
+  was dropped. A line break in a line has no width, as on macOS; a newline was as wide as a space.
+- On Linux, text can be measured and fonts loaded on any thread while another is using the text engine.
+  Doing so could corrupt memory.
+
 #### Layout
 
 #### Input

@@ -46,8 +46,12 @@
 
 (defstruct (text-line (:constructor %make-text-line))
   (string "" :type simple-string :read-only t)
+  ;; The string as Pango has it (see ON-ONE-LINE): the same characters, one for one, so an index into
+  ;; one is an index into the other.
+  (shaped "" :type simple-string :read-only t)
   (font nil :type (or null font:font) :read-only t)
-  (layout nil :read-only t)
+  ;; NIL once the cache has let the line go (see CALL-WITH-LAYOUT).
+  (layout nil)
   (width 0f0 :type single-float :read-only t)
   (ascent 0f0 :type single-float :read-only t)
   (descent 0f0 :type single-float :read-only t)
@@ -72,12 +76,12 @@
 (defun line-bytes (line index)
   (if (text-line-ascii-p line)
       index
-      (utf8:utf8-byte-index (text-line-string line) index)))
+      (utf8:utf8-byte-index (text-line-shaped line) index)))
 
 (defun line-lisp (line byte-offset)
   (if (text-line-ascii-p line)
       byte-offset
-      (utf8:lisp-index-from-utf8 (text-line-string line) byte-offset)))
+      (utf8:lisp-index-from-utf8 (text-line-shaped line) byte-offset)))
 
 ;;; Shaping
 
@@ -178,32 +182,47 @@ clusters there are."
             (+ (/ (float x 1f0) (float pango:+scale+ 1f0)) (* tracking clusters))
             ascent descent clusters)))
 
+(defun line-break-p (character)
+  "Whether CHARACTER would start another line: a line feed, vertical tab, form feed, return, next
+line, line separator or paragraph separator."
+  (case (char-code character)
+    ((#x0A #x0B #x0C #x0D #x85 #x2028 #x2029) t)))
+
+(defun on-one-line (string)
+  "STRING as it is shaped: each character that would start another line is a zero width space, so the
+line is one line and the character has no width, as Core Text has it."
+  (if (some #'line-break-p string)
+      ;; A string that may hold any character: STRING may be one of ASCII only.
+      (nsubstitute-if (code-char #x200B) #'line-break-p
+                      (make-array (length string) :element-type 'character :initial-contents string))
+      string))
+
 (defun shape-line (font string)
   "Shape STRING in FONT into a new TEXT-LINE, asking Pango. Use GET-LINE to shape a string once."
-  (let ((string (copy-seq string)))
-    (posix:with-traps-masked
-      ;; A newline would start a second line; here it is a space, as wide as one.
-      (let ((layout (layout-of font (if (find #\Newline string)
-                                        (substitute #\Space #\Newline string)
-                                        string))))
-        (multiple-value-bind (count width ascent descent clusters)
-            (gather-glyphs (pango:layout-line layout 0) (font:font-size font) (font:font-tracking font))
-          (%make-text-line :string string
-                           :font font
-                           :layout layout
-                           :width width
-                           ;; The tallest of the fonts the line is drawn in, as Core Text's line
-                           ;; metrics are: a character the font lacks may come from a taller one.
-                           :ascent (max (font:font-ascent font) ascent)
-                           :descent (max (font:font-descent font) descent)
-                           :ascii-p (utf8:ascii-string-p string)
-                           :clusters (unless (zerop (font:font-tracking font))
-                                       (subseq *clusters* 0 clusters))
-                           :glyph-count count
-                           :glyphs (subseq *glyphs* 0 count)
-                           :glyph-fonts (subseq *glyph-fonts* 0 count)
-                           :xs (subseq *xs* 0 count)
-                           :ys (subseq *ys* 0 count)))))))
+  (let* ((string (copy-seq string))
+         (shaped (on-one-line string)))
+    (pango:with-text-lock
+      (posix:with-traps-masked
+        (let ((layout (layout-of font shaped)))
+          (multiple-value-bind (count width ascent descent clusters)
+              (gather-glyphs (pango:layout-line layout 0) (font:font-size font) (font:font-tracking font))
+            (%make-text-line :string string
+                             :shaped shaped
+                             :font font
+                             :layout layout
+                             :width width
+                             ;; The tallest of the fonts the line is drawn in, as Core Text's line
+                             ;; metrics are: a character the font lacks may come from a taller one.
+                             :ascent (max (font:font-ascent font) ascent)
+                             :descent (max (font:font-descent font) descent)
+                             :ascii-p (utf8:ascii-string-p shaped)
+                             :clusters (unless (zerop (font:font-tracking font))
+                                         (subseq *clusters* 0 clusters))
+                             :glyph-count count
+                             :glyphs (subseq *glyphs* 0 count)
+                             :glyph-fonts (subseq *glyph-fonts* 0 count)
+                             :xs (subseq *xs* 0 count)
+                             :ys (subseq *ys* 0 count))))))))
 
 (defvar *lines-per-generation* 4096
   "How many lines a font keeps of those it used lately before the older ones are let go.")
@@ -212,7 +231,7 @@ clusters there are."
   "Release the layouts of the lines of TABLE and empty it."
   (maphash (lambda (string line)
              (declare (ignore string))
-             (pango:g-object-unref (text-line-layout line)))
+             (pango:g-object-unref (shiftf (text-line-layout line) nil)))
            table)
   (clrhash table))
 
@@ -220,27 +239,29 @@ clusters there are."
   "The TEXT-LINE for STRING in FONT, shaped the first time and kept for a while (see the note in the
 Core Text line module on generations). Allocates nothing when the line is already in the first
 generation."
-  (let ((lines (font:font-lines font)))
-    (or (gethash string lines)
-        (let* ((older (font:font-older-lines font))
-               (line (gethash string older)))
-          (cond (line
-                 ;; Used again: it moves to the generation of the lines used lately.
-                 (remhash (text-line-string line) older)
-                 (setf (gethash (text-line-string line) lines) line))
-                (t
-                 (when (>= (hash-table-count lines) *lines-per-generation*)
-                   ;; The generation before is let go, and this one becomes it.
-                   (release-lines older)
-                   (rotatef (font:font-lines font) (font:font-older-lines font))
-                   (setf lines (font:font-lines font)))
-                 (let ((new (shape-line font string)))
-                   (setf (gethash (text-line-string new) lines) new))))))))
+  (pango:with-text-lock
+    (let ((lines (font:font-lines font)))
+      (or (gethash string lines)
+          (let* ((older (font:font-older-lines font))
+                 (line (gethash string older)))
+            (cond (line
+                   ;; Used again: it moves to the generation of the lines used lately.
+                   (remhash (text-line-string line) older)
+                   (setf (gethash (text-line-string line) lines) line))
+                  (t
+                   (when (>= (hash-table-count lines) *lines-per-generation*)
+                     ;; The generation before is let go, and this one becomes it.
+                     (release-lines older)
+                     (rotatef (font:font-lines font) (font:font-older-lines font))
+                     (setf lines (font:font-lines font)))
+                   (let ((new (shape-line font string)))
+                     (setf (gethash (text-line-string new) lines) new)))))))))
 
 (defun clear-line-cache (font)
   "Forget every line shaped in FONT and release its layouts."
-  (release-lines (font:font-lines font))
-  (release-lines (font:font-older-lines font)))
+  (pango:with-text-lock
+    (release-lines (font:font-lines font))
+    (release-lines (font:font-older-lines font))))
 
 (defun measure-text (font string)
   "The width, ascent and descent of STRING in FONT, in points, as three values."
@@ -258,15 +279,41 @@ generation."
         0f0)))
 
 (defun untracked-x (line x)
-  "The place in LINE as Pango measures it that X, a place with the tracking in it, is."
-  (let ((clusters (text-line-clusters line)))
-    (if clusters
-        (let* ((tracking (font:font-tracking (text-line-font line)))
-               (passed (loop :for start :across clusters
-                             :for i :from 0
-                             :count (<= (+ start (* tracking i)) x))))
-          (- x (* tracking (max 0 (1- passed)))))
+  "The place in LINE as Pango measures it that X, a place with the tracking in it, is. A cluster of
+glyphs and the space after it are taken together, and X goes as far along the cluster as it is along
+the two, so that a click goes to the nearer of the carets on either side, and never past the next."
+  (let* ((clusters (text-line-clusters line))
+         (tracking (font:font-tracking (text-line-font line)))
+         (at (and clusters
+                  (loop :for i :downfrom (1- (length clusters)) :to 0
+                        :when (<= (+ (aref clusters i) (* tracking i)) x) :return i))))
+    (if at
+        (let* ((start (aref clusters at))
+               (end (if (< (1+ at) (length clusters))
+                        (aref clusters (1+ at))
+                        (- (text-line-width line) (* tracking (length clusters)))))
+               (width (- end start))
+               (both (+ width tracking))
+               (along (- x (+ start (* tracking at)))))
+          (+ start (if (plusp both) (* width (min 1f0 (/ along both))) width)))
         x)))
+
+(defun call-with-layout (line function)
+  "Call FUNCTION with LINE's PangoLayout or, if the cache has let the line go since it was asked for
+\(another thread may ask enough of the same font for that), with one made again for the call."
+  (pango:with-text-lock
+    (posix:with-traps-masked
+      (let ((kept (text-line-layout line)))
+        (if kept
+            (funcall function kept)
+            (let ((layout (layout-of (text-line-font line) (text-line-shaped line))))
+              (unwind-protect (funcall function layout)
+                (pango:g-object-unref layout))))))))
+
+(defmacro with-layout ((layout line) &body body)
+  `(flet ((use (,layout) ,@body))
+     (declare (dynamic-extent #'use))
+     (call-with-layout ,line #'use)))
 
 (defun caret-x (line index)
   "How far from the start of LINE the caret sits before the character at INDEX
@@ -275,18 +322,18 @@ generation."
     (unless (<= 0 index length)
       (error "Index ~d is outside a string of ~d characters." index length))
     ;; The leading edge of the character at INDEX.
-    (posix:with-traps-masked
+    (with-layout (layout line)
       (cffi:with-foreign-object (rectangle :int32 4)
-        (pango:pango-layout-index-to-pos (text-line-layout line) (line-bytes line index) rectangle)
+        (pango:pango-layout-index-to-pos layout (line-bytes line index) rectangle)
         (let ((x (/ (float (cffi:mem-aref rectangle :int32 0) 1f0) (float pango:+scale+ 1f0))))
           (+ x (tracking-before line x)))))))
 
 (defun index-at-x (line x)
   "The index of the character that the point X, measured from the start of
 LINE, is closest to: where a click there would put the caret."
-  (posix:with-traps-masked
+  (with-layout (layout line)
     (cffi:with-foreign-objects ((index :int) (trailing :int))
-      (pango:pango-layout-line-x-to-index (pango:layout-line (text-line-layout line) 0)
+      (pango:pango-layout-line-x-to-index (pango:layout-line layout 0)
                                           (round (* (untracked-x line (max -1f6 (min 1f6 x)))
                                                     pango:+scale+))
                                           index trailing)
@@ -308,21 +355,22 @@ word wider than WIDTH is broken inside it). Returns a list of (START END)
 index pairs, one for each line, covering the string without gaps. A newline
 ends a line."
   (let ((string (coerce string 'simple-string)))
-    (posix:with-traps-masked
-      (let ((layout (layout-of font string :spaced t)))
-        (unwind-protect
-             (progn
-               (pango:pango-layout-set-width layout (floor (* (max 0 (min 1f6 width)) pango:+scale+)))
-               (pango:pango-layout-set-wrap layout pango:+wrap-word-char+)
-               ;; A line reaches to where the next starts, so that the newline that ended it is in
-               ;; it. An empty string, or one that ends with a newline, has a last line with nothing
-               ;; in it, which is not a line of text.
-               (let ((starts (append (loop :for i :below (pango:pango-layout-get-line-count layout)
-                                           :collect (utf8:lisp-index-from-utf8
-                                                     string
-                                                     (pango:line-start-index (pango:layout-line layout i))))
-                                     (list (length string)))))
-                 (loop :for (start end) :on starts
-                       :while end
-                       :when (< start end) :collect (list start end))))
-          (pango:g-object-unref layout))))))
+    (pango:with-text-lock
+      (posix:with-traps-masked
+        (let ((layout (layout-of font string :spaced t)))
+          (unwind-protect
+               (progn
+                 (pango:pango-layout-set-width layout (floor (* (max 0 (min 1f6 width)) pango:+scale+)))
+                 (pango:pango-layout-set-wrap layout pango:+wrap-word-char+)
+                 ;; A line reaches to where the next starts, so that the newline that ended it is in
+                 ;; it. An empty string, or one that ends with a newline, has a last line with nothing
+                 ;; in it, which is not a line of text.
+                 (let ((starts (append (loop :for i :below (pango:pango-layout-get-line-count layout)
+                                             :collect (utf8:lisp-index-from-utf8
+                                                       string
+                                                       (pango:line-start-index (pango:layout-line layout i))))
+                                       (list (length string)))))
+                   (loop :for (start end) :on starts
+                         :while end
+                         :when (< start end) :collect (list start end))))
+            (pango:g-object-unref layout)))))))

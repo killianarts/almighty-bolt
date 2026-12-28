@@ -770,3 +770,42 @@ texel at 1, 2 is half transparent."
         (assert-true (near '(0 0 0 255) (pixel pixels 64 19 18) 4) (pixel pixels 64 19 18))
         (assert-true (near '(255 255 255 255) (pixel pixels 64 19 11) 4) (pixel pixels 64 19 11))
         (assert-true (near '(255 255 255 255) (pixel pixels 64 21 15) 4) (pixel pixels 64 21 15))))))
+
+;;; --- a driver that keeps no debug messages ---
+
+#+linux
+(defparameter *asks-for-a-debug-device*
+  "(let ((device (almighty-bolt/render/gl/device:make-device :driver :software :debug t)))
+     (almighty-bolt/render/gl/device:with-device (device)
+       (let ((quiet (almighty-bolt/render/gl/device:report-debug-messages device)))
+         (almighty-bolt/render/gl/device:gl-enable 0)
+         (format t \"~&told ~s~%\"
+                 (list (almighty-bolt/render/gl/device:device-debug-p device) quiet
+                       (almighty-bolt/render/gl/device:report-debug-messages device))))))"
+  "What another Lisp is given to evaluate: it says whether the device keeps messages, how many it has
+at first and how many after a call that is wrong.")
+
+#+linux
+(defun without-debug-output (form)
+  "What another Lisp with the library loaded prints when it evaluates FORM, a string, with Mesa told
+to be a driver of OpenGL 3.3 that lacks GL_KHR_debug. Mesa reads that once a process."
+  (uiop:run-program
+   (list "env" "MESA_GL_VERSION_OVERRIDE=3.3" "MESA_EXTENSION_OVERRIDE=-GL_KHR_debug"
+         (namestring sb-ext:*runtime-pathname*) "--core" (namestring sb-ext:*core-pathname*)
+         "--noinform" "--non-interactive" "--no-sysinit" "--no-userinit"
+         "--eval" "(require :asdf)"
+         "--eval" (format nil "(asdf:initialize-source-registry '(:source-registry (:tree ~s) ~
+                               :ignore-inherited-configuration))"
+                          (namestring (asdf:system-source-directory "almighty-bolt")))
+         "--eval" "(asdf:load-system \"almighty-bolt\")"
+         "--eval" form)
+   :output :string :error-output :output :ignore-error-status t))
+
+#+linux
+(define-test a-debug-device-is-made-where-the-driver-keeps-no-debug-messages ()
+  (with-renderer (device renderer)
+    (declare (ignorable renderer))
+    (assert-true (device:device-debug-p device)))
+  ;; No messages kept, and a wrong call is still told of, once, by its error flag.
+  (let ((output (without-debug-output *asks-for-a-debug-device*)))
+    (assert-true (search "told (NIL 0 1)" output) output)))

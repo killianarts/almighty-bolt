@@ -25,6 +25,7 @@
            #:update-texture
            #:delete-texture
            #:make-buffer
+           #:refill-buffer
            #:delete-buffer
            #:+table-width+
            #:make-table
@@ -87,7 +88,11 @@
 ;;; and every function of OpenGL is asked for with eglGetProcAddress.
 ;;;
 ;;; A context is current on one thread at a time, so everything that calls OpenGL does it in
-;;; WITH-DEVICE, which makes the context current on the calling thread and lets it go after.
+;;; WITH-DEVICE, which makes the context current on the calling thread and lets it go after. It is
+;;; let go every time, not kept for the next: while one thread holds a context EGL refuses it to any
+;;; other (EGL_BAD_ACCESS), and only the holder can let it go. Letting go flushes what is queued, as
+;;; showing a frame does anyway: on llvmpipe a frame that was finished each time took as long with
+;;; the context held as with it let go. A GPU's driver has not been measured.
 
 (cffi:define-foreign-library egl (:unix "libEGL.so.1"))
 (cffi:use-foreign-library egl)
@@ -149,6 +154,8 @@ type."
                                        ,result)))))
 
 (define-gl (gl-get-string "glGetString") :pointer (name :uint))
+(define-gl (gl-get-stringi "glGetStringi") :pointer (name :uint) (index :uint))
+(define-gl (gl-get-integerv "glGetIntegerv") :void (name :uint) (value :pointer))
 (define-gl (gl-get-error "glGetError") :uint)
 (define-gl (gl-enable "glEnable") :void (capability :uint))
 (define-gl (gl-disable "glDisable") :void (capability :uint))
@@ -180,6 +187,8 @@ type."
 (define-gl (gl-gen-buffers "glGenBuffers") :void (count :int) (names :pointer))
 (define-gl (gl-bind-buffer "glBindBuffer") :void (target :uint) (buffer :uint))
 (define-gl (gl-buffer-data "glBufferData") :void (target :uint) (size :long) (data :pointer) (usage :uint))
+(define-gl (gl-buffer-sub-data "glBufferSubData") :void
+  (target :uint) (offset :long) (size :long) (data :pointer))
 (define-gl (gl-delete-buffers "glDeleteBuffers") :void (count :int) (names :pointer))
 (define-gl (gl-gen-vertex-arrays "glGenVertexArrays") :void (count :int) (names :pointer))
 (define-gl (gl-bind-vertex-array "glBindVertexArray") :void (array :uint))
@@ -218,6 +227,10 @@ type."
   (lengths :pointer) (log :pointer))
 
 (defconstant +gl-renderer+ #x1F01)
+(defconstant +gl-extensions+ #x1F03)
+(defconstant +gl-major-version+ #x821B)
+(defconstant +gl-minor-version+ #x821C)
+(defconstant +gl-num-extensions+ #x821D)
 (defconstant +gl-texture-2d+ #x0DE1)
 (defconstant +gl-texture0+ #x84C0)
 (defconstant +gl-array-buffer+ #x8892)
@@ -264,7 +277,8 @@ is none), or :SOFTWARE, llvmpipe.")
   (driver nil :read-only t)
   ;; What OpenGL calls itself, as "llvmpipe (LLVM 19.1.7, 128 bits)".
   (renderer-name "")
-  (debug-p nil :read-only t)
+  ;; True if the context keeps the debug messages it was asked for.
+  (debug-p nil)
   (lock (sb-thread:make-mutex :name "OpenGL context") :read-only t)
   ;; How many messages the driver has had since the device was made.
   (debug-count 0))
@@ -351,17 +365,32 @@ is none), or :SOFTWARE, llvmpipe.")
         (error "OpenGL 3.3 Core is not available (EGL error #x~x)." (egl-get-error)))
       context)))
 
+(defun gl-integer (name)
+  (cffi:with-foreign-object (value :int)
+    (gl-get-integerv name value)
+    (cffi:mem-ref value :int)))
+
+(defun debug-output-p ()
+  "Whether the current context can keep debug messages: it is OpenGL 4.3, or has GL_KHR_debug.
+(eglGetProcAddress cannot say: Mesa gives an address for any name.) Call in WITH-DEVICE."
+  (or (>= (+ (* 10 (gl-integer +gl-major-version+)) (gl-integer +gl-minor-version+)) 43)
+      (loop :for i :below (gl-integer +gl-num-extensions+)
+            :thereis (string= "GL_KHR_debug"
+                              (cffi:foreign-string-to-lisp (gl-get-stringi +gl-extensions+ i))))))
+
 (defun make-device (&key (driver *driver*) (debug *debug-layer*))
-  "An OpenGL 3.3 Core context on DRIVER (see *DRIVER*), a debug context if DEBUG."
+  "An OpenGL 3.3 Core context on DRIVER (see *DRIVER*), a debug context if DEBUG. A driver that
+keeps no debug messages still gives one, whose DEVICE-DEBUG-P is false (see REPORT-DEBUG-MESSAGES)."
   (posix:with-traps-masked
     (let ((display (open-display driver)))
       (egl-bind-api +egl-opengl-api+)
       (let ((device (%make-device :display display :context (create-context display debug)
-                                  :driver driver :debug-p (and debug t))))
+                                  :driver driver)))
         (with-device (device)
           (setf (device-renderer-name device)
                 (cffi:foreign-string-to-lisp (gl-get-string +gl-renderer+)))
-          (when debug
+          (when (and debug (debug-output-p))
+            (setf (device-debug-p device) t)
             (gl-enable +gl-debug-output-synchronous+)
             (gl-debug-message-control +gl-dont-care+ +gl-dont-care+ +gl-debug-severity-notification+
                                       0 (cffi:null-pointer) 0)))
@@ -445,6 +474,13 @@ for what is written again every frame). Call in WITH-DEVICE."
     (gl-bind-buffer target buffer)
     (gl-buffer-data target size (cffi:null-pointer) usage)
     buffer))
+
+(defun refill-buffer (target capacity size data)
+  "Make the first SIZE bytes of the buffer bound to TARGET, one of CAPACITY bytes written again each
+frame, those at DATA. What it held is given up first, so that the driver can hand out other memory of
+the same size while the GPU still reads the old. Call in WITH-DEVICE."
+  (gl-buffer-data target capacity *null* +gl-stream-draw+)
+  (gl-buffer-sub-data target 0 size data))
 
 (defun delete-buffer (buffer)
   (delete-names #'gl-delete-buffers buffer))

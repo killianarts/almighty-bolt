@@ -25,9 +25,9 @@
 ;;; commands are written into a buffer as instances (src/render/instances.lisp), and drawn as one
 ;;; instanced draw of a four-vertex strip, or, if the list clips, one for each stretch of commands
 ;;; that has the same clip, in order, each with its scissor rectangle. The instances are written to
-;;; memory of the renderer's own and uploaded as the buffer's whole contents each frame, so the
-;;; driver gives a fresh one while the GPU still reads the last. (Writing into the mapped buffer
-;;; would save a copy and cost an allocation a frame, for the pointer to it.) OpenGL 3.3 cannot
+;;; memory of the renderer's own and uploaded to the start of a buffer that stays its full size,
+;;; whose old contents are given up first (see DEVICE:REFILL-BUFFER). (Writing into the mapped
+;;; buffer would save a copy and cost an allocation a frame, for the pointer to it.) OpenGL 3.3 cannot
 ;;; start a draw at an instance, so each stretch points the vertex attributes at where it starts in
 ;;; the buffer.
 
@@ -106,9 +106,12 @@ image atlas is IMAGE-ATLAS-SIZE pixels square. Compiles the shaders, which takes
   (let* ((staging (renderer-staging renderer))
          (count (instances:copy-commands (renderer-runs renderer) display-list staging
                                          (renderer-capacity renderer) width height scale)))
-    (device:gl-bind-buffer device:+gl-array-buffer+ (renderer-instance-buffer renderer))
-    (device:gl-buffer-data device:+gl-array-buffer+ (* count instances:+instance-bytes+) staging
-                           device:+gl-stream-draw+)
+    (unless (zerop count)
+      (device:gl-bind-buffer device:+gl-array-buffer+ (renderer-instance-buffer renderer))
+      (device:refill-buffer device:+gl-array-buffer+
+                            (* (renderer-capacity renderer) instances:+instance-bytes+)
+                            (* count instances:+instance-bytes+)
+                            staging))
     count))
 
 (defun point-attributes (first)

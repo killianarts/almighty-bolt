@@ -101,9 +101,11 @@ down (or repeated up) to PIXELS-PER-EM."
 (defun rasterize-glyph (run-font glyph scale)
   "Draw GLYPH of RUN-FONT (a run font of the pango module, as a line names each glyph's font) at
 SCALE pixels a point and return a GLYPH-BITMAP, or NIL if the glyph has no ink (a space)."
-  (posix:with-traps-masked
-    (let* ((pixels-per-em (* scale (pango:run-font-size (pango:run-font-record run-font))))
-           (face (pango:run-font-ft-face run-font pixels-per-em)))
-      (if (pango:face-scalable-p face)
-          (outline-bitmap face glyph scale)
-          (picture-bitmap face glyph pixels-per-em scale)))))
+  ;; Held until the bitmap is copied out: the face and its glyph slot are shared by every size.
+  (pango:with-text-lock
+    (posix:with-traps-masked
+      (let* ((pixels-per-em (* scale (pango:run-font-size (pango:run-font-record run-font))))
+             (face (pango:run-font-ft-face run-font pixels-per-em)))
+        (if (pango:face-scalable-p face)
+            (outline-bitmap face glyph scale)
+            (picture-bitmap face glyph pixels-per-em scale))))))
