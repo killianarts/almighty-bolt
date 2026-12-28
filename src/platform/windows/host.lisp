@@ -240,6 +240,11 @@ scale text must be drawn at)."
     (when (and (null (host:open-hosts)) (host:may-stop-p))
       (win32:post-quit-message))))
 
+(defmethod host:end-text-composition ((host win-host))
+  (let ((window (win-host-window host)))
+    (when window
+      (window:end-composition window))))
+
 (defmethod host:close-host-window ((host win-host))
   (window:close-window (win-host-window host)))
 
