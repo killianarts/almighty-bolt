@@ -192,7 +192,8 @@ return the names of their families; an error if there is no such file (see LOAD-
   ((operation :initarg :operation :reader no-platform-operation))
   (:report (lambda (condition stream)
              (format stream "~(~a~) needs a platform, and almighty-bolt has none for ~a yet: its ~
-                             windows, text and images are for macOS and Windows."
+                             windows are for macOS and Windows, and its text and images ~
+                             also for Linux."
                      (no-platform-operation condition) (software-type)))))
 
 (defun platform (operation)

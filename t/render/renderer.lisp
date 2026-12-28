@@ -10,6 +10,10 @@
                     #+win32 (#:renderer #:almighty-bolt/render/d3d11/renderer)
                     #+win32 (#:image-atlas #:almighty-bolt/render/d3d11/image-atlas)
                     #+win32 (#:image-file #:almighty-bolt/platform/windows/wic)
+                    #+linux (#:device #:almighty-bolt/render/gl/device)
+                    #+linux (#:renderer #:almighty-bolt/render/gl/renderer)
+                    #+linux (#:image-atlas #:almighty-bolt/render/gl/image-atlas)
+                    #+linux (#:image-file #:almighty-bolt/platform/linux/image-file)
                     (#:dl #:almighty-bolt/display-list)
                     (#:image #:almighty-bolt/image)
                     (#:png #:almighty-bolt/machine/png)))
@@ -17,10 +21,10 @@
 (in-package #:almighty-bolt/t/render/renderer)
 
 ;;; These draw with the GPU into an off-screen texture and read the pixels back, so they need a
-;;; GPU but no window: Metal's on macOS, and Direct3D 11's WARP on Windows (its renderer in software,
-;;; which every Windows has and which draws the same pixels on every machine). The same tests run on
-;;; both, so the two renderers draw the same pixels. Most check exact pixels worked out by hand; one
-;;; compares with a golden image.
+;;; GPU but no window: Metal's on macOS, Direct3D 11's WARP on Windows, and OpenGL's llvmpipe on
+;;; Linux (both renderers in software, which every such system has and which draw the same pixels on
+;;; every machine). The same tests run on all, so the renderers draw the same pixels. Most check
+;;; exact pixels worked out by hand; one compares with a golden image.
 
 (defparameter *clear* '(0.1d0 0.1d0 0.15d0 1d0)
   "The background: 26, 26, 38 as bytes.")
@@ -70,6 +74,32 @@
 
   (defun draw (renderer display-list target width height scale)
     (renderer:render-display-list renderer display-list (device:offscreen-target-view target)
+                                  (round (* width scale)) (round (* height scale)) width height scale
+                                  :clear-color *clear*))
+
+  (defun target-pixels (device target)
+    (device:read-pixels device target))
+
+  (defun release-target (target)
+    (device:release-offscreen-target target)))
+
+#+linux
+(progn
+  (defvar *device* nil "The llvmpipe device the tests draw with, a debug context.")
+
+  (defmacro with-renderer ((device renderer &key (capacity 1024)) &body body)
+    ;; The debug context must find nothing wrong with what the renderer does.
+    `(let* ((,device (or *device* (setf *device* (device:make-device :driver :software :debug t))))
+            (,renderer (renderer:make-renderer ,device :capacity ,capacity)))
+       (unwind-protect (let ((,device ,device) (,renderer ,renderer)) ,@body)
+         (renderer:release-renderer ,renderer)
+         (assert-eql 0 (device:report-debug-messages ,device)))))
+
+  (defun make-target (device width height)
+    (device:make-offscreen-target device width height))
+
+  (defun draw (renderer display-list target width height scale)
+    (renderer:render-display-list renderer display-list (device:offscreen-target-framebuffer target)
                                   (round (* width scale)) (round (* height scale)) width height scale
                                   :clear-color *clear*))
 

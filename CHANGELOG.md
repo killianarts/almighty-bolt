@@ -14,6 +14,8 @@ are not listed.
 
 ### Added
 
+- The first part of Linux support, on ARM64 and x86-64: the library loads there, measures and draws text with Pango and FreeType, reads images with gdk-pixbuf, and draws off screen with OpenGL 3.3, so that apps can be tested on Linux. There are no windows yet ([notes](docs/releases/dev.md#linux-without-windows-yet)).
+
 ### Changed
 
 ### Deprecated

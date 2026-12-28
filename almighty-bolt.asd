@@ -73,11 +73,18 @@
                    (:file "clipboard")
                    (:file "wic")
                    (:file "file-dialog")
-                   (:file "uia")))))
+                   (:file "uia")))
+                 (:module "linux"
+                  :serial t
+                  :if-feature :linux
+                  :components
+                  ((:file "posix")
+                   (:file "image-file")))))
                (:module "text"
                 :serial t
                 :components
                 ((:file "utf16")
+                 (:file "utf8")
                  (:file "common")
                  (:file "core-foundation" :if-feature :darwin)
                  (:file "font" :if-feature :darwin)
@@ -90,6 +97,14 @@
                   ((:file "dwrite")
                    (:file "font")
                    (:file "line")
+                   (:file "glyph-raster")))
+                 (:module "pango"
+                  :serial t
+                  :if-feature :linux
+                  :components
+                  ((:file "pango")
+                   (:file "font")
+                   (:file "line")
                    (:file "glyph-raster")))))
                (:module "render"
                 :serial t
@@ -98,6 +113,15 @@
                  (:file "shader-math")
                  (:file "atlas")
                  (:file "image-file" :if-feature :darwin)
+                 (:module "gl"
+                  :serial t
+                  :if-feature :linux
+                  :components
+                  ((:file "device")
+                   (:file "rect-pipeline")
+                   (:file "glyph-atlas")
+                   (:file "image-atlas")
+                   (:file "renderer")))
                  (:module "d3d11"
                   :serial t
                   :if-feature :win32
@@ -129,6 +153,11 @@
                (:module "windows-host"
                 :pathname "platform/windows"
                 :if-feature :win32
+                :components
+                ((:file "host")))
+               (:module "linux-host"
+                :pathname "platform/linux"
+                :if-feature :linux
                 :components
                 ((:file "host")))
                (:file "package")

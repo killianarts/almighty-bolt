@@ -7,7 +7,10 @@
                     #+darwin (#:renderer #:almighty-bolt/render/metal/renderer)
                     #+win32 (#:font #:almighty-bolt/text/directwrite/font)
                     #+win32 (#:line #:almighty-bolt/text/directwrite/line)
-                    #+win32 (#:renderer #:almighty-bolt/render/d3d11/renderer))
+                    #+win32 (#:renderer #:almighty-bolt/render/d3d11/renderer)
+                    #+linux (#:font #:almighty-bolt/text/pango/font)
+                    #+linux (#:line #:almighty-bolt/text/pango/line)
+                    #+linux (#:renderer #:almighty-bolt/render/gl/renderer))
   (:export #:render-context
            #:render-context-renderer
            #:render-context-fonts))
@@ -15,7 +18,7 @@
 (in-package #:almighty-bolt/render/host-context)
 
 ;;; Shared host drawing context: font cache, text measurement/shaping and glyph emission, shared
-;;; between the macOS and Windows hosts.
+;;; between the macOS, Windows and Linux hosts.
 
 (defstruct (render-context (:include app-instance:context)
                            (:constructor nil)
@@ -23,7 +26,7 @@
   (renderer nil :read-only t)
   (fonts (make-hash-table :test 'equal) :read-only t))
 
-#+(or darwin win32)
+#+(or darwin win32 linux)
 (progn
   (defmethod app-instance:context-font ((context render-context) name size &optional weight tracking)
     (let ((fonts (render-context-fonts context))

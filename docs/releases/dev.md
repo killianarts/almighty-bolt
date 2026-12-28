@@ -18,21 +18,19 @@ See [Upgrading to X.Y](../upgrading.md) if you are moving from X.(Y-1).
 
 ## Platform and compatibility
 
-- Supported OSes and GPU APIs.
-- Supported SBCL (and Coalton) versions.
+- **Linux (new, no windows yet):** OpenGL 3.3 Core through EGL, Pango and gdk-pixbuf. Tested on
+  Ubuntu 26.04 on ARM64, in a virtual machine, with SBCL 2.6.0 and Mesa's software renderer. x86-64
+  and a GPU have not been tried.
 
 ## What's new in X.Y
 
-### Major feature name
+### Linux, without windows yet
 
-What it lets you do, in a sentence or two, and the problem it replaces.
-
-```lisp
-(example)
-```
-
-What the example does or returns. List the new options if there are several.
-Links to reference documentation: [`symbol`](../reference/page.md#symbol).
+The library now loads on Linux, and everything that needs no window works: text is measured, broken
+into lines and drawn (Pango, FreeType, Fontconfig), images and font files are loaded, and frames are
+drawn off screen (OpenGL). An app can be tested there with no display, and its frames are drawn by the
+same commands as on macOS and Windows. `open-app` and `run-app` signal an error that says there are
+no windows yet. See [On Linux](../reference.md#on-linux) for the packages it needs.
 
 ### Minor features
 

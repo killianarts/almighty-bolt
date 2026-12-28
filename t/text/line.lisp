@@ -7,45 +7,59 @@
                     #+win32 (#:font #:almighty-bolt/text/directwrite/font)
                     #+win32 (#:line #:almighty-bolt/text/directwrite/line)
                     #+win32 (#:windows-host #:almighty-bolt/platform/windows/host)
+                    #+linux (#:font #:almighty-bolt/text/pango/font)
+                    #+linux (#:line #:almighty-bolt/text/pango/line)
+                    #+linux (#:linux-host #:almighty-bolt/platform/linux/host)
                     (#:core #:almighty-bolt/internals)))
 
 (in-package #:almighty-bolt/t/text/line)
 
-;;; The text engine through the measurement API: Core Text on macOS, DirectWrite on Windows, the
-;;; same tests for both. They use fonts that ship with the system (each platform's below), and
-;;; compare widths with each other and with bounds rather than with exact numbers, which change a
-;;; little between operating system versions.
+;;; The text engine through the measurement API: Core Text on macOS, DirectWrite on Windows, Pango
+;;; on Linux, the same tests for all. They use fonts that ship with the system (each platform's
+;;; below), and compare widths with each other and with bounds rather than with exact numbers, which
+;;; change a little between operating system versions. A Linux distribution does not fix which fonts
+;;; it has: these need Liberation, DejaVu, Noto Sans CJK and Lato (Debian's and Ubuntu's
+;;; fonts-liberation, fonts-dejavu-core, fonts-noto-cjk and fonts-lato).
 
 ;;; --- what differs between the platforms: their fonts, and how a text engine is called ---
 
-(defparameter *sans* #+darwin "Helvetica" #-darwin "Arial"
+(defparameter *sans* #+darwin "Helvetica" #+win32 "Arial" #+linux "Liberation Sans"
   "A proportional font every machine of the platform has.")
 
-(defparameter *mono* #+darwin "Menlo" #-darwin "Consolas"
+(defparameter *mono* #+darwin "Menlo" #+win32 "Consolas" #+linux "DejaVu Sans Mono"
   "A monospaced one.")
 
-(defparameter *family-of-weights* #+darwin "Helvetica Neue" #-darwin "Segoe UI"
+(defparameter *family-of-weights* #+darwin "Helvetica Neue" #+win32 "Segoe UI" #+linux "Lato"
   "A family with faces of several weights.")
 
 (defparameter *faces-by-weight*
   ;; What each weight asked of *FAMILY-OF-WEIGHTS* gives: by name and by number the face of that
   ;; weight, and between two the nearer. Helvetica Neue's black face is condensed, and one as narrow
   ;; is not what was asked for, so its heaviest as wide as the regular is its bold. Segoe UI's
-  ;; medium would be 500, which it has not: 400 and 600 are as near, and the lighter is taken.
+  ;; medium would be 500, which it has not: 400 and 600 are as near, and the lighter is taken. Lato
+  ;; has a face of each weight here.
   #+darwin '((:regular "HelveticaNeue") (400 "HelveticaNeue") (:light "HelveticaNeue-Light")
              (300 "HelveticaNeue-Light") (:medium "HelveticaNeue-Medium") (500 "HelveticaNeue-Medium")
              (:bold "HelveticaNeue-Bold") (700 "HelveticaNeue-Bold") (:black "HelveticaNeue-Bold")
              (520 "HelveticaNeue-Medium") (680 "HelveticaNeue-Bold"))
-  #-darwin '((:regular "SegoeUI") (400 "SegoeUI") (:light "SegoeUI-Light") (300 "SegoeUI-Light")
+  #+win32 '((:regular "SegoeUI") (400 "SegoeUI") (:light "SegoeUI-Light") (300 "SegoeUI-Light")
              (:medium "SegoeUI") (500 "SegoeUI") (600 "SegoeUI-Semibold") (:bold "SegoeUI-Bold")
-             (700 "SegoeUI-Bold") (:black "SegoeUIBlack") (520 "SegoeUI-Semibold") (680 "SegoeUI-Bold")))
+             (700 "SegoeUI-Bold") (:black "SegoeUIBlack") (520 "SegoeUI-Semibold") (680 "SegoeUI-Bold"))
+  #+linux '((:regular "Lato-Regular") (400 "Lato-Regular") (:light "Lato-Light") (300 "Lato-Light")
+            (:medium "Lato-Medium") (500 "Lato-Medium") (:bold "Lato-Bold") (700 "Lato-Bold")
+            (:black "Lato-Black") (520 "Lato-Medium") (680 "Lato-Bold")))
 
 (defparameter *system-faces*
   ;; The faces of "System" at 400 and 700, and a name that is not the system's font asked for by
   ;; its own name: San Francisco has none Core Text knows (it gives Helvetica for "SF Pro"), and
-  ;; Windows's is the message font, Segoe UI, not Windows 11's Segoe UI Variable.
+  ;; Windows's is the message font, Segoe UI, not Windows 11's Segoe UI Variable. On Linux the
+  ;; system's font is the one Fontconfig gives for "sans-serif", which each distribution chooses.
   #+darwin '(".SFNS-Regular" ".SFNS-Bold" "SF Pro")
-  #-darwin '("SegoeUI" "SegoeUI-Bold" "Segoe UI Variable Text"))
+  #+win32 '("SegoeUI" "SegoeUI-Bold" "Segoe UI Variable Text")
+  #+linux (flet ((fontconfigs (pattern)
+                   (uiop:run-program (list "fc-match" "-f" "%{postscriptname}" pattern)
+                                     :output :string)))
+            (list (fontconfigs "sans-serif") (fontconfigs "sans-serif:bold") "Liberation Serif")))
 
 (defmacro with-text-engine (&body body)
   "Run BODY as the text engine is called: on macOS with the floating-point traps masked and in an
@@ -56,12 +70,14 @@ autorelease pool."
 (defun font-object (font)
   "What the system makes of FONT: two fonts are two of these."
   #+darwin (font:font-ct-font font)
-  #-darwin (font:font-format font))
+  #+win32 (font:font-format font)
+  #+linux (font:font-description font))
 
 (defun make-window-context ()
   "The context of a host, with no window, whose fonts are the text engine's."
   #+darwin (macos-host:make-mac-context :width 100f0 :height 100f0 :scale 1f0)
-  #-darwin (windows-host:make-win-context :width 100f0 :height 100f0 :scale 1f0))
+  #+win32 (windows-host:make-win-context :width 100f0 :height 100f0 :scale 1f0)
+  #+linux (linux-host:make-linux-context :width 100f0 :height 100f0 :scale 1f0))
 
 (defmacro with-fonts ((sans mono) &body body)
   `(with-text-engine
@@ -328,6 +344,38 @@ autorelease pool."
         (dotimes (i 200) (line:get-line sans (format nil "row ~d" i)))
         (assert-true (eq mine (line:get-line mono "mine")))))))
 
+;;; --- font files ---
+
+(defun font-fixture ()
+  "A font file that no system has installed, its family and its face's name: DejaVu Sans Mono's
+oblique face (free to copy, its licence beside it), which neither macOS nor Windows has. Linux often
+has it, so there the file is a copy whose names say BoltVu where they said DejaVu."
+  (let ((file (asdf:system-relative-pathname "almighty-bolt/tests"
+                                             "t/fixtures/fonts/DejaVuSansMono-Oblique.ttf")))
+    #-linux (values file "DejaVu Sans Mono" "DejaVuSansMono-Oblique")
+    #+linux (let ((bytes (with-open-file (in file :element-type '(unsigned-byte 8))
+                           (let ((all (make-array (file-length in) :element-type '(unsigned-byte 8))))
+                             (read-sequence all in)
+                             all)))
+                  (copy (uiop:tmpize-pathname (merge-pathnames "boltvu.ttf" (uiop:temporary-directory)))))
+              ;; The names are there as one byte a character, and as two (UTF-16, high byte first).
+              (flet ((rename (old new)
+                       (loop :for at := (search old bytes) :then (search old bytes :start2 (1+ at))
+                             :while at
+                             :do (replace bytes new :start1 at))))
+                (rename (map 'vector #'char-code "DejaVu") (map 'vector #'char-code "BoltVu"))
+                (rename (utf-16 "DejaVu") (utf-16 "BoltVu")))
+              (with-open-file (out copy :direction :output :if-exists :supersede
+                                        :element-type '(unsigned-byte 8))
+                (write-sequence bytes out))
+              (values copy "BoltVu Sans Mono" "BoltVuSansMono-Oblique"))))
+
+#+linux
+(defun utf-16 (string)
+  (coerce (loop :for character :across string
+                :append (list 0 (char-code character)))
+          'vector))
+
 ;;; --- allocation ---
 ;;;
 ;;; The loops are functions compiled with this file: lisp-unit2 evaluates test
@@ -434,21 +482,18 @@ autorelease pool."
         (assert-eql 2f0 (font:font-tracking (font :medium 2)))))))
 
 (define-test a-font-file-is-loaded-and-its-fonts-asked-for-by-name ()
-  ;; DejaVu Sans Mono's oblique face (free to copy, its licence beside it), which neither macOS nor
-  ;; Windows has: a family with no upright face.
+  ;; A family with no upright face, which the system does not have (see FONT-FIXTURE).
   (with-text-engine
-    (let ((file (asdf:system-relative-pathname "almighty-bolt/tests"
-                                               "t/fixtures/fonts/DejaVuSansMono-Oblique.ttf")))
-      (flet ((face () (font:font-face-name (font:make-font "DejaVu Sans Mono" 14))))
+    (multiple-value-bind (file family name) (font-fixture)
+      (flet ((face () (font:font-face-name (font:make-font family 14))))
         ;; Unless it was loaded before (the process keeps it), the system has none of that name.
-        (unless (equal "DejaVuSansMono-Oblique" (face))
-          (assert-false (search "DejaVu" (face))))
-        (assert-equal '("DejaVu Sans Mono") (font:load-font-file file))
-        (assert-equal "DejaVuSansMono-Oblique" (face))
+        (unless (equal name (face))
+          (assert-false (search (subseq family 0 6) (face))))
+        (assert-equal (list family) (font:load-font-file file))
+        (assert-equal name (face))
         ;; Loaded again: no complaint. A weight asked of a family with no upright face is the face
         ;; it has.
-        (assert-equal '("DejaVu Sans Mono") (font:load-font-file file))
-        (assert-equal "DejaVuSansMono-Oblique"
-                      (font:font-face-name (font:make-font "DejaVu Sans Mono" 14 :bold)))
+        (assert-equal (list family) (font:load-font-file file))
+        (assert-equal name (font:font-face-name (font:make-font family 14 :bold)))
         ;; A file that is not there says so.
         (assert-error 'error (font:load-font-file "/no/such/font.ttf"))))))

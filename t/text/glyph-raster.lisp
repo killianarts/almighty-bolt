@@ -6,15 +6,19 @@
                     #+darwin (#:raster #:almighty-bolt/text/glyph-raster)
                     #+win32 (#:font #:almighty-bolt/text/directwrite/font)
                     #+win32 (#:line #:almighty-bolt/text/directwrite/line)
-                    #+win32 (#:raster #:almighty-bolt/text/directwrite/glyph-raster)))
+                    #+win32 (#:raster #:almighty-bolt/text/directwrite/glyph-raster)
+                    #+linux (#:font #:almighty-bolt/text/pango/font)
+                    #+linux (#:line #:almighty-bolt/text/pango/line)
+                    #+linux (#:raster #:almighty-bolt/text/pango/glyph-raster)))
 
 (in-package #:almighty-bolt/t/text/glyph-raster)
 
-;;; Drawing a glyph into a coverage bitmap, with Core Graphics on macOS and DirectWrite on Windows.
+;;; Drawing a glyph into a coverage bitmap, with Core Graphics on macOS, DirectWrite on Windows and
+;;; FreeType on Linux.
 
 (defmacro with-glyph ((bitmap text scale) &body body)
   "Bind BITMAP to the rasterization of the first glyph of TEXT in a sans-serif font of 20 points
-(Helvetica on macOS, Arial on Windows) at SCALE."
+(Helvetica on macOS, Arial on Windows, Liberation Sans, which stands for it, on Linux) at SCALE."
   `(#+darwin objc:with-masked-float-traps #-darwin progn
     (#+darwin objc:with-autorelease-pool #-darwin progn
        (let* ((font (font:make-font #+darwin "Helvetica" #-darwin "Arial" 20))

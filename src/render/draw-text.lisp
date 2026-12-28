@@ -4,14 +4,16 @@
                     #+darwin (#:atlas #:almighty-bolt/render/metal/glyph-atlas)
                     #+win32 (#:line #:almighty-bolt/text/directwrite/line)
                     #+win32 (#:atlas #:almighty-bolt/render/d3d11/glyph-atlas)
+                    #+linux (#:line #:almighty-bolt/text/pango/line)
+                    #+linux (#:atlas #:almighty-bolt/render/gl/glyph-atlas)
                     (#:dl #:almighty-bolt/display-list))
   (:export #:push-line))
 
 (in-package #:almighty-bolt/render/draw-text)
 
-;;; Turn a shaped line into glyph commands: one file for both platforms, whose text engines' lines
-;;; (Core Text's and DirectWrite's) and renderers' glyph atlases (Metal's and Direct3D's) have the
-;;; same API.
+;;; Turn a shaped line into glyph commands: one file for every platform, whose text engines' lines
+;;; (Core Text's, DirectWrite's and Pango's) and renderers' glyph atlases (Metal's, Direct3D's and
+;;; OpenGL's) have the same API.
 
 (defun ensure-line-atlas-indices (atlas line)
   "Return the cached array of glyph indices in ATLAS for LINE, populating it if ATLAS or its

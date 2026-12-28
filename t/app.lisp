@@ -28,6 +28,13 @@
                     #+darwin (#:window #:almighty-bolt/platform/macos/window)
                     #+darwin (#:view #:almighty-bolt/platform/macos/view)
                     #+darwin (#:a11y #:almighty-bolt/platform/macos/accessibility)
+                    ;; A Linux host draws with no window, so the tests that draw through a host run
+                    ;; there too (#+(or darwin linux)).
+                    #+linux (#:linux-host #:almighty-bolt/platform/linux/host)
+                    #+linux (#:device #:almighty-bolt/render/gl/device)
+                    #+linux (#:renderer #:almighty-bolt/render/gl/renderer)
+                    #+linux (#:atlas #:almighty-bolt/render/gl/glyph-atlas)
+                    #+linux (#:image-atlas #:almighty-bolt/render/gl/image-atlas)
                     #+win32 (#:uia #:almighty-bolt/platform/windows/uia)
                     #+win32 (#:com #:almighty-bolt/platform/windows/com)
                     (#:screen-reader #:almighty-bolt/screen-reader)))
@@ -38,6 +45,22 @@
 ;;; made as the host makes them, shown, clicked, typed into and made again. Events in, what is shown
 ;;; out (the text is read back from the display list, in which the fake context draws a character as
 ;;; a command whose parameter is its code).
+
+;;; --- what a test that draws through a host needs of the platform ---
+
+#+(or darwin linux)
+(defmacro with-drawing (&body body)
+  "Run BODY as the platform's drawing code is called: on macOS with the floating-point traps masked
+and in an autorelease pool."
+  #+darwin `(objc:with-masked-float-traps (objc:with-autorelease-pool ,@body))
+  #+linux `(progn ,@body))
+
+#+(or darwin linux)
+(defun make-drawing-host (&rest arguments)
+  "A host with no window, on the default device, given the platform's MAKE-HOST's keyword ARGUMENTS."
+  (apply #+darwin #'macos-host:make-host #+linux #'linux-host:make-host
+         (make-instance 'core:app-instance) (device:default-device)
+         (append #+darwin (list target:+pixel-format-bgra8-unorm+) arguments)))
 
 (define-test the-counter-shows-its-count-and-counts-clicks ()
   (let ((screen (show 'counter:make-counter)))
@@ -2699,32 +2722,30 @@ and another live label that comes with the first press."
 
 (defparameter *label-theme* :almighty-dark)
 
-#+darwin
+#+(or darwin linux)
 
 (define-test a-theme-with-another-font-lays-its-text-out-again ()
   ;; With the real text engine (the fake one measures every font alike): only the font's name
   ;; changes, so nothing but the theme says that the label is not as wide as it was.
   (define-theme :test-courier (:base :almighty-dark) :font-name "Courier")
-  (objc:with-masked-float-traps
-    (objc:with-autorelease-pool
-      (let* ((host (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
-                                   target:+pixel-format-bgra8-unorm+ :capacity 1024 :scale 2))
-             (context (host:host-context host))
-             (instance (core:with-kept-state ((core:make-kept-state))
-                        (app:make-app-instance
+  (with-drawing
+    (let* ((host (make-drawing-host :capacity 1024 :scale 2))
+           (context (host:host-context host))
+           (instance (core:with-kept-state ((core:make-kept-state))
+                      (app:make-app-instance
+                       (lambda ()
                          (lambda ()
-                           (lambda ()
-                             (with-theme (*label-theme*)
-                               (label "iiiiiiii" :id :word)))))))
-             (list (core:make-display-list :capacity 4096)))
-        (setf (core:context-width context) 360f0
-              (core:context-height context) 320f0)
-        (flet ((width ()
-                 (core:settle-frame instance context list)
-                 (nth-value 2 (core:lookup-target instance :word))))
-          (let* ((*label-theme* :almighty-dark) (narrow (width))
-                 (*label-theme* :test-courier) (wide (width)))
-            (assert-true (> wide (* 1.5 narrow)) narrow wide)))))))
+                           (with-theme (*label-theme*)
+                             (label "iiiiiiii" :id :word)))))))
+           (list (core:make-display-list :capacity 4096)))
+      (setf (core:context-width context) 360f0
+            (core:context-height context) 320f0)
+      (flet ((width ()
+               (core:settle-frame instance context list)
+               (nth-value 2 (core:lookup-target instance :word))))
+        (let* ((*label-theme* :almighty-dark) (narrow (width))
+               (*label-theme* :test-courier) (wide (width)))
+          (assert-true (> wide (* 1.5 narrow)) narrow wide))))))
 
 ;;; --- styles ---
 
@@ -3158,7 +3179,7 @@ the theme's.")
       (with-theme ((make-theme :base :almighty-dark :font-size *typed-size*))
         (paragraph "The quick brown fox jumps over the lazy dog, 0123456789." :id :typed)))))
 
-#+darwin
+#+(or darwin linux)
 
 (defun draw-on-host (host instance)
   "Build a frame of INSTANCE on HOST and draw it into a texture of its own; its pixels."
@@ -3168,44 +3189,44 @@ the theme's.")
           (core:context-height context) 240f0
           (core:context-scale context) 2f0)
     (core:settle-frame instance context list)
-    (let ((target (target:make-offscreen-target (device:default-device) 720 480)))
-      (renderer:render-display-list (host:host-renderer host) list
-                                    (target:offscreen-target-descriptor target) 0 360f0 240f0 2f0)
-      (renderer:wait-for-last-frame (host:host-renderer host))
-      (target:read-pixels target))))
+    #+darwin (let ((target (target:make-offscreen-target (device:default-device) 720 480)))
+               (renderer:render-display-list (host:host-renderer host) list
+                                             (target:offscreen-target-descriptor target) 0 360f0 240f0 2f0)
+               (renderer:wait-for-last-frame (host:host-renderer host))
+               (target:read-pixels target))
+    ;; As the host's screenshots are taken.
+    #+linux (nth-value 2 (host:frame-pixels host))))
 
-#+darwin
+#+(or darwin linux)
 
 (define-test an-atlas-that-fills-up-starts-again-and-draws-the-same ()
   ;; A small atlas, so that a few sizes fill it, as each letter of a long font name typed into the
   ;; theme designer did: every one is a new font, whose glyphs are rasterized again.
-  (objc:with-masked-float-traps
-    (objc:with-autorelease-pool
-      (flet ((app ()
-               (core:with-kept-state ((core:make-kept-state))
-                 (app:make-app-instance 'make-many-sizes)))
-             (host (atlas-size)
-               (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
-                               target:+pixel-format-bgra8-unorm+ :capacity 8192 :scale 2
-                                                                 :atlas-size atlas-size)))
-        (let* ((small (host 384))
-               (glyphs (renderer:renderer-atlas (host:host-renderer small)))
-               (instance (app))
-               (emptied 0))
-          (loop :for size :from 8 :to 26
-                :do (let ((before (atlas:glyph-atlas-count glyphs))
-                          (*typed-size* size))
-                      (draw-on-host small instance)
-                      (when (< (atlas:glyph-atlas-count glyphs) before)
-                        (incf emptied))))
-          ;; It filled up and started again, more than once; the steady words, painted in the first
-          ;; frame and kept, were painted again each time, with the glyphs as they are now.
-          (assert-true (>= emptied 2) emptied)
-          (let ((*typed-size* 18))
-            (let ((after (draw-on-host small instance))
-                  (fresh (draw-on-host (host 1024) (app))))
-              (assert-true (some #'plusp after))
-              (assert-true (equalp fresh after)))))))))
+  (with-drawing
+    (flet ((app ()
+             (core:with-kept-state ((core:make-kept-state))
+               (app:make-app-instance 'make-many-sizes)))
+           (host (atlas-size)
+             (make-drawing-host :capacity 8192 :scale 2
+                                 :atlas-size atlas-size)))
+      (let* ((small (host 384))
+             (glyphs (renderer:renderer-atlas (host:host-renderer small)))
+             (instance (app))
+             (emptied 0))
+        (loop :for size :from 8 :to 26
+              :do (let ((before (atlas:glyph-atlas-count glyphs))
+                        (*typed-size* size))
+                    (draw-on-host small instance)
+                    (when (< (atlas:glyph-atlas-count glyphs) before)
+                      (incf emptied))))
+        ;; It filled up and started again, more than once; the steady words, painted in the first
+        ;; frame and kept, were painted again each time, with the glyphs as they are now.
+        (assert-true (>= emptied 2) emptied)
+        (let ((*typed-size* 18))
+          (let ((after (draw-on-host small instance))
+                (fresh (draw-on-host (host 1024) (app))))
+            (assert-true (some #'plusp after))
+            (assert-true (equalp fresh after))))))))
 
 ;;; --- selecting text with the pointer ---
 
@@ -6046,32 +6067,32 @@ rectangle that is its rectangle."
                                 #x00ff00ff))
                     (image-commands screen)))))
 
-#+darwin
+#+(or darwin linux)
 
 (define-test an-image-drawn-in-a-window-starts-on-a-whole-pixel ()
   ;; As a glyph does, so that at its own size it is its pixels one for one: at two pixels a point,
   ;; a quarter point is rounded to a half, and its size is kept. An image drawn twice is copied to
   ;; the GPU once.
-  (objc:with-masked-float-traps
-    (objc:with-autorelease-pool
-      (let* ((host (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
-                                   target:+pixel-format-bgra8-unorm+ :capacity 16 :scale 2))
-             (list (core:make-display-list :capacity 4)))
-        (core:context-push-image (host:host-context host) list *photo* 10.3 7.2 4 2)
-        (assert-equal '(10.5 7.0 4.0 2.0)
-                      (list (core:display-list-x list 0) (core:display-list-y list 0)
-                            (core:display-list-width list 0) (core:display-list-height list 0)))
-        (core:context-push-image (host:host-context host) list *photo* 10.3 7.2 4 2)
-        (assert-equal 1 (image-atlas:image-atlas-count
-                         (renderer:renderer-images (host:host-renderer host))))
-        (assert-eql (core:display-list-parameter list 0) (core:display-list-parameter list 1))
-        ;; Untinted, its colour is white at its opacity; tinted, the tint.
-        (assert-eql #xffffffff (core:display-list-color list 0))
-        (core:context-push-image (host:host-context host) list *photo* 0 0 4 2 :opacity 0.5)
-        (core:context-push-image (host:host-context host) list *icon* 0 0 4 4 :tint #x00ff00ff)
-        (assert-equal (list core:+command-image+ #xffffff80 core:+command-image-tinted+ #x00ff00ff)
-                      (list (core:display-list-kind list 2) (core:display-list-color list 2)
-                            (core:display-list-kind list 3) (core:display-list-color list 3)))))))
+  (with-drawing
+    (let* ((host (make-drawing-host :capacity 16 :scale 2))
+           (list (core:make-display-list :capacity 4)))
+      ;; The window's scale, which a frame sets: Windows and Linux round by it.
+      (setf (core:context-scale (host:host-context host)) 2f0)
+      (core:context-push-image (host:host-context host) list *photo* 10.3 7.2 4 2)
+      (assert-equal '(10.5 7.0 4.0 2.0)
+                    (list (core:display-list-x list 0) (core:display-list-y list 0)
+                          (core:display-list-width list 0) (core:display-list-height list 0)))
+      (core:context-push-image (host:host-context host) list *photo* 10.3 7.2 4 2)
+      (assert-equal 1 (image-atlas:image-atlas-count
+                       (renderer:renderer-images (host:host-renderer host))))
+      (assert-eql (core:display-list-parameter list 0) (core:display-list-parameter list 1))
+      ;; Untinted, its colour is white at its opacity; tinted, the tint.
+      (assert-eql #xffffffff (core:display-list-color list 0))
+      (core:context-push-image (host:host-context host) list *photo* 0 0 4 2 :opacity 0.5)
+      (core:context-push-image (host:host-context host) list *icon* 0 0 4 4 :tint #x00ff00ff)
+      (assert-equal (list core:+command-image+ #xffffff80 core:+command-image-tinted+ #x00ff00ff)
+                    (list (core:display-list-kind list 2) (core:display-list-color list 2)
+                          (core:display-list-kind list 3) (core:display-list-color list 3))))))
 
 (defun make-read-images ()
   (lambda ()
@@ -6124,37 +6145,35 @@ rectangle that is its rectangle."
       (loop :for i :from 0 :below 3
             :do (image (nth (mod (+ *first-image* i) (length *images*)) *images*) :id i)))))
 
-#+darwin
+#+(or darwin linux)
 
 (define-test an-image-atlas-that-fills-up-starts-again-and-draws-the-same ()
   ;; An image atlas that holds nine of the images (three rows of three), and frames that show three new ones at a time: it fills up and is emptied, and the
   ;; image painted in the first frame and kept is copied in again. The last frame is what a host
   ;; with room for all of them draws.
-  (objc:with-masked-float-traps
-    (objc:with-autorelease-pool
-      (flet ((app ()
-               (core:with-kept-state ((core:make-kept-state))
-                 (app:make-app-instance 'make-many-images)))
-             (host (image-atlas-size)
-               (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
-                               target:+pixel-format-bgra8-unorm+ :capacity 8192 :scale 2
-                                                                 :image-atlas-size image-atlas-size)))
-        (let* ((small (host 48))
-               (images (renderer:renderer-images (host:host-renderer small)))
-               (instance (app))
-               (emptied 0))
-          (loop :for first :from 0 :below 24 :by 3
-                :do (let ((before (image-atlas:image-atlas-count images))
-                          (*first-image* first))
-                      (draw-on-host small instance)
-                      (when (< (image-atlas:image-atlas-count images) before)
-                        (incf emptied))))
-          (assert-true (>= emptied 2) emptied)
-          (let ((*first-image* 6))
-            (let ((after (draw-on-host small instance))
-                  (fresh (draw-on-host (host 2048) (app))))
-              (assert-true (some #'plusp after))
-              (assert-true (equalp fresh after)))))))))
+  (with-drawing
+    (flet ((app ()
+             (core:with-kept-state ((core:make-kept-state))
+               (app:make-app-instance 'make-many-images)))
+           (host (image-atlas-size)
+             (make-drawing-host :capacity 8192 :scale 2
+                                 :image-atlas-size image-atlas-size)))
+      (let* ((small (host 48))
+             (images (renderer:renderer-images (host:host-renderer small)))
+             (instance (app))
+             (emptied 0))
+        (loop :for first :from 0 :below 24 :by 3
+              :do (let ((before (image-atlas:image-atlas-count images))
+                        (*first-image* first))
+                    (draw-on-host small instance)
+                    (when (< (image-atlas:image-atlas-count images) before)
+                      (incf emptied))))
+        (assert-true (>= emptied 2) emptied)
+        (let ((*first-image* 6))
+          (let ((after (draw-on-host small instance))
+                (fresh (draw-on-host (host 2048) (app))))
+            (assert-true (some #'plusp after))
+            (assert-true (equalp fresh after))))))))
 
 (defun make-inner-turned ()
   (lambda ()
@@ -6812,29 +6831,60 @@ compiler made can stay on its stack, where the garbage collector takes it to be 
     (setf *seen-window* (this-window))
     (label "Mine" :id :mine)))
 
-#+darwin
+#+(or darwin linux)
 
 (define-test an-app-names-its-own-window ()
   ;; The window a host draws in is the host, as OPEN-WINDOW returns it, so what the app sees in its
   ;; frame can be closed with CLOSE-WINDOW or put a window BESIDE it (the smoke check does both in
   ;; real windows). With no host, in a test's context, and outside a frame, there is none.
-  (objc:with-masked-float-traps
-    (objc:with-autorelease-pool
-      (let ((host (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
-                                  target:+pixel-format-bgra8-unorm+ :capacity 1024 :scale 2))
-            (instance (core:with-kept-state ((core:make-kept-state))
-                        (app:make-app-instance 'make-sees-its-window))))
-        (setf *seen-window* :unset)
-        (draw-on-host host instance)
-        (assert-eq host *seen-window*)
-        (let ((other (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
-                                     target:+pixel-format-bgra8-unorm+ :capacity 1024 :scale 2)))
-          (draw-on-host other instance)
-          (assert-eq other *seen-window*))
-        (setf *seen-window* :unset)
-        (show 'make-sees-its-window)
-        (assert-eq nil *seen-window*)
-        (assert-eq nil (this-window))))))
+  (with-drawing
+    (let ((host (make-drawing-host :capacity 1024 :scale 2))
+          (instance (core:with-kept-state ((core:make-kept-state))
+                      (app:make-app-instance 'make-sees-its-window))))
+      (setf *seen-window* :unset)
+      (draw-on-host host instance)
+      (assert-eq host *seen-window*)
+      (let ((other (make-drawing-host :capacity 1024 :scale 2)))
+        (draw-on-host other instance)
+        (assert-eq other *seen-window*))
+      (setf *seen-window* :unset)
+      (show 'make-sees-its-window)
+      (assert-eq nil *seen-window*)
+      (assert-eq nil (this-window)))))
+
+;;; --- the Linux host ---
+
+#+linux
+(defun make-photographed ()
+  (let ((photo (load-image (asdf:system-relative-pathname "almighty-bolt/tests"
+                                                          "t/fixtures/images/test-image@2x.png"))))
+    (lambda ()
+      (lambda ()
+        (column (:id :page)
+          (image photo :id :photo :width 40 :height 40)
+          (label "Under it" :id :caption))))))
+
+#+linux
+
+(define-test a-frame-run-by-the-linux-host-is-drawn-into-its-target-and-is-what-a-screenshot-shows ()
+  ;; The host's own frame, as the benchmarks run it: built, given a target, drawn. A screenshot is the
+  ;; same frame drawn again, and the image in it is from a file read by the platform.
+  (let* ((host (make-drawing-host :capacity 4096 :scale 2))
+         (device (device:default-device))
+         (target (device:make-offscreen-target device 720 480)))
+    (setf (linux-host:linux-host-offscreen host) target
+          (host:host-app host) (core:with-kept-state ((core:make-kept-state))
+                                 (app:make-app-instance 'make-photographed)))
+    (host:run-frame host 360f0 240f0 2f0)
+    (let ((drawn (device:read-pixels device target)))
+      (assert-eql (* 4 720 480) (length drawn))
+      (multiple-value-bind (width height pixels) (host:frame-pixels host)
+        (assert-equal '(720 480) (list width height))
+        (assert-true (equalp drawn pixels)))
+      ;; Something is drawn: not one colour all over.
+      (assert-true (loop :for i :from 0 :below (length drawn) :by 4
+                         :thereis (/= (aref drawn i) (aref drawn 0)))))
+    (device:release-offscreen-target target)))
 
 ;;; --- the inspector ---
 ;;;

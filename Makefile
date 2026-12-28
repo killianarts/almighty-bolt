@@ -11,7 +11,9 @@ SBCL_APP = sbcl $(HEAP) --noinform --disable-debugger --no-sysinit --no-userinit
 
 # vend stops on float-features naming a system only DotCL needs (dotcl-float).
 # The converter guide's remedy is to take it out of the vendored .asd and go on.
-VEND_GET = vend get || { sed -i '' 's/ (:feature :dotcl (:require :dotcl-float))//' vendored/float-features/float-features.asd && vend get; }
+# (sed -i.bak and not -i '', which BSD's sed takes and GNU's does not.)
+FLOAT_FEATURES = vendored/float-features/float-features.asd
+VEND_GET = vend get || { sed -i.bak 's/ (:feature :dotcl (:require :dotcl-float))//' $(FLOAT_FEATURES) && rm $(FLOAT_FEATURES).bak && vend get; }
 
 # What the library needs, and the design system that its examples, its designers and its tests are drawn
 # in, almighty-bolt-almighty: the checkout beside this one, if there is one, so that a change to it is

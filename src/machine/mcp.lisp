@@ -416,13 +416,19 @@ Anything on this machine that can connect can work the app."
                 (uiop:native-namestring (asdf:system-relative-pathname "almighty-bolt" "scripts/mcp-pipe.lisp"))))
       server)))
 
+;; A socket another thread is waiting on is shut down before it is closed: on Linux closing it alone
+;; neither wakes that thread nor tells the other end.
+(defun hang-up (socket)
+  (ignore-errors (sockets:socket-shutdown socket :direction :io))
+  (ignore-errors (sockets:socket-close socket)))
+
 (defun stop-mcp-server (&optional (server *server*))
   "Stop SERVER (the one that is running, by default): no new connections, and the ones open are closed."
   (when server
-    (ignore-errors (sockets:socket-close (mcp-server-socket server)))
+    (hang-up (mcp-server-socket server))
     (sb-thread:with-mutex ((mcp-server-lock server))
       (dolist (connection (mcp-server-connections server))
-        (ignore-errors (sockets:socket-close connection)))
+        (hang-up connection))
       (setf (mcp-server-connections server) '()))
     (when (eq server *server*)
       (setf *server* nil)))

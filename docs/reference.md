@@ -1152,6 +1152,26 @@ PC, have not been tried. Typing through an input method's own keys has not been
 tested: the window check drives Microsoft's Japanese IME through IMM32, as its
 keys would.
 
+## On Linux
+
+Linux is partly supported: what needs no window works, and there are no windows yet, so `open-app`
+and `run-app` signal an error. An app can be run with no display, as its tests run it, on ARM64 or
+x86-64.
+
+- **What it needs.** The shared libraries of EGL and OpenGL 3.3 (Mesa's, or a GPU driver's), Pango
+  with its FreeType backend, HarfBuzz, Fontconfig, FreeType, GObject, gdk-pixbuf and zlib. On Debian
+  and Ubuntu: `libegl1 libgl1 libegl-mesa0 libgl1-mesa-dri libpango-1.0-0 libpangoft2-1.0-0
+  libharfbuzz0b libfontconfig1 libfreetype6 libglib2.0-0 libgdk-pixbuf-2.0-0 zlib1g`. Nothing is
+  compiled.
+- **Fonts.** `"System"` is what Fontconfig gives for `sans-serif` and `"System Mono"` for
+  `monospace`, which each distribution chooses. `"Helvetica"`, `"Arial"`, `"Menlo"` and the other
+  names apps written on a Mac or on Windows use are given a font of the same widths or the same kind,
+  where one is installed.
+- **Its own tests** need the fonts `fonts-liberation`, `fonts-dejavu-core`, `fonts-noto-cjk` and
+  `fonts-lato`, and the `fc-match` command (`fontconfig`).
+
+It has been tested on Ubuntu 26.04 on ARM64, in a virtual machine, with Mesa's software renderer.
+
 ## Views
 
 A view is a piece of a window, from all of it down to a row of a list, made in the GUI designer

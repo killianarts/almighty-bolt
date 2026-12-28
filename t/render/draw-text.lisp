@@ -15,14 +15,21 @@
                     #+win32 (#:font #:almighty-bolt/text/directwrite/font)
                     #+win32 (#:line #:almighty-bolt/text/directwrite/line)
                     #+win32 (#:dwrite #:almighty-bolt/text/directwrite/dwrite)
+                    #+linux (#:posix #:almighty-bolt/platform/linux/posix)
+                    #+linux (#:device #:almighty-bolt/render/gl/device)
+                    #+linux (#:renderer #:almighty-bolt/render/gl/renderer)
+                    #+linux (#:atlas #:almighty-bolt/render/gl/glyph-atlas)
+                    #+linux (#:font #:almighty-bolt/text/pango/font)
+                    #+linux (#:line #:almighty-bolt/text/pango/line)
+                    #+linux (#:pango #:almighty-bolt/text/pango/pango)
                     (#:draw #:almighty-bolt/render/draw-text)
                     (#:dl #:almighty-bolt/display-list)))
 
 (in-package #:almighty-bolt/t/render/draw-text)
 
-;;; Text drawn through the whole path: the text engine shapes it (Core Text, or DirectWrite), the
-;;; glyphs are rasterized into the atlas, the display list holds one command per glyph, and the
-;;; renderer draws them (Metal, or Direct3D 11's WARP). The same tests for both. The checks are
+;;; Text drawn through the whole path: the text engine shapes it (Core Text, DirectWrite or Pango),
+;;; the glyphs are rasterized into the atlas, the display list holds one command per glyph, and the
+;;; renderer draws them (Metal, Direct3D 11's WARP, or OpenGL's llvmpipe). The same tests for all. The checks are
 ;;; against where the text was measured to be, and against where the system draws a glyph, not
 ;;; against exact pixels, which differ between versions of the systems.
 
@@ -139,6 +146,61 @@ a byte of coverage for each pixel, row by row from the top. The atlas is held to
              (dwrite:analysis-alpha analysis left top right bottom pixels pixel-width
                                     (+ left (* x +scale+)) (+ top (* baseline +scale+))))
         (com:release analysis))
+      pixels)))
+
+#+linux
+(progn
+  (defvar *device* nil "The llvmpipe device the tests draw with, a debug context.")
+
+  (defmacro with-text-scene ((device renderer font-var) &body body)
+    ;; The debug context must find nothing wrong with what the renderer does.
+    `(let* ((,device (or *device* (setf *device* (device:make-device :driver :software :debug t))))
+            (,renderer (renderer:make-renderer ,device :capacity 1024 :scale +scale+))
+            (,font-var (font:make-font "Liberation Sans" 24)))
+       (unwind-protect (let ((,device ,device) (,renderer ,renderer) (,font-var ,font-var))
+                         (declare (ignorable ,device ,renderer ,font-var))
+                         ,@body)
+         (renderer:release-renderer ,renderer)
+         (assert-eql 0 (device:report-debug-messages ,device)))))
+
+  (defun make-target (device width height)
+    (device:make-offscreen-target device width height))
+
+  (defun draw (renderer display-list target width height)
+    (renderer:render-display-list renderer display-list (device:offscreen-target-framebuffer target)
+                                  (* width +scale+) (* height +scale+) width height +scale+
+                                  :clear-color '(0 0 0 1)))
+
+  (defun target-pixels (device target)
+    (device:read-pixels device target))
+
+  (defun release-target (target)
+    (device:release-offscreen-target target))
+
+  (defmacro in-a-frame (&body body)
+    `(progn ,@body))
+
+  (defun system-coverage (run-font glyph x baseline width height)
+    "What FreeType itself draws for GLYPH of RUN-FONT, with its origin at X and BASELINE (points,
+y down, both whole pixels at +SCALE+), in a WIDTH by HEIGHT points bitmap at +SCALE+ pixels a point:
+a byte of coverage for each pixel, row by row from the top. The atlas is held to this."
+    (let* ((pixel-width (* width +scale+))
+           (pixels (make-array (* pixel-width height +scale+) :element-type '(unsigned-byte 8)
+                                                              :initial-element 0)))
+      (posix:with-traps-masked
+        (let ((face (pango:run-font-ft-face
+                     run-font (* +scale+ (pango:run-font-size (pango:run-font-record run-font))))))
+          (assert (zerop (pango:ft-load-glyph face glyph (logior pango:+load-no-hinting+
+                                                                pango:+load-no-bitmap+))))
+          (let ((slot (pango:face-glyph face)))
+            (assert (zerop (pango:ft-render-glyph slot 0)))
+            (let ((left (+ (round (* x +scale+)) (pango:slot-bitmap-left slot)))
+                  (top (- (round (* baseline +scale+)) (pango:slot-bitmap-top slot))))
+              (dotimes (row (pango:slot-bitmap-rows slot))
+                (dotimes (column (pango:slot-bitmap-width slot))
+                  (setf (aref pixels (+ (* (+ top row) pixel-width) left column))
+                        (cffi:mem-ref (pango:slot-bitmap-buffer slot) :uint8
+                                      (+ (* row (pango:slot-bitmap-pitch slot)) column)))))))))
       pixels)))
 
 (defun render-text (device renderer display-list width height)

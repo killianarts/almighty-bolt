@@ -10,6 +10,9 @@
                     #+win32 (#:windows-host #:almighty-bolt/platform/windows/host)
                     #+win32 (#:device #:almighty-bolt/render/d3d11/device)
                     #+win32 (#:dwrite #:almighty-bolt/text/directwrite/dwrite)
+                    #+linux (#:linux-host #:almighty-bolt/platform/linux/host)
+                    #+linux (#:device #:almighty-bolt/render/gl/device)
+                    #+linux (#:posix #:almighty-bolt/platform/linux/posix)
                     (#:bench-null #:almighty-bolt-bench-null/null))
   (:export #:main
            #:overhead-main
@@ -75,21 +78,37 @@
           :machine-type (coerce (machine-type) '(simple-array character (*)))
           :lisp (format nil "~a ~a" (lisp-implementation-type) (lisp-implementation-version)))))
 
+#+linux
+(defun machine-profile ()
+  (flet ((number-of (command)
+           (let ((n (shell "sh" "-c" command)))
+             (and n (parse-integer n :junk-allowed t)))))
+    (list :model (shell "sh" "-c" "cat /sys/devices/virtual/dmi/id/product_name")
+          :cpu (shell "sh" "-c" "lscpu | sed -n 's/^Model name: *//p' | head -n 1")
+          :cores (number-of "nproc")
+          :memory-bytes (let ((kilobytes (number-of "sed -n 's/^MemTotal: *//p' /proc/meminfo")))
+                          (and kilobytes (* 1024 kilobytes)))
+          :os (shell "sh" "-c" ". /etc/os-release && echo \"$PRETTY_NAME\"")
+          :machine-type (coerce (machine-type) '(simple-array character (*)))
+          :lisp (format nil "~a ~a" (lisp-implementation-type) (lisp-implementation-version)))))
+
 ;;; What differs between the platforms: how the system's code is called, the host made with no
 ;;; window, and an off-screen target to draw into.
 
 (defmacro with-platform (&body body)
   "Run BODY as the platform's code is called: on macOS with the floating-point traps masked and in
-an autorelease pool, on Windows with them masked."
+an autorelease pool, on Windows and Linux with them masked."
   #+darwin `(objc:with-masked-float-traps (objc:with-autorelease-pool ,@body))
-  #+win32 `(dwrite:with-traps-masked ,@body))
+  #+win32 `(dwrite:with-traps-masked ,@body)
+  #+linux `(posix:with-traps-masked ,@body))
 
 (defun make-bench-host (instance &rest arguments)
   "A host for INSTANCE with no window, with the default device, given the platform's MAKE-HOST's
 keyword ARGUMENTS."
   #+darwin (apply #'macos-host:make-host instance (device:default-device) target:+pixel-format-bgra8-unorm+
                   arguments)
-  #+win32 (apply #'windows-host:make-host instance (device:default-device) arguments))
+  #+win32 (apply #'windows-host:make-host instance (device:default-device) arguments)
+  #+linux (apply #'linux-host:make-host instance (device:default-device) arguments))
 
 (defun draw-off-screen (host width height)
   "Make HOST draw its frames into a texture of WIDTH by HEIGHT pixels that nobody sees."
@@ -99,6 +118,10 @@ keyword ARGUMENTS."
   #+win32 (let ((old (windows-host:win-host-offscreen host)))
             (when old (device:release-offscreen-target old))
             (setf (windows-host:win-host-offscreen host)
+                  (device:make-offscreen-target (device:default-device) width height)))
+  #+linux (let ((old (linux-host:linux-host-offscreen host)))
+            (when old (device:release-offscreen-target old))
+            (setf (linux-host:linux-host-offscreen host)
                   (device:make-offscreen-target (device:default-device) width height))))
 
 (defun source-state ()
