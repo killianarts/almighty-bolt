@@ -307,7 +307,7 @@ static void accessibility_changed(void *userdata) {
   if (_host)
     bolt_host_destroy(_host);
   _host = 0;
-  [_panels removeAllObjects];
+  [self abandonPanels];
   [self shareBackGesture];
 }
 

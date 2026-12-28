@@ -257,9 +257,19 @@ static const NSTimeInterval patience = 20;
 
 /* Code put where the app looks is taken up while it runs, and the count is where it was. */
 - (void)testTakesUpNewCodeWithItsStateKept {
+  [self takesUpNewCodeLaunchedWith:@[]];
+}
+
+/* The same in an app that is pushed onto a navigation controller, as the sample's list opens one. */
+- (void)testTakesUpNewCodeInAnAppOpenedByNavigation {
+  [self takesUpNewCodeLaunchedWith:@[ @"-BoltInNavigation", @"YES" ]];
+}
+
+- (void)takesUpNewCodeLaunchedWith:(NSArray<NSString *> *)arguments {
   NSString *folder = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
   XCUIApplication *app = [[XCUIApplication alloc] init];
-  app.launchArguments = @[ @"-BoltApp", @"counter", @"-BoltReload", folder ];
+  app.launchArguments = [@[ @"-BoltApp", @"counter", @"-BoltReload", folder ]
+      arrayByAddingObjectsFromArray:arguments];
   [app launch];
   [self waitFor:app.buttons[@"count-button"]];
   [app.buttons[@"count-button"] tap];

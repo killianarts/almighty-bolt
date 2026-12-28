@@ -19,6 +19,7 @@ NS_ASSUME_NONNULL_BEGIN
 /* The date sheet's. */
 @property(nonatomic, nullable) UIDatePicker *date;
 @property(nonatomic, weak, nullable) UIViewController *sheet;
+- (void)abandon;
 @end
 
 /* Where what is chosen is copied, since the library reads paths. */
@@ -34,7 +35,15 @@ static NSString *_Nullable chosen_copy(NSURL *url) {
 @implementation BoltPanel
 
 - (void)answer:(nullable NSString *)answer {
+  /* The sign-in session holds its handler, which holds this: let go of it. */
+  self.session = nil;
   [self.view answer:self.token with:answer];
+}
+
+/* The view is closing and nothing is waiting any more. */
+- (void)abandon {
+  [self.session cancel];
+  self.session = nil;
 }
 
 - (void)documentPicker:(UIDocumentPickerViewController *)picker
@@ -98,6 +107,12 @@ static NSString *_Nullable chosen_copy(NSURL *url) {
   panel.token = token;
   self.panels[@(token)] = panel;
   return panel;
+}
+
+- (void)abandonPanels {
+  for (BoltPanel *panel in self.panels.allValues)
+    [panel abandon];
+  [self.panels removeAllObjects];
 }
 
 /* The answer to the panel of `token`, the first time only. */

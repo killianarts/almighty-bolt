@@ -21,6 +21,7 @@ import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import com.almightylisp.bolt.BoltNative
 import java.io.File
+import java.util.regex.Pattern
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -315,15 +316,21 @@ class BoltSampleTest {
         redirect(2)
     }
 
-    /** Code put where the app looks is taken up while it runs, and the count is where it was. */
-    @Test
-    fun takesUpNewCodeWithItsStateKept() {
+    private fun openReloading(): ActivityScenario<SampleActivity> {
         val intent = Intent(ApplicationProvider.getApplicationContext(), SampleActivity::class.java)
             .putExtra("BoltApp", "counter")
             .putExtra("BoltReload", true)
-        scenario = ActivityScenario.launch<SampleActivity>(intent)
-        find(By.text("Count")).click()
-        find(By.text("1"))
+        return ActivityScenario.launch<SampleActivity>(intent).also { scenario = it }
+    }
+
+    /**
+     * The count [n] on its own or with what pushed code says after it: the tests share a process, so
+     * what one pushed is still what the app is made of in the next.
+     */
+    private fun counted(n: Int) = By.text(Pattern.compile("$n( [a-z ]+)?"))
+
+    /** Puts where the app looks a counter that says [words] after its count. */
+    private fun pushCounter(words: String) {
         val folder = File(instrumentation.targetContext.filesDir, "reload").apply { mkdirs() }
         val written = File(folder, "counter.lisp.tmp")
         written.writeText(
@@ -334,16 +341,46 @@ class BoltSampleTest {
                 (lambda ()
                   (bolt:safe-area ()
                     (bolt:row ()
-                      (bolt:label (format nil "~d so far" count) :id :count)
+                      (bolt:label (format nil "~d $words" count) :id :count)
                       (when (bolt:button "Count" :id :count-button)
                         (incf count)))))))
             (almighty-bolt/mobile/c-api:register-app "counter" 'make-counter)
             """.trimIndent(),
         )
         assertTrue(written.renameTo(File(folder, "counter.lisp")))
+    }
+
+    /** Code put where the app looks is taken up while it runs, and the count is where it was. */
+    @Test
+    fun takesUpNewCodeWithItsStateKept() {
+        openReloading()
+        find(By.text("Count")).click()
+        find(counted(1))
+        pushCounter("so far")
         find(By.text("1 so far"))
         find(By.text("Count")).click()
         find(By.text("2 so far"))
+    }
+
+    /** A view taken out of its window for a while goes on looking once it is back. */
+    @Test
+    fun takesUpNewCodeAfterItsViewIsTakenOutAndPutBack() {
+        val scenario = openReloading()
+        find(By.text("Count")).click()
+        find(counted(1))
+        lateinit var parent: ViewGroup
+        lateinit var view: View
+        scenario.onActivity {
+            view = it.boltView
+            parent = view.parent as ViewGroup
+            parent.removeView(view)
+        }
+        // Longer than the app waits between looks.
+        pause(1500)
+        scenario.onActivity { parent.addView(view) }
+        find(counted(1))
+        pushCounter("since it came back")
+        find(By.text("1 since it came back"))
     }
 
     @Test

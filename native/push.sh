@@ -36,7 +36,8 @@ for file in "$@"; do
     cp "$file" "$data/Documents/reload/$name.tmp"
     mv "$data/Documents/reload/$name.tmp" "$data/Documents/reload/$name"
   else
-    adb shell "run-as $bundle sh -c 'mkdir -p files/reload && cat > files/reload/$name.tmp && mv files/reload/$name.tmp files/reload/$name'" < "$file"
+    # -T: no terminal, which would change the line endings of what goes in.
+    adb shell -T "run-as $bundle sh -c 'mkdir -p files/reload && cat > files/reload/$name.tmp && mv files/reload/$name.tmp files/reload/$name'" < "$file"
   fi
   echo "Sent $file"
 done

@@ -13,6 +13,21 @@ static NSArray<NSString *> *appNames(void) {
   ];
 }
 
+/* Where the code native/push.sh sends is taken from, or nil: live reload is for a build being
+ * worked on, as whoever can write there can run code in the app. -BoltReload YES takes it from
+ * Documents/reload, -BoltReload <directory> from there, which a test can write to. */
+static NSString *_Nullable reloadFolder(void) {
+#if DEBUG
+  NSString *given = [NSUserDefaults.standardUserDefaults stringForKey:@"BoltReload"];
+  if (given.isAbsolutePath)
+    return given;
+  if ([NSUserDefaults.standardUserDefaults boolForKey:@"BoltReload"])
+    return [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)
+                .firstObject stringByAppendingPathComponent:@"reload"];
+#endif
+  return nil;
+}
+
 /* One Bolt view is open at a time, and is closed when it is gone back from. */
 @interface AppController : BoltViewController
 @end
@@ -21,6 +36,7 @@ static NSArray<NSString *> *appNames(void) {
 - (void)viewWillAppear:(BOOL)animated {
   [super viewWillAppear:animated];
   [self.navigationController setNavigationBarHidden:NO animated:animated];
+  self.boltView.reloadDirectory = reloadFolder();
 }
 - (void)didMoveToParentViewController:(UIViewController *)parent {
   [super didMoveToParentViewController:parent];
@@ -90,15 +106,8 @@ static NSArray<NSString *> *appNames(void) {
                     animated:NO];
   }
   [self.window makeKeyAndVisible];
-  /* -BoltReload YES takes the code native/push.sh sends to Documents/reload; -BoltReload <directory>
-   * takes it from there, which a test can write to. */
-  NSString *reload = [NSUserDefaults.standardUserDefaults stringForKey:@"BoltReload"];
-  if (reload && [self.window.rootViewController isKindOfClass:BoltViewController.class]) {
-    if (!reload.isAbsolutePath)
-      reload = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)
-                    .firstObject stringByAppendingPathComponent:@"reload"];
-    ((BoltViewController *)self.window.rootViewController).boltView.reloadDirectory = reload;
-  }
+  if ([self.window.rootViewController isKindOfClass:BoltViewController.class])
+    ((BoltViewController *)self.window.rootViewController).boltView.reloadDirectory = reloadFolder();
   /* -BoltReplaceWith <name> puts another app's view in this one's place a second on, without closing
    * this one: letting go of it is to close it, or the other cannot open. */
   NSString *next = [NSUserDefaults.standardUserDefaults stringForKey:@"BoltReplaceWith"];

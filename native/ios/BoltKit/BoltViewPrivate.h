@@ -36,6 +36,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface BoltView (Panels)
 - (void)answer:(int)token with:(nullable NSString *)answer;
+- (void)abandonPanels;
 - (void)chooseFile:(int)token save:(BOOL)save types:(NSString *)types name:(NSString *)name;
 - (void)choosePhoto:(int)token;
 - (void)shareText:(NSString *)text url:(NSString *)url;

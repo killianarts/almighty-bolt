@@ -54,7 +54,10 @@ build() {
     "$out/BoltKit.o" "$out/lisp/libbolt_app.a" "$prefix"/lib/libecl.a "$prefix"/lib/libeclatomic.a \
     "$prefix"/lib/libeclgc.a "$prefix"/lib/libeclgmp.a
 
-  "${objc[@]}" native/ios/Sample/main.m "$out/libBoltKit.a" -lm \
+  # The sample takes pushed code (-BoltReload) only in a build for the Simulator.
+  local debug=0
+  [[ $which == simulator ]] && debug=1
+  "${objc[@]}" -DDEBUG=$debug native/ios/Sample/main.m "$out/libBoltKit.a" -lm \
     -framework Foundation -framework UIKit -framework Metal -framework QuartzCore \
     -framework CoreText -framework CoreGraphics -framework UniformTypeIdentifiers \
     -framework PhotosUI -framework AuthenticationServices \

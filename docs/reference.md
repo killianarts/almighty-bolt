@@ -1144,7 +1144,8 @@ emulator, start it with `-gpu host`: in software a frame takes tens of milliseco
 
 **Changing the app while it runs.** A build you are working on can take new code, on either system,
 without being built or launched again. Turn it on in the app: `boltView.reloadDirectory` on iOS,
-`boltView.reloadFrom(directory)` on Android. The samples do when asked:
+`boltView.reloadFrom(directory)` on Android. The samples do when asked, in a build for the Simulator on
+iOS and in a debuggable build on Android:
 
 ```bash
 xcrun simctl launch booted com.almightylisp.bolt.sample -BoltApp counter -BoltReload YES

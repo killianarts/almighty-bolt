@@ -128,17 +128,27 @@ failure is reported. True if it loaded."
                    (file-namestring file) condition)
            (finish-output *error-output*)
            nil))
-    (delete-file file)))
+    ;; A file that cannot be taken away is no reason to stop.
+    (ignore-errors (delete-file file))))
+
+(defun sources-in (directory)
+  "The .lisp files of DIRECTORY, a namestring with a slash at its end or not, in their names' order."
+  ;; As UIOP:ENSURE-DIRECTORY-PATHNAME would, which a phone's library does not have.
+  (let* ((path (pathname directory))
+         (folder (if (or (pathname-name path) (pathname-type path))
+                     (make-pathname :directory (append (or (pathname-directory path) '(:relative))
+                                                       (list (file-namestring path)))
+                                    :name nil :type nil :version nil :defaults path)
+                     path)))
+    (sort (directory (make-pathname :name :wild :type "lisp" :defaults folder))
+          #'string< :key #'file-namestring)))
 
 (define-entry dev-reload (directory) -1
   ;; The .lisp files in DIRECTORY, in their names' order, and then the open app made again by the
   ;; new code, with the state its SESSION-LET keeps.
   ;; What is said of it goes with the errors: a shell's standard output may be something else.
   (let* ((*standard-output* *error-output*)
-         (loaded (count-if #'load-and-remove
-                           (sort (directory (merge-pathnames
-                                             "*.lisp" (pathname (format nil "~a/" directory))))
-                                 #'string< :key #'file-namestring))))
+         (loaded (count-if #'load-and-remove (sources-in directory))))
     (when (plusp loaded)
       (loop :for host :being :the :hash-values :of *hosts*
             :do (host:reload-host host (host:host-rebuild host))))

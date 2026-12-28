@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.text.InputType
@@ -83,6 +85,8 @@ class BoltView(private val activity: Activity, appName: String) :
     // Reloading, in a build being worked on.
 
     private var reload: Runnable? = null
+    // Not the view's own handler, which it has only while it is in a window.
+    private val reloadHandler = Handler(Looper.getMainLooper())
 
     /**
      * For a build being worked on: the .lisp files put in [directory] are loaded, deleted, and the
@@ -91,18 +95,19 @@ class BoltView(private val activity: Activity, appName: String) :
      */
     fun reloadFrom(directory: File) {
         directory.mkdirs()
-        reload?.let { removeCallbacks(it) }
-        reload = object : Runnable {
+        reload?.let { reloadHandler.removeCallbacks(it) }
+        val poll = object : Runnable {
             override fun run() {
                 if (host != 0) BoltNative.devReload(directory.path.toByteArray())
-                handler?.postDelayed(this, 500)
+                reloadHandler.postDelayed(this, 500)
             }
         }
-        post(reload)
+        reload = poll
+        reloadHandler.post(poll)
     }
 
     fun close() {
-        reload?.let { removeCallbacks(it) }
+        reload?.let { reloadHandler.removeCallbacks(it) }
         reload = null
         panels.close()
         unregisterBack()
