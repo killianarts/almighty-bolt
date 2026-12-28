@@ -45,6 +45,12 @@ the arrows for the keyboard. The app is laid out under it.
 Loading the library on Linux now also needs `libdbus-1.so.3` (`libdbus-1-3` on Debian and Ubuntu),
 which desktops have.
 
+### Screen readers on Linux
+
+A window on Linux is on the accessibility bus (AT-SPI), where Orca reads every widget and works it,
+as VoiceOver and Narrator do on the other platforms, and is told of changes and of `:live` labels and
+toasts. It has been tried with pyatspi, not with Orca itself. See [Orca](../reference.md#orca).
+
 ### Minor features
 
 #### Windowing

@@ -13,6 +13,7 @@
            #:call
            #:call-async
            #:emit
+           #:marshalled
            #:on-signal
            #:serve
            #:add-match
@@ -348,6 +349,17 @@ if the other side refuses, or does not answer."
   (let ((message (%new-signal path interface member)))
     (write-arguments message signature arguments)
     (send bus message)))
+
+(defun marshalled (signature values)
+  "VALUES, written into a message as SIGNATURE says and read out of it: what the other side of a bus
+would be given. An error if they are not what the signature says."
+  (let ((message (%new-signal "/check" "check.Interface" "Member")))
+    (unwind-protect
+         (progn (write-arguments message signature values)
+                (unless (equal (%message-signature message) signature)
+                  (error "Wrote ~s, not ~s." (%message-signature message) signature))
+                (read-arguments message))
+      (%message-unref message))))
 
 (defun on-signal (bus interface member handler)
   "Call HANDLER with each signal MEMBER of INTERFACE that arrives. The bus sends those that a match

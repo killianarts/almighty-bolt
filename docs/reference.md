@@ -1049,7 +1049,7 @@ moved; before that nothing is worked out until the system asks, and a window at
 rest does no work. (The system's own flag for VoiceOver was found to say no
 inside an app while VoiceOver was running, so it is not what this goes by
 alone.) A list is read as the rows that are showing. On Windows, Narrator reads the same
-tree (see [Narrator](#narrator)).
+tree (see [Narrator](#narrator)), and on Linux, Orca (see [Orca](#orca)).
 
 VoiceOver says a changed value only for the thing its cursor is on. A `label` or
 `paragraph` given `:live t` is read out, by announcement, whenever its text
@@ -1081,6 +1081,28 @@ While a client listens, the window tells UI Automation when the keyboard moved,
 when a value changed, when an option or a row was chosen, when a dropdown or a
 menu button opened or closed and when things came or went; a `:live` label's new words and a toast are read out as notifications of
 the window's, wherever Narrator is.
+
+### Orca
+
+On Linux, Orca, and any other client of AT-SPI, reads the same tree over the
+accessibility bus: the app is an application, each window a frame, and each
+widget an object with the role that fits it (label, button, entry, text, combo
+box for a combo box and a dropdown, check box, progress bar, slider, separator
+for a divider, a panel of radio buttons for a choice and page tabs for a tab
+bar, list and list item, tree and tree item, menu item, and the menu bar drawn
+in the window with its menus), its name, its states, its place in the window
+(Wayland does not say where the window is on the screen), a tooltip as its
+description, and the widget's `:id` as its accessible id.
+
+It is worked as with Narrator, by presses where things are: the actions `click`,
+`expand`, `collapse` and `show-menu`; a slider's value set; a field's text read
+a character, word or line at a time, and typed into; an option of a choice or a
+row selected; a field given the keyboard. Once something has asked what a window
+shows, or while the desktop says that a screen reader runs, the window tells
+when elements came or went or moved, when a value or a text changed, when the
+keyboard moved and when a dropdown opened or closed; a `:live` label's new words
+and a toast are announcements. An app run with `NO_AT_BRIDGE=1` is not on the
+accessibility bus, as GTK's are not.
 
 Two other things use the tree, in different systems because they are for
 different people.
@@ -1181,16 +1203,18 @@ run it. x86-64 and ARM64.
   candidates under it, through the compositor's text-input protocol (`zwp_text_input_v3`), which
   fcitx5 and IBus serve where the compositor passes it on. On a compositor without it there is no
   input method.
-- **Not yet:** a screen reader.
+- **Screen readers.** Orca reads and works the window: see [Orca](#orca). It
+  needs `at-spi2-core`, which desktops install.
 - **Its own tests** need the fonts `fonts-liberation`, `fonts-dejavu-core`, `fonts-noto-cjk` and
   `fonts-lato`, and the `fc-match` command (`fontconfig`). The check that opens windows,
   [`examples/linux-smoke.lisp`](../examples/linux-smoke.lisp), runs under a headless sway
   (`scripts/headless-sway.sh`), with `sway`, `grim` and `wl-clipboard`, the portal
-  (`xdg-desktop-portal` and `-gtk`) and `python3-gi`.
+  (`xdg-desktop-portal` and `-gtk`), `at-spi2-core`, `python3-gi` and `python3-pyatspi`.
 
 It has been tested on Ubuntu 26.04 on ARM64, in a virtual machine, with Mesa's software renderer,
-and its windows under sway 1.11 only, with the GTK portal, and with fcitx5 and Mozc tried by hand:
-not under GNOME or KDE, not with IBus, not with a GPU's driver, and not on x86-64.
+and its windows under sway 1.11 only, with the GTK portal, and with fcitx5 and Mozc tried by hand.
+The accessibility bus was read and worked with pyatspi, not with Orca. Not under GNOME or KDE, not
+with IBus, not with a GPU's driver, and not on x86-64.
 
 ## Views
 

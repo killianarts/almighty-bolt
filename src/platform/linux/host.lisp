@@ -11,6 +11,8 @@
                     (#:clipboard #:almighty-bolt/platform/linux/clipboard)
                     (#:dbus #:almighty-bolt/platform/linux/dbus)
                     (#:portal #:almighty-bolt/platform/linux/portal)
+                    (#:atspi #:almighty-bolt/platform/linux/atspi)
+                    (#:screen-reader #:almighty-bolt/screen-reader)
                     (#:image-file #:almighty-bolt/platform/linux/image-file)
                     (#:device #:almighty-bolt/render/gl/device)
                     (#:renderer #:almighty-bolt/render/gl/renderer)
@@ -91,7 +93,9 @@ renderer's image atlas. FONTS keeps the fonts made, by name and then by size."
   (surface nil)
   ;; An off-screen target (the device's MAKE-OFFSCREEN-TARGET) to draw into in place of a window, for
   ;; a host with no window that is timed (bench/results.lisp) or tested.
-  (offscreen nil))
+  (offscreen nil)
+  ;; What a screen reader reads of the window (src/platform/linux/atspi.lisp).
+  (bridge nil))
 
 (defun make-host (instance device &key (capacity 65536) (ring-capacity 4096) (scale 2) (atlas-size 1024)
                                     (image-atlas-size 2048) phases (kept-state (kept:make-kept-state)))
@@ -225,6 +229,9 @@ text must be drawn at)."
     (format *error-output* "~&Error ~a: ~a~%" what condition))
   (finish-output *error-output*))
 
+(defvar *atspi* nil
+  "The process on the accessibility bus, while the windows' loop runs; NIL where there is none.")
+
 (defun draw-window (host)
   "The window is to be drawn: the glyph atlas takes the window's scale, and a frame is made."
   (handler-case
@@ -243,6 +250,12 @@ text must be drawn at)."
         ;; told whether the app takes text, and where the caret is.
         (window:set-window-cursor window (app-instance:context-cursor (host:host-context host)))
         (window:update-input-method window)
+        ;; What a screen reader reads may have changed, and which window has the keyboard.
+        (let ((bridge (linux-host-bridge host)))
+          (when (and *atspi* bridge)
+            (atspi:window-focus *atspi* bridge (window:window-focused-p window))
+            (screen-reader:frame-presented bridge
+                                           (app-instance:accessibility-stamp (host:host-app host)))))
         (device:report-debug-messages device))
     (error (condition)
       (report "drawing a window" condition))))
@@ -267,17 +280,19 @@ text must be drawn at)."
     (when *quit*
       (return))
     (let* ((queue (ui-queue:queue-fd))
-           (bus (and *portal* (dbus:bus-connected-p (portal:portal-bus *portal*))
-                     (dbus:bus-fd (portal:portal-bus *portal*))))
+           (buses (loop :for bus :in (append (and *portal* (list (portal:portal-bus *portal*)))
+                                             (and *atspi* (atspi:application-buses *atspi*)))
+                        :for fd := (and (dbus:bus-connected-p bus) (dbus:bus-fd bus))
+                        :when fd :collect (cons fd bus)))
            (requests (append (list (list queue posix:+pollin+))
-                             (and bus (list (list bus posix:+pollin+)))
+                             (loop :for (fd) :in buses :collect (list fd posix:+pollin+))
                              (window:wait-list)))
            (ready (posix:poll-fds requests (window:draw-timeout))))
       (loop :for (fd) :in requests
             :for events :in ready
             :unless (zerop events)
               :do (cond ((eql fd queue) (ui-queue:drain-queue))
-                        ((eql fd bus) (dbus:dispatch (portal:portal-bus *portal*)))
+                        ((assoc fd buses) (dbus:dispatch (cdr (assoc fd buses))))
                         (t (window:handle-ready fd)))))))
 
 (defun appearance-changed (appearance)
@@ -291,7 +306,10 @@ text must be drawn at)."
 
 (defun window-closed (host)
   "HOST's window is being destroyed: the host forgets it, and the loop stops if it was the last."
-  (unwind-protect (host:window-closing host)
+  (unwind-protect (progn (when (and *atspi* (linux-host-bridge host))
+                           (atspi:release-bridge *atspi* (linux-host-bridge host))
+                           (setf (linux-host-bridge host) nil))
+                         (host:window-closing host))
     (let ((surface (linux-host-surface host)))
       (setf (linux-host-surface host) nil
             (host:host-wake host) nil)
@@ -358,6 +376,8 @@ destroyed by the thread that made them, which is this one."
   (window:close-session)
   (portal:close-portal *portal*)
   (setf *portal* nil)
+  (atspi:close-application *atspi*)
+  (setf *atspi* nil)
   (ui-queue:stop-queue))
 
 (defmethod host:run-event-loop ((platform linux-platform) setup &key (ends-process t))
@@ -366,7 +386,8 @@ destroyed by the thread that made them, which is this one."
   (unwind-protect
        (posix:with-traps-masked
          (window:open-session)
-         (setf *portal* (portal:open-portal #'appearance-changed))
+         (setf *portal* (portal:open-portal #'appearance-changed)
+               *atspi* (atspi:open-application))
          (funcall setup)
          (event-loop))
     ;; Not to be interrupted: a REPL that exits while the loop is still letting go of the windows
@@ -380,6 +401,21 @@ destroyed by the thread that made them, which is this one."
   ;; Any thread can run the loop, so the windows get a thread of their own.
   (sb-thread:make-thread body :name "wayland")
   nil)
+
+(defun make-bridge (host window title)
+  "The bridge that shows a screen reader what HOST's WINDOW, called TITLE, shows: the tree of the app
+the host has when it is asked (the app may have been made again), and a press that is a click there,
+posted so that the answer to the call goes first."
+  (flet ((later (act)
+           (lambda (&rest arguments)
+             (ui-queue:run-on-ui-thread-later (lambda () (apply act host arguments))))))
+    (atspi:make-bridge *atspi*
+                       :title title
+                       :size (lambda () (window:window-size window))
+                       :tree (lambda () (app-instance:accessibility-tree (host:host-app host)))
+                       :press (later #'host:click-at)
+                       :secondary-press (later #'host:secondary-click-at)
+                       :type-text (later #'host:type-at))))
 
 (defmethod host:make-host-window ((platform linux-platform) instance &key title width height capacity
                                                                          kept-state)
@@ -407,6 +443,8 @@ destroyed by the thread that made them, which is this one."
             (app-instance:context-appearance (host:host-context host))
             (if *portal* (portal:portal-appearance *portal*) :light))
       (device:report-debug-messages device))
+    (when *atspi*
+      (setf (linux-host-bridge host) (make-bridge host window title)))
     (setf (host:host-wake host) (lambda () (window:request-redraw window)))
     host))
 

@@ -19,6 +19,8 @@ chmod 700 "$XDG_RUNTIME_DIR"
 # dialog keeps.
 export XDG_CONFIG_HOME="$XDG_RUNTIME_DIR/config" XDG_DATA_HOME="$XDG_RUNTIME_DIR/data"
 mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
+# The run has an accessibility bus of its own too, though the machine may say to use none.
+unset NO_AT_BRIDGE
 cat > "$XDG_RUNTIME_DIR/sway.conf" <<CONF
 output HEADLESS-1 resolution 1200x900 scale ${SCALE:-1}
 for_window [app_id=".*"] floating enable

@@ -87,7 +87,8 @@
                    (:file "ime")
                    (:file "window")
                    (:file "dbus")
-                   (:file "portal")))))
+                   (:file "portal")
+                   (:file "atspi")))))
                (:module "text"
                 :serial t
                 :components

@@ -16,6 +16,7 @@ are not listed.
 
 - Windows on Linux, under Wayland: `open-app` and `run-app` work, with the pointer, the keyboard (layouts, dead keys and Compose), the clipboard, cursor shapes, fractional scaling and hot reload ([notes](docs/releases/dev.md#windows-on-linux)).
 - On Linux, the desktop's dark and light, its file dialogs (through `xdg-desktop-portal`), input methods, and a menu bar drawn in the window for `app-menu` ([notes](docs/releases/dev.md#the-desktop-on-linux)). The library now needs `libdbus-1.so.3` on Linux.
+- On Linux, Orca and other AT-SPI clients read and work the window ([notes](docs/releases/dev.md#screen-readers-on-linux)).
 
 ### Changed
 
