@@ -1636,7 +1636,8 @@ that takes the pointer from what is under it. Returns true when it is pressed."
 on Windows) and KEY (a character), with Shift and Option (Alt) if they are true. Described in every
 frame, as a widget is. On a Mac the menu bar has the menus of the window that has the keyboard,
 after the application's menu and before Edit and Window; on Windows each window has its own menu
-bar, under its title.
+bar, under its title; on Linux the library draws the bar at the top of the window, above what the app
+describes, and F10 or a tap of Alt opens it.
 Returns the item chosen (its string), on the frame it is chosen by the menu or its shortcut, and
 otherwise NIL."
   (let ((ui ui:*ui*))

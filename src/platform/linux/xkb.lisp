@@ -176,6 +176,7 @@ or NIL."
     ((#xff09 #xfe20) #\Tab)             ; Tab, ISO_Left_Tab (Shift-Tab)
     ((#xff0d #xff8d) #\Return)          ; Return, KP_Enter
     (#xff1b #\Escape)
+    (#xffc7 event:+key-f10+)
     ((#xff50 #xff95) event:+key-home+)
     ((#xff51 #xff96) event:+key-left+)
     ((#xff52 #xff97) event:+key-up+)

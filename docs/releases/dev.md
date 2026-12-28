@@ -32,6 +32,19 @@ draw no frame while nothing changes, and are made again when code is compiled. X
 A Wayland compositor places windows itself, so `:top`, `:left`, `:beside` and `:cascade` have no
 effect there. See [On Linux](../reference.md#on-linux) for what it needs and what is not there yet.
 
+### The desktop on Linux
+
+A window on Linux is now dark or light as the desktop is, `open-file-dialog` and `save-file-dialog`
+show the desktop's own dialogs through `xdg-desktop-portal`, and Japanese, Chinese and Korean can be
+typed through the compositor's input method, composed at the caret with the candidates under it.
+
+Wayland gives an app no menu bar, so a window whose app uses `app-menu` draws one along its top, in
+the app's theme: the menus by the pointer, their shortcuts with Control, and F10 or a tap of Alt and
+the arrows for the keyboard. The app is laid out under it.
+
+Loading the library on Linux now also needs `libdbus-1.so.3` (`libdbus-1-3` on Debian and Ubuntu),
+which desktops have.
+
 ### Minor features
 
 #### Windowing

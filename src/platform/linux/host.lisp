@@ -9,6 +9,8 @@
                     (#:ui-queue #:almighty-bolt/platform/linux/ui-queue)
                     (#:window #:almighty-bolt/platform/linux/window)
                     (#:clipboard #:almighty-bolt/platform/linux/clipboard)
+                    (#:dbus #:almighty-bolt/platform/linux/dbus)
+                    (#:portal #:almighty-bolt/platform/linux/portal)
                     (#:image-file #:almighty-bolt/platform/linux/image-file)
                     (#:device #:almighty-bolt/render/gl/device)
                     (#:renderer #:almighty-bolt/render/gl/renderer)
@@ -117,6 +119,36 @@ text must be drawn at)."
 (defun host-device (host)
   (renderer:renderer-device (host:host-renderer host)))
 
+;;; --- the desktop's file dialogs ---
+
+(defvar *portal* nil "The desktop's portal, while the windows' loop runs; NIL where there is none.")
+
+(defun choose-file (window kind types name callback)
+  "Show the portal's dialog over WINDOW, and give CALLBACK the path chosen, or NIL, when it closes."
+  (let (exported)
+    (setf exported
+          (window:export-window
+           window
+           (lambda (parent)
+             (cond (*portal*
+                    (portal:portal-choose-file *portal* parent kind types name
+                                               (lambda (path)
+                                                 (window:release-export exported)
+                                                 (funcall callback path))))
+                   (t (funcall callback nil))))))))
+
+(defmethod app-instance:context-choose-file ((context linux-context) kind types name callback)
+  ;; The portal's dialog, for a context with a window; after the frame.
+  (if (linux-context-windowed context)
+      (let ((host (app-instance:context-window context)))
+        (ui-queue:run-on-ui-thread-later
+         (lambda ()
+           (let ((window (linux-host-window host)))
+             (if (and *portal* window)
+                 (choose-file window kind types name callback)
+                 (funcall callback nil))))))
+      (call-next-method)))
+
 ;;; --- drawing a frame ---
 
 (defmethod host:acquire-target ((host linux-host))
@@ -207,8 +239,10 @@ text must be drawn at)."
           (app-instance:forget-painting (host:host-app host)))
         (multiple-value-bind (width height) (window:window-size window)
           (host:run-frame host (float width 1f0) (float height 1f0) scale))
-        ;; The pointer takes the shape the frame said, for what is under it.
+        ;; The pointer takes the shape the frame said, for what is under it, and the input method is
+        ;; told whether the app takes text, and where the caret is.
         (window:set-window-cursor window (app-instance:context-cursor (host:host-context host)))
+        (window:update-input-method window)
         (device:report-debug-messages device))
     (error (condition)
       (report "drawing a window" condition))))
@@ -233,14 +267,25 @@ text must be drawn at)."
     (when *quit*
       (return))
     (let* ((queue (ui-queue:queue-fd))
-           (requests (cons (list queue posix:+pollin+) (window:wait-list)))
+           (bus (and *portal* (dbus:bus-connected-p (portal:portal-bus *portal*))
+                     (dbus:bus-fd (portal:portal-bus *portal*))))
+           (requests (append (list (list queue posix:+pollin+))
+                             (and bus (list (list bus posix:+pollin+)))
+                             (window:wait-list)))
            (ready (posix:poll-fds requests (window:draw-timeout))))
       (loop :for (fd) :in requests
             :for events :in ready
             :unless (zerop events)
-              :do (if (eql fd queue)
-                      (ui-queue:drain-queue)
-                      (window:handle-ready fd))))))
+              :do (cond ((eql fd queue) (ui-queue:drain-queue))
+                        ((eql fd bus) (dbus:dispatch (portal:portal-bus *portal*)))
+                        (t (window:handle-ready fd)))))))
+
+(defun appearance-changed (appearance)
+  "The desktop went dark or light: each window's theme follows."
+  (dolist (host (host:open-hosts))
+    (when (typep host 'linux-host)
+      (setf (app-instance:context-appearance (host:host-context host)) appearance)
+      (host:request-host-frame host))))
 
 ;;; --- a window ---
 
@@ -255,6 +300,11 @@ text must be drawn at)."
       (renderer:release-renderer (host:host-renderer host)))
     (when (and (null (host:open-hosts)) (host:may-stop-p))
       (setf *quit* t))))
+
+(defmethod host:end-text-composition ((host linux-host))
+  (let ((window (linux-host-window host)))
+    (when window
+      (window:end-composition window))))
 
 (defmethod host:close-host-window ((host linux-host))
   (window:close-window (linux-host-window host)))
@@ -306,6 +356,8 @@ destroyed by the thread that made them, which is this one."
     (device:destroy-device *device*)
     (setf *device* nil))
   (window:close-session)
+  (portal:close-portal *portal*)
+  (setf *portal* nil)
   (ui-queue:stop-queue))
 
 (defmethod host:run-event-loop ((platform linux-platform) setup &key (ends-process t))
@@ -314,6 +366,7 @@ destroyed by the thread that made them, which is this one."
   (unwind-protect
        (posix:with-traps-masked
          (window:open-session)
+         (setf *portal* (portal:open-portal #'appearance-changed))
          (funcall setup)
          (event-loop))
     ;; Not to be interrupted: a REPL that exits while the loop is still letting go of the windows
@@ -348,7 +401,11 @@ destroyed by the thread that made them, which is this one."
                                             :scale (window:window-scale window))
             (linux-host-window host) window
             (linux-host-surface host) (device:make-window-surface device (window:window-egl-window window))
-            (linux-context-windowed (host:host-context host)) t)
+            (linux-context-windowed (host:host-context host)) t
+            ;; No system menu bar: the library draws the app's menus in the window.
+            (app-instance:context-native-menus-p (host:host-context host)) nil
+            (app-instance:context-appearance (host:host-context host))
+            (if *portal* (portal:portal-appearance *portal*) :light))
       (device:report-debug-messages device))
     (setf (host:host-wake host) (lambda () (window:request-redraw window)))
     host))

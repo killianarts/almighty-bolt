@@ -5,6 +5,7 @@
                     (#:wayland #:almighty-bolt/platform/linux/wayland)
                     (#:xkb #:almighty-bolt/platform/linux/xkb)
                     (#:clipboard #:almighty-bolt/platform/linux/clipboard)
+                    (#:ime #:almighty-bolt/platform/linux/ime)
                     (#:clock #:almighty-bolt/clock)
                     (#:event #:almighty-bolt/event))
   (:export #:open-session
@@ -34,7 +35,11 @@
            #:set-window-parent
            #:show-window
            #:close-window
-           #:destroy-window-now))
+           #:destroy-window-now
+           #:update-input-method
+           #:end-composition
+           #:export-window
+           #:release-export))
 
 (in-package #:almighty-bolt/platform/linux/window)
 
@@ -138,6 +143,9 @@ shown nowhere is told nothing.")
   (cursor-manager nil)
   (cursor-device nil)
   (data-manager nil)
+  (ime-manager nil)
+  (ime nil)
+  (exporter nil)
   (xkb nil)
   (clipboard nil)
   (decor nil)
@@ -153,6 +161,8 @@ shown nowhere is told nothing.")
   ;; The serial of the latest key or press, and of the latest entry of the pointer.
   (serial 0)
   (enter-serial 0)
+  ;; True while Alt is down and nothing else has been done since it went down: a tap of Alt.
+  (alt-alone nil)
   ;; The pointer: where it is, in points, and what is held.
   (x 0d0 :type double-float)
   (y 0d0 :type double-float)
@@ -321,6 +331,7 @@ same button, near enough and soon enough to make a double click, and otherwise 1
                 (session-surfaces session))))
 
 (defun press (session window button state)
+  (setf (session-alt-alone session) nil)
   (let ((bit (ecase button (0 1) (1 2) (2 4))))
     (if (= state 1)
         (progn (setf (session-buttons session) (logior (session-buttons session) bit))
@@ -417,6 +428,17 @@ library's deltas are the way the content moves, the other way."
 
 ;;; --- the keyboard ---
 
+(defun alt-tap (session window code state)
+  "A press and release of Alt with nothing between opens the menu bar, as F10 does."
+  (let ((alt (member (xkb:key-sym (session-xkb session) code) '(#xffe9 #xffea)))) ; Alt_L, Alt_R
+    (cond ((= state 1)
+           (setf (session-alt-alone session) alt))
+          ((and alt (session-alt-alone session))
+           (setf (session-alt-alone session) nil)
+           (deliver window (event:make-key-event :timestamp (clock:now-ns) :kind :down
+                                                 :physical-key 0 :logical-key event:+key-f10+
+                                                 :modifiers 0))))))
+
 (defun process-key (session window code kind &key repeat)
   "The key CODE (XKB's) going KIND, :down or :up. Its logical key is what the key types with Shift
 alone, as on macOS with Command held. While the app takes text, a key that types with no Control, Alt
@@ -487,7 +509,8 @@ a key."
       (2 (let ((window (session-keyboard-window session)))
            (stop-repeat session)
            (xkb:reset-compose (session-xkb session))
-           (setf (session-keyboard-window session) nil)
+           (setf (session-alt-alone session) nil
+                 (session-keyboard-window session) nil)
            (when window
              (deliver window (event:make-focus-event :timestamp (clock:now-ns) :focused-p nil)))))
       ;; key: serial, time, evdev code, state (1 pressed)
@@ -503,7 +526,9 @@ a key."
                       (process-key session window code :down))
                      (t (when (eql code (session-repeat-code session))
                           (stop-repeat session))
-                        (process-key session window code :up)))))))
+                        (process-key session window code :up)))
+               (when (xkb:keyboard-keymap-loaded-p (session-xkb session))
+                 (alt-tap session window code state))))))
       ;; modifiers: serial, depressed, latched, locked, group
       (4 (destructuring-bind (serial depressed latched locked group) arguments
            (declare (ignore serial))
@@ -668,6 +693,56 @@ unwind into libdecor's frames."
                            (dolist (window (session-windows session))
                              (rescale session window)))))))
 
+;;; --- the input method, and dialogs ---
+
+(defun sync-input-method (session window)
+  (multiple-value-bind (wanted x y width height) (funcall (window-text-input window))
+    (ime:ime-sync (session-ime session) wanted (or x 0) (or y 0) (or width 0) (or height 0))))
+
+(defun make-input-method (session seat)
+  (ime:make-ime (session-ime-manager session) seat
+                (lambda (surface event)
+                  (let ((window (surface-window session surface)))
+                    (when window
+                      (deliver window event))))
+                (lambda (surface)
+                  (let ((window (surface-window session surface)))
+                    (when window
+                      (sync-input-method session window))))))
+
+(defun update-input-method (window)
+  "Tell the input method, if it is on WINDOW, whether the app takes text there, and where."
+  (let* ((session *session*)
+         (input (and session (session-ime session))))
+    (when (and input (eq window (surface-window session (ime:ime-surface input))))
+      (sync-input-method session window))))
+
+(defun end-composition (window)
+  "Drop what the input method composes in WINDOW."
+  (let* ((session *session*)
+         (input (and session (session-ime session))))
+    (when (and input (eq window (surface-window session (ime:ime-surface input))))
+      (ime:ime-reset input))))
+
+(defun export-window (window continue)
+  "Name WINDOW to another program (the portal, for a dialog over it): CONTINUE is called with
+\"wayland:HANDLE\", or \"\" where the compositor cannot, at once or when the compositor says. Returns
+what RELEASE-EXPORT takes back, or NIL."
+  (let ((exporter (and *session* (session-exporter *session*))))
+    (if (and exporter (not (window-closed window)))
+        (let ((exported (wayland:request exporter 1 (window-surface window)))) ; export_toplevel
+          (wayland:listen-to exported (lambda (exported opcode arguments)
+                                        (declare (ignore exported opcode))
+                                        (funcall continue (format nil "wayland:~a" (first arguments)))))
+          (wayland:flush (session-connection *session*))
+          exported)
+        (progn (funcall continue "")
+               nil))))
+
+(defun release-export (exported)
+  (when (and exported *session*)
+    (wayland:destroy exported 0)))
+
 ;;; --- a session ---
 
 (defun seat-handler (session)
@@ -715,7 +790,9 @@ unwind into libdecor's frames."
                    (session-viewporter session) (bind "wp_viewporter" 1)
                    (session-fraction-manager session) (bind "wp_fractional_scale_manager_v1" 1)
                    (session-cursor-manager session) (bind "wp_cursor_shape_manager_v1" 1)
-                   (session-data-manager session) (bind "wl_data_device_manager" 3))
+                   (session-data-manager session) (bind "wl_data_device_manager" 3)
+                   (session-ime-manager session) (bind "zwp_text_input_manager_v3" 1)
+                   (session-exporter session) (bind "zxdg_exporter_v2" 1))
              (unless (session-compositor session)
                (error "The Wayland compositor offers no wl_compositor."))
              (loop :for entry :in (wayland:connection-globals connection)
@@ -730,7 +807,9 @@ unwind into libdecor's frames."
                  (wayland:listen-to seat (seat-handler session))
                  (when (session-data-manager session)
                    (setf (session-clipboard session)
-                         (clipboard:make-clipboard connection (session-data-manager session) seat))))))
+                         (clipboard:make-clipboard connection (session-data-manager session) seat)))
+                 (when (session-ime-manager session)
+                   (setf (session-ime session) (make-input-method session seat))))))
            (unless *frame-interface*
              (setf *frame-interface* (function-table (cffi:callback on-configure)
                                                      (cffi:callback on-close-request)
@@ -757,6 +836,7 @@ unwind into libdecor's frames."
           (destroy-window-now window))
         (when (session-clipboard session)
           (clipboard:release-clipboard (session-clipboard session)))
+        (ime:release-ime (session-ime session))
         (when (session-theme session)
           (cursor-theme-destroy (session-theme session)))
         (when (session-decor session)

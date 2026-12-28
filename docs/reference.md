@@ -1150,7 +1150,10 @@ run it. x86-64 and ARM64.
   windows those of Wayland, libxkbcommon and libdecor. On Debian and Ubuntu: `libegl1 libgl1
   libegl-mesa0 libgl1-mesa-dri libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libfontconfig1
   libfreetype6 libglib2.0-0 libgdk-pixbuf-2.0-0 zlib1g libwayland-client0 libwayland-egl1
-  libwayland-cursor0 libxkbcommon0 libdecor-0-0`. Nothing is compiled.
+  libwayland-cursor0 libxkbcommon0 libdecor-0-0 libdbus-1-3`. Nothing is compiled.
+- **The desktop's portal.** Dark and light, and the file dialogs, come from `xdg-desktop-portal`
+  with the backend of the desktop (`-gnome`, `-kde` or `-gtk`), which desktops install. Without it
+  a window is light and a file dialog chooses nothing.
 - **Title bars.** A compositor that draws none for its windows (GNOME's) gets them from a libdecor
   plugin, `libdecor-0-plugin-1-gtk` or `libdecor-0-plugin-1-cairo`; without one the window has no
   title bar.
@@ -1165,16 +1168,29 @@ run it. x86-64 and ARM64.
 - **Keys.** Control is the key of shortcuts. A character typed with AltGr, a dead key or a Compose
   sequence arrives as text, and a shortcut on a layout with no Latin letters (Russian, Greek) is the
   letter of the first layout that has them.
-- **Not yet:** dark or light from the desktop's setting, file dialogs, input methods, menus and a
-  screen reader.
+- **Menus.** Wayland has no menu bar for an app, so a window whose app has `app-menu` menus draws
+  one along its top, in the app's theme, and the app is laid out under it. It has the app's menus and
+  nothing else. An item's shortcut is Control and its key, with Shift and Alt as it says, and takes
+  the key before the app is given it. F10, or a press and release of Alt, opens the first menu; the
+  arrows move in it and across to the others, Return chooses and Escape closes.
+- **Dark and light.** A window is dark or light as the desktop's color scheme says, and follows a
+  change.
+- **File dialogs.** `open-file-dialog` and `save-file-dialog` are the portal's, shown over the
+  window that asked.
+- **Input methods.** What Japanese, Chinese or Korean composes is drawn at the caret, its
+  candidates under it, through the compositor's text-input protocol (`zwp_text_input_v3`), which
+  fcitx5 and IBus serve where the compositor passes it on. On a compositor without it there is no
+  input method.
+- **Not yet:** a screen reader.
 - **Its own tests** need the fonts `fonts-liberation`, `fonts-dejavu-core`, `fonts-noto-cjk` and
   `fonts-lato`, and the `fc-match` command (`fontconfig`). The check that opens windows,
   [`examples/linux-smoke.lisp`](../examples/linux-smoke.lisp), runs under a headless sway
-  (`scripts/headless-sway.sh`), with `sway`, `grim` and `wl-clipboard`.
+  (`scripts/headless-sway.sh`), with `sway`, `grim` and `wl-clipboard`, the portal
+  (`xdg-desktop-portal` and `-gtk`) and `python3-gi`.
 
 It has been tested on Ubuntu 26.04 on ARM64, in a virtual machine, with Mesa's software renderer,
-and its windows under sway 1.11 only: not under GNOME or KDE, not with a GPU's driver, and not on
-x86-64.
+and its windows under sway 1.11 only, with the GTK portal, and with fcitx5 and Mozc tried by hand:
+not under GNOME or KDE, not with IBus, not with a GPU's driver, and not on x86-64.
 
 ## Views
 
@@ -1276,7 +1292,9 @@ one with a shortcut: Command and the key, with Shift or Option (Control on Windo
 string) on the frame it is chosen, from the menu or by its shortcut, and otherwise `nil`. The menu
 bar has the menus of the window that has the keyboard, as that window's last frame described them;
 it is made again only when they change. Edit and Window are the system's: Undo, Cut, Copy, Paste,
-Delete and Select All reach the app as their keys do.
+Delete and Select All reach the app as their keys do. On Windows and Linux the menus are the
+window's own, and there is no Edit or Window menu (see [On Windows](#on-windows) and
+[On Linux](#on-linux)).
 
 ## When a frame fails
 

@@ -84,7 +84,10 @@
                    (:file "wayland")
                    (:file "xkb")
                    (:file "clipboard")
-                   (:file "window")))))
+                   (:file "ime")
+                   (:file "window")
+                   (:file "dbus")
+                   (:file "portal")))))
                (:module "text"
                 :serial t
                 :components
@@ -179,6 +182,7 @@
                  (:file "widgets")
                  (:file "text-widgets")
                  (:file "overlays")
+                 (:file "menu-bar")
                  (:file "inspection")
                  (:file "drag")
                  (:file "split")

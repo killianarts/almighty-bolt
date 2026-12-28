@@ -12,6 +12,7 @@
            #:+key-page-up+
            #:+key-page-down+
            #:+key-delete-forward+
+           #:+key-f10+
            #:+modifier-shift+
            #:+modifier-control+
            #:+modifier-alt+
@@ -100,6 +101,8 @@
 (defconstant +key-end+ (code-char #xF72B))
 (defconstant +key-page-up+ (code-char #xF72C))
 (defconstant +key-page-down+ (code-char #xF72D))
+;; Opens the menu bar the library draws where the system shows none (menu-bar.lisp).
+(defconstant +key-f10+ (code-char #xF70D))
 
 ;;; Modifier keys are a small bit set of our own; the platform layer maps the
 ;;; operating system's flags onto it.

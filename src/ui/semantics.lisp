@@ -67,6 +67,8 @@
     (:menu-button :menu-button)
     (:menu :menu)
     (:menu-item :menu-item)
+    (:menu-bar :menu-bar)
+    (:menu-bar-item :menu-button)
     (:tooltip :tooltip)
     (:popover :popover)
     (:dialog :dialog)
@@ -137,7 +139,7 @@ with neither, what its tooltip says (as a web page's title attribute names a fie
     (:drag-source (words-inside box))
     ;; A row the app draws is called by the tree's label.
     (:tree-row (if (plusp (length (box:box-text box))) (box:box-text box) (words-inside box)))
-    ((:label :paragraph :image :button :menu-item :menu-button :tooltip :dialog :toast)
+    ((:label :paragraph :image :button :menu-item :menu-button :menu-bar-item :tooltip :dialog :toast)
      (box:box-text box))
     ;; A check box or switch with no words of its own is named by its label, if it has one.
     ((:checkbox :switch) (if (and (equal (box:box-text box) "") (box:box-labelled-by box))
@@ -237,12 +239,14 @@ what a screen reader gives as its help."
              (note :maximum (aref aux 2)))))
         ((:checkbox :switch) (note :checked (= (box:box-n3 box) 1)))
         (:menu-button (note :expanded (= (box:box-n3 box) 1)))
+        (:menu-bar-item (note :expanded (= (box:box-n2 box) 1f0)))
         (:dropdown
          (note :expanded (= (box:box-n3 box) 1))
          (note :options (box:box-data box)))
         (:menu-item
          (when (= (box:box-n3 box) 1) (note :highlighted t))
-         (when (= (box:box-n2 box) 1f0) (note :checked t)))
+         (when (= (box:box-n2 box) 1f0) (note :checked t))
+         (when (box:box-data box) (note :shortcut (box:box-data box))))
         ((:scroll :lazy-list)
          (note :offset (float (widgets:scroll-state-offset (box:box-data box)) 1f0))
          (note :content-height (float (widgets:scroll-state-content-height (box:box-data box)) 1f0))

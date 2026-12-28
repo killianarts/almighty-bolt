@@ -8,10 +8,15 @@
 ;;;; window hidden; more windows, and the compositor asking one to close; work handed to the windows'
 ;;;; thread; the app made again when code is compiled; the loop stopping when the last window closes,
 ;;;; and starting again; an error when there is no compositor; no processor time taken while nothing
-;;;; happens; and a program that is only its window ending when it is closed.
+;;;; happens; and a program that is only its window ending when it is closed. Of the desktop: the
+;;;; window dark or light as the desktop is; an input method composing and committing into a field, its
+;;;; popup at the caret; the Open and Save dialogs of the desktop's portal; and the menu bar drawn in
+;;;; the window, by the pointer and by its keys.
 ;;;;
 ;;;; It runs under sway, whose protocols it uses to stand for a person: a virtual pointer and keyboard,
-;;;; with swaymsg, grim, wl-copy and wl-paste. On a machine with no screen, and to leave your own
+;;;; with swaymsg, grim, wl-copy and wl-paste; the input method is the check's own, the portal is the
+;;;; system's (xdg-desktop-portal with its GTK backend), and python3 with PyGObject changes the desktop's
+;;;; setting. On a machine with no screen, and to leave your own
 ;;;; session alone, run it under a compositor of its own, from the repository root:
 ;;;;   scripts/headless-sway.sh sbcl --non-interactive --no-sysinit --no-userinit --load examples/linux-smoke.lisp
 ;;;; It says "The Linux check passed" when every check holds, and exits with 1 when one does not.
@@ -32,6 +37,7 @@
                     (#:ring #:almighty-bolt/ring)
                     (#:dl #:almighty-bolt/display-list)
                     (#:image #:almighty-bolt/image)
+                    (#:semantics #:almighty-bolt/ui/semantics)
                     (#:wayland #:almighty-bolt/platform/linux/wayland)
                     (#:window #:almighty-bolt/platform/linux/window)
                     (#:linux-host #:almighty-bolt/platform/linux/host)
@@ -89,6 +95,7 @@
   :requests (("keymap" "uhu") ("key" "uuu") ("modifiers" "uuuu") ("destroy" "")))
 
 (defvar *connection* nil)
+(defvar *seat* nil)
 (defvar *pointer* nil)
 (defvar *keyboard* nil)
 
@@ -130,7 +137,8 @@
         (keyboards (wayland:bind *connection* "zwp_virtual_keyboard_manager_v1" 1)))
     (unless (and seat pointers keyboards)
       (error "This compositor has no virtual pointer or keyboard: run the check under sway."))
-    (setf *pointer* (wayland:request pointers 0 seat)
+    (setf *seat* seat
+          *pointer* (wayland:request pointers 0 seat)
           *keyboard* (wayland:request keyboards 0 seat))
     (give-keymap *keyboard* (keymap-string "us,de,ru"))
     (sync)
@@ -182,7 +190,8 @@
     (#\z . 44) (#\x . 45) (#\c . 46) (#\v . 47) (#\b . 48) (#\n . 49) (#\m . 50) (:alt . 56)
     (#\Space . 57) (:alt-gr . 100) (:left . 105) (:right . 106)
     ;; The key left of Backspace, a German layout's dead acute accent.
-    (:dead-acute . 13)))
+    (:dead-acute . 13)
+    (#\. . 52) (#\/ . 53) (#\- . 12) (#\1 . 2) (:f10 . 68) (:up . 103) (:down . 108)))
 
 ;; Shift, Control, Mod1 (Alt) and Mod5 (AltGr), as XKB numbers them.
 (defparameter *modifier-bits* '((:shift . 1) (:control . 4) (:alt . 8) (:alt-gr . 128)))
@@ -640,6 +649,271 @@ PROPERTIES say."
     (bolt:close-window host)
     (check "the typing window closes" (wait-for (lambda () (not (host:host-open-p host)))))))
 
+;;; The desktop: dark or light.
+
+(defun set-color-scheme (value)
+  "Set the desktop's color scheme as its settings would, in the run's own settings."
+  (sh "python3" "-I" "-c"
+      (format nil "from gi.repository import Gio~%~
+                   s = Gio.Settings.new('org.gnome.desktop.interface')~%~
+                   s.set_string('color-scheme', '~a')~%~
+                   Gio.Settings.sync()" value)))
+
+(defun corner (host)
+  "The color of the frame near its bottom right, which is the background's."
+  (multiple-value-bind (width height pixels) (host:frame-pixels host)
+    (rgb-at pixels width (- width 3) (- height 3))))
+
+(defun check-appearance ()
+  (let* ((host (bolt:open-window #'make-typing-app :title "Linux dark" :width 300 :height 100))
+         (context (host:host-context host)))
+    (host:wait-for-first-frame host)
+    (check "a window is light where the desktop says nothing" (eq (app-instance:context-appearance context) :light)
+           (app-instance:context-appearance context))
+    (host:wait-for-idle host)
+    (let ((light (corner host)))
+      (set-color-scheme "prefer-dark")
+      (check "the desktop going dark is told to the window"
+             (wait-for (lambda () (eq (app-instance:context-appearance context) :dark)) 10))
+      (check "which draws itself dark" (wait-for (lambda () (< (reduce #'+ (corner host)) (reduce #'+ light))) 5)
+             (list :light light :now (corner host)))
+      (let ((second (bolt:open-window #'make-typing-app :title "Linux dark, again" :width 200 :height 80)))
+        (host:wait-for-first-frame second)
+        (check "and one opened then is dark from the start"
+               (eq (app-instance:context-appearance (host:host-context second)) :dark))
+        (bolt:close-window second))
+      (set-color-scheme "default")
+      (check "and light again when the desktop is"
+             (wait-for (lambda () (and (eq (app-instance:context-appearance context) :light)
+                                       (equal (corner host) light)))
+                       10)
+             (corner host)))
+    (bolt:close-window host)
+    (wait-for (lambda () (not (host:host-open-p host))))))
+
+;;; The input method: the check is the compositor's input method, as fcitx5 or IBus would be.
+
+(wayland:define-interface "zwp_input_method_manager_v2" 1
+  :requests (("get_input_method" "on" "wl_seat" "zwp_input_method_v2") ("destroy" "")))
+
+(wayland:define-interface "zwp_input_method_v2" 1
+  :requests (("commit_string" "s") ("set_preedit_string" "sii") ("delete_surrounding_text" "uu")
+             ("commit" "u") ("get_input_popup_surface" "no" "zwp_input_popup_surface_v2" "wl_surface")
+             ("grab_keyboard" "n") ("destroy" ""))
+  :events (("activate" "") ("deactivate" "") ("surrounding_text" "suu") ("text_change_cause" "u")
+           ("content_type" "uu") ("done" "") ("unavailable" "")))
+
+(wayland:define-interface "zwp_input_popup_surface_v2" 1
+  :requests (("destroy" ""))
+  :events (("text_input_rectangle" "iiii")))
+
+(defvar *method* nil)
+(defvar *method-active* nil "True while a text field takes the input method's text.")
+(defvar *method-next* nil)
+(defvar *method-dones* 0)
+
+(defun become-an-input-method ()
+  (let ((manager (wayland:bind *connection* "zwp_input_method_manager_v2" 1)))
+    (setf *method* (wayland:request manager 0 *seat*))
+    (wayland:listen-to *method* (lambda (method opcode arguments)
+                                  (declare (ignore method arguments))
+                                  (case opcode
+                                    (0 (setf *method-next* t))
+                                    (1 (setf *method-next* nil))
+                                    (5 (incf *method-dones*)
+                                       (setf *method-active* *method-next*)))))
+    (sync)))
+
+(defun method-says (&key preedit commit)
+  "Commit COMMIT, then show PREEDIT being composed, with the cursor at its end."
+  ;; A commit counts the DONEs seen: the compositor drops one that has missed any.
+  (sync)
+  (when commit
+    (wayland:request *method* 0 commit))
+  (when preedit
+    (let ((octets (length (sb-ext:string-to-octets preedit :external-format :utf-8))))
+      (wayland:request *method* 1 preedit octets octets)))
+  (wayland:request *method* 3 *method-dones*)
+  (sync)
+  (sleep 0.1))
+
+(defun method-popup ()
+  "The input method's popup, a magenta square, which the compositor puts by the caret."
+  (let* ((compositor (wayland:bind *connection* "wl_compositor" 4))
+         (shm (wayland:bind *connection* "wl_shm" 1))
+         (surface (wayland:request compositor 0))
+         (popup (wayland:request *method* 4 surface))
+         (size (* 4 8 8))
+         (fd (cffi:foreign-funcall "memfd_create" :string "popup" :unsigned-int 0 :int)))
+    (cffi:with-foreign-object (pixels :uint32 64)
+      (dotimes (i 64) (setf (cffi:mem-aref pixels :uint32 i) #xFFFF00FF))
+      (cffi:foreign-funcall "write" :int fd :pointer pixels :unsigned-long size :long))
+    (let* ((pool (wayland:request shm 0 fd size))
+           (buffer (wayland:request pool 0 0 8 8 32 0)))
+      (wayland:request surface 1 buffer 0 0)   ; attach
+      (wayland:request surface 2 0 0 8 8)      ; damage
+      (wayland:request surface 6))             ; commit
+    (cffi:foreign-funcall "close" :int fd :int)
+    (sync)
+    (sleep 0.3)
+    (list popup surface)))
+
+(defun magenta (x y width height)
+  "Where the popup's color first shows in that part of the screen, as (x y) from its top left, or NIL."
+  (multiple-value-bind (pixel-width pixel-height pixels) (capture x y width height)
+    (dotimes (i (* pixel-width pixel-height))
+      (when (and (= (aref pixels (* 3 i)) 255) (= (aref pixels (+ 1 (* 3 i))) 0) (= (aref pixels (+ 2 (* 3 i))) 255))
+        (return (list (/ (mod i pixel-width) *output-scale*) (/ (floor i pixel-width) *output-scale*)))))))
+
+(defun check-input-method ()
+  (become-an-input-method)
+  (let* ((host (bolt:open-window #'make-typing-app :title "Linux input" :width 400 :height 200))
+         (context (host:host-context host)))
+    (host:wait-for-first-frame host)
+    (place "Linux input")
+    (check "no input method is asked for while nothing takes text"
+           (progn (sync) (sleep 0.3) (sync) (not *method-active*)))
+    (click 140 114)
+    (check "a field taking the keyboard takes the input method"
+           (wait-for (lambda () (sync) *method-active*)))
+    (let ((popup (method-popup)))
+      (host:wait-for-idle host)
+      (let ((empty (nth-value 2 (host:frame-pixels host))))
+        (method-says :preedit (format nil "~c~c~c" (code-char #x306B) (code-char #x307B) (code-char #x3093)))
+        (host:wait-for-idle host)
+        (check "what is composed is shown in the field, and is not its text yet"
+               (and (not (equalp empty (nth-value 2 (host:frame-pixels host))))
+                    (string= *field-text* ""))
+               *field-text*))
+      ;; The field is from 10, 6 to 310, about 36, in the window at 100, 100.
+      (let ((at (magenta 100 100 400 200)))
+        (check "the input method's popup is below the caret, after what is composed"
+               (and at (< 30 (first at) 110) (< 20 (second at) 50))
+               at))
+      (method-says :commit (format nil "~c~c" (code-char #x65E5) (code-char #x672C)))
+      (check "what is committed goes into the field"
+             (holds (format nil "~c~c" (code-char #x65E5) (code-char #x672C))) *field-text*)
+      (method-says :commit "a b")
+      (check "and what is committed with nothing composed goes in too"
+             (holds (format nil "~c~ca b" (code-char #x65E5) (code-char #x672C))) *field-text*)
+      (stroke :control #\a)
+      (type-keys "keys")
+      (check "keys the input method does not take come as keys" (holds "keys") *field-text*)
+      (click 450 250)
+      (check "nothing taking text lets the input method go"
+             (wait-for (lambda () (sync) (not *method-active*)))
+             (app-instance:context-text-input-p context))
+      (wayland:destroy (first popup) 0)
+      (wayland:destroy (second popup) 0))
+    (bolt:close-window host)
+    (wait-for (lambda () (not (host:host-open-p host))))
+    (wayland:destroy *method* 6)
+    (sync)))
+
+;;; The portal's file dialogs.
+
+(defvar *chosen* nil "A list of what a file dialog answered with, when it has.")
+
+(defun choose (host kind types name)
+  (setf *chosen* nil)
+  (ui (lambda ()
+        (app-instance:context-choose-file (host:host-context host) kind types name
+                                          (lambda (path) (setf *chosen* (list path)))))))
+
+(defun dialog-shown (title)
+  (and (wait-for (lambda () (search (format nil "\"name\": \"~a\"" title) (sh "swaymsg" "-t" "get_tree"))) 30)
+       (progn (sleep 1) t)))
+
+(defun check-dialogs ()
+  (let* ((directory (merge-pathnames "bolt-smoke-files/" (uiop:temporary-directory)))
+         (file (namestring (merge-pathnames "note 1.txt" directory)))
+         (host (bolt:open-window #'make-typing-app :title "Linux files" :width 300 :height 100)))
+    (ensure-directories-exist directory)
+    (with-open-file (out file :direction :output :if-exists :supersede)
+      (write-line "note" out))
+    (host:wait-for-first-frame host)
+    (choose host :open '("txt") nil)
+    (check "the portal's Open dialog is shown" (dialog-shown "Open File"))
+    (check "and the app goes on behind it" (at-rest-p host))
+    (type-keys (string-downcase file))
+    (sleep 0.5)
+    (stroke :return)
+    (check "a file chosen in it comes back as its path"
+           (wait-for (lambda () (equal *chosen* (list file))) 10) *chosen*)
+    (choose host :save '("txt") "draft.txt")
+    (check "the Save dialog is shown" (dialog-shown "Save File"))
+    (stroke :return)
+    (check "and offers the name asked for"
+           (wait-for (lambda () (and (first *chosen*) (string= "draft.txt" (file-namestring (first *chosen*))))) 10)
+           *chosen*)
+    (choose host :open nil nil)
+    (dialog-shown "Open File")
+    (stroke :escape)
+    (check "a dialog cancelled answers with no path" (wait-for (lambda () (equal *chosen* '(nil))) 10) *chosen*)
+    (bolt:close-window host)
+    (wait-for (lambda () (not (host:host-open-p host))))))
+
+;;; The menu bar, drawn in the window.
+
+(defvar *picked* "" "The item the menus' app was last given.")
+
+(defun make-menus-app ()
+  (lambda ()
+    (bolt:column (:gap 8)
+      (let ((chosen (bolt:app-menu "File" '("Open" ("Save" :key #\s) :separator "Close"))))
+        (when chosen (setf *picked* chosen)))
+      (let ((chosen (bolt:app-menu "Edit" '("Undo"))))
+        (when chosen (setf *picked* chosen)))
+      (bolt:label "Menus" :id :words))))
+
+(defun node (host role name)
+  "The middle of the node of HOST's window with ROLE and NAME, on the screen, or NIL."
+  (let ((found (ui (lambda ()
+                     (first (semantics:find-nodes (app-instance:accessibility-tree (host:host-app host))
+                                                  :role role :name name))))))
+    (when found
+      (destructuring-bind (x y width height) (semantics:node-bounds found)
+        (list (+ 100 (round (+ x (/ width 2)))) (+ 100 (round (+ y (/ height 2)))))))))
+
+(defun check-menus ()
+  (let ((host (bolt:open-window #'make-menus-app :title "Linux menus" :width 360 :height 240)))
+    (host:wait-for-first-frame host)
+    (place "Linux menus")
+    (host:wait-for-idle host)
+    (flet ((picked (item)
+             (wait-for (lambda () (string= *picked* item)) 3))
+           (open-p ()
+             (ui (lambda () (semantics:find-nodes (app-instance:accessibility-tree (host:host-app host)) :role :menu)))))
+      (let ((file (node host :menu-button "File")))
+        (check "the window has a bar of the app's menus" file)
+        (when file
+          (apply #'click file)
+          (check "a press on a title opens its menu" (wait-for #'open-p))
+          (let ((item (node host :menu-item "Open")))
+            (when item (apply #'click item)))
+          (check "and one on an item chooses it, closing the menu"
+                 (and (picked "Open") (wait-for (lambda () (not (open-p))))) *picked*)))
+      (stroke :control #\s)
+      (check "a menu's shortcut chooses its item" (picked "Save") *picked*)
+      (stroke :f10)
+      (check "F10 opens the first menu" (wait-for #'open-p))
+      (stroke :return)
+      (check "and Return chooses the item it is on" (picked "Open") *picked*)
+      (stroke :alt)
+      (check "a tap of Alt opens it too" (wait-for #'open-p))
+      (stroke :down)
+      (stroke :down)
+      (stroke :return)
+      (check "and the arrows move in it, past the separator" (picked "Close") *picked*)
+      (stroke :alt #\q)
+      (sleep 0.3)
+      (check "Alt with another key opens nothing" (not (open-p)))
+      (stroke :alt)
+      (stroke :escape)
+      (check "and Escape closes what is open" (wait-for (lambda () (not (open-p))))))
+    (bolt:close-window host)
+    (wait-for (lambda () (not (host:host-open-p host))))))
+
 (defun redefined ()
   "Compiled again by the check of hot reload."
   1)
@@ -764,6 +1038,10 @@ PROPERTIES say."
       (check-scales host scale)
       (check-hidden host)
       (check-keyboard)
+      (check-appearance)
+      (check-input-method)
+      (check-dialogs)
+      (check-menus)
       (check-windows host)
       (let ((read (bolt:load-image (asdf:system-relative-pathname "almighty-bolt"
                                                                   "t/fixtures/images/test-image@2x.png"))))

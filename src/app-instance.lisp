@@ -72,6 +72,7 @@
            #:context-choose-file
            #:context-file-chooser
            #:context-appearance
+           #:context-native-menus-p
            #:context-theme
            #:context-cursor
            #:context-window
@@ -248,6 +249,9 @@ within the frame. REQUESTER is what REQUEST-FRAME calls; the host replaces it."
   ;; the app draws in a theme of its own. The host of a window keeps it as the system's; a context
   ;; with no window is :dark unless a test sets it.
   (appearance :dark :type (member :dark :light))
+  ;; Whether the system shows the app's menus (APP-MENU) in a menu bar of its own, as macOS and
+  ;; Windows do. Where it does not (a window on Linux), the library draws one in the window.
+  (native-menus-p t :type boolean)
   ;; The theme, or the name of one, that an app with none of its own is drawn in, in place of the one
   ;; windows have for the appearance; or NIL. An app in a pane is given one.
   (theme nil)
