@@ -89,8 +89,8 @@ and the text of its field, as a list, or (NIL) if no field has the keyboard."
          (key (funcall (symbol-in "ALMIGHTY-BOLT/UI/UI" "UI-FOCUS") ui))
          (field (gethash key (funcall (symbol-in "ALMIGHTY-BOLT/UI/UI" "UI-STATES")
                                       ui))))
-    (if (and field (typep field (symbol-in "ALMIGHTY-BOLT/UI/WIDGETS" "FIELD-STATE")))
-        (let ((state (funcall (symbol-in "ALMIGHTY-BOLT/UI/WIDGETS"
+    (if (and field (typep field (symbol-in "ALMIGHTY-BOLT/UI/TEXT-WIDGETS" "FIELD-STATE")))
+        (let ((state (funcall (symbol-in "ALMIGHTY-BOLT/UI/TEXT-WIDGETS"
                                          "FIELD-STATE-STATE")
                               field)))
           (list key (core:text-state-caret state) (core:text-state-string state)))
