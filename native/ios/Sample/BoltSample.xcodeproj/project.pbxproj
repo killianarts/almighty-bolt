@@ -1,0 +1,34 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		B01700000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+		B01700000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = UITests/BoltSampleUITests.m; sourceTree = "<group>"; };
+		B01700000000000000000003 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B01700000000000000000004 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = BoltSample.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B01700000000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = BoltSampleUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B01700000000000000000006 = {isa = PBXBuildFile; fileRef = B01700000000000000000001; };
+		B01700000000000000000007 = {isa = PBXBuildFile; fileRef = B01700000000000000000002; };
+		B01700000000000000000008 = {isa = PBXGroup; children = (B01700000000000000000004, B01700000000000000000005, ); name = Products; sourceTree = "<group>"; };
+		B01700000000000000000009 = {isa = PBXGroup; children = (B01700000000000000000001, B01700000000000000000003, B01700000000000000000002, B01700000000000000000008, ); sourceTree = "<group>"; };
+		B0170000000000000000000A = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B01700000000000000000006, ); runOnlyForDeploymentPostprocessing = 0; };
+		B0170000000000000000000B = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B01700000000000000000007, ); runOnlyForDeploymentPostprocessing = 0; };
+		B0170000000000000000000C = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 15.0; ARCHS = arm64; CLANG_ENABLE_OBJC_ARC = YES; CLANG_ENABLE_MODULES = YES; TARGETED_DEVICE_FAMILY = "1,2"; CODE_SIGN_STYLE = Automatic; ALWAYS_SEARCH_USER_PATHS = NO; }; name = Debug; };
+		B0170000000000000000000D = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 15.0; ARCHS = arm64; CLANG_ENABLE_OBJC_ARC = YES; CLANG_ENABLE_MODULES = YES; TARGETED_DEVICE_FAMILY = "1,2"; CODE_SIGN_STYLE = Automatic; ALWAYS_SEARCH_USER_PATHS = NO; }; name = Release; };
+		B0170000000000000000000E = {isa = XCConfigurationList; buildConfigurations = (B0170000000000000000000C, B0170000000000000000000D, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		B0170000000000000000000F = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_NAME = BoltSample; PRODUCT_BUNDLE_IDENTIFIER = com.almightylisp.bolt.sample; INFOPLIST_FILE = Info.plist; GENERATE_INFOPLIST_FILE = NO; HEADER_SEARCH_PATHS = ("$(SRCROOT)/../BoltKit", "$(SRCROOT)/../../include", ); "BOLT_LIBRARY[sdk=iphonesimulator*]" = "$(SRCROOT)/../../../build/ios/simulator/libBoltKit.a"; "BOLT_LIBRARY[sdk=iphoneos*]" = "$(SRCROOT)/../../../build/ios/device/libBoltKit.a"; OTHER_LDFLAGS = ("$(BOLT_LIBRARY)", "-lm", "-framework", Foundation, "-framework", UIKit, "-framework", Metal, "-framework", QuartzCore, "-framework", CoreText, "-framework", CoreGraphics, "-framework", UniformTypeIdentifiers, ); }; name = Debug; };
+		B01700000000000000000010 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_NAME = BoltSample; PRODUCT_BUNDLE_IDENTIFIER = com.almightylisp.bolt.sample; INFOPLIST_FILE = Info.plist; GENERATE_INFOPLIST_FILE = NO; HEADER_SEARCH_PATHS = ("$(SRCROOT)/../BoltKit", "$(SRCROOT)/../../include", ); "BOLT_LIBRARY[sdk=iphonesimulator*]" = "$(SRCROOT)/../../../build/ios/simulator/libBoltKit.a"; "BOLT_LIBRARY[sdk=iphoneos*]" = "$(SRCROOT)/../../../build/ios/device/libBoltKit.a"; OTHER_LDFLAGS = ("$(BOLT_LIBRARY)", "-lm", "-framework", Foundation, "-framework", UIKit, "-framework", Metal, "-framework", QuartzCore, "-framework", CoreText, "-framework", CoreGraphics, "-framework", UniformTypeIdentifiers, ); }; name = Release; };
+		B01700000000000000000011 = {isa = XCConfigurationList; buildConfigurations = (B0170000000000000000000F, B01700000000000000000010, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		B01700000000000000000012 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_NAME = BoltSampleUITests; PRODUCT_BUNDLE_IDENTIFIER = com.almightylisp.bolt.sample.uitests; GENERATE_INFOPLIST_FILE = YES; TEST_TARGET_NAME = BoltSample; }; name = Debug; };
+		B01700000000000000000013 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_NAME = BoltSampleUITests; PRODUCT_BUNDLE_IDENTIFIER = com.almightylisp.bolt.sample.uitests; GENERATE_INFOPLIST_FILE = YES; TEST_TARGET_NAME = BoltSample; }; name = Release; };
+		B01700000000000000000014 = {isa = XCConfigurationList; buildConfigurations = (B01700000000000000000012, B01700000000000000000013, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		B01700000000000000000015 = {isa = PBXNativeTarget; buildConfigurationList = B01700000000000000000011; buildPhases = (B0170000000000000000000A, ); buildRules = (); dependencies = (); name = BoltSample; productName = BoltSample; productReference = B01700000000000000000004; productType = "com.apple.product-type.application"; };
+		B01700000000000000000017 = {isa = PBXContainerItemProxy; containerPortal = B01700000000000000000016; proxyType = 1; remoteGlobalIDString = B01700000000000000000015; remoteInfo = BoltSample; };
+		B01700000000000000000018 = {isa = PBXTargetDependency; target = B01700000000000000000015; targetProxy = B01700000000000000000017; };
+		B01700000000000000000019 = {isa = PBXNativeTarget; buildConfigurationList = B01700000000000000000014; buildPhases = (B0170000000000000000000B, ); buildRules = (); dependencies = (B01700000000000000000018, ); name = BoltSampleUITests; productName = BoltSampleUITests; productReference = B01700000000000000000005; productType = "com.apple.product-type.bundle.ui-testing"; };
+		B01700000000000000000016 = {isa = PBXProject; attributes = {LastUpgradeCheck = 2660; TargetAttributes = {B01700000000000000000019 = {TestTargetID = B01700000000000000000015; }; }; }; buildConfigurationList = B0170000000000000000000E; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base, ); mainGroup = B01700000000000000000009; productRefGroup = B01700000000000000000008; projectDirPath = ""; projectRoot = ""; targets = (B01700000000000000000015, B01700000000000000000019, ); };
+	};
+	rootObject = B01700000000000000000016;
+}

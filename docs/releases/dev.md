@@ -54,13 +54,29 @@ written in standard syntax.
 native code will call: it opens an app, passes it touches, keys, the software keyboard's edits, the
 safe area and the person's settings, asks it for frames and reads its screen for VoiceOver or
 TalkBack. The native code draws: it shapes and rasterizes text and draws the frame's instances, which
-the library asks for through callbacks. No such app exists yet. `make test-mobile` builds the library
-and the example apps into a static library with ECL, on macOS, and checks that driven from C they do
-what they do on SBCL.
+the library asks for through callbacks. `make test-mobile` builds the library and the example apps
+into a static library with ECL, on macOS, and checks that driven from C they do what they do on SBCL.
+The iOS app that calls it is below; the Android one does not exist yet.
+
+### An iOS shell
+
+[`native/ios/`](../../native/ios/) runs an app on iOS 15 and later, on an iPhone or iPad. `BoltView`
+(or `BoltViewController`) draws it with Metal and Core Text, and passes it fingers, the software
+keyboard with its input methods, a hardware keyboard, the pasteboard, the document picker, haptics,
+the safe area, the person's settings and VoiceOver. An app registers itself by name from Lisp:
+
+```lisp
+(almighty-bolt/mobile/c-api:register-app "counter" 'make-counter)
+```
+
+`native/ios/build.sh` cross-compiles that Lisp with ECL into `BoltKit`, an xcframework or a static
+library, and builds a sample app with the examples and the seven 7GUIs tasks; `native/build-ecl.sh`
+builds the ECL it needs. The examples keep their desktop layouts, so some run off a phone's screen.
+It has run in the iOS Simulator only: it has been built for a device and not run on one.
 
 ### Touch and phones
 
-Widgets now work with fingers, ahead of the iOS and Android backends, which do not exist yet. A tap
+Widgets now work with fingers, for the iOS shell above and an Android one still to come. A tap
 clicks; a drag up or down a list scrolls it and presses nothing; a flick carries on, and the ends of
 a list behave as the system's do. New for a phone's screen:
 

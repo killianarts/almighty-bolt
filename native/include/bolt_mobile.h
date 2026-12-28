@@ -148,6 +148,13 @@ void bolt_host_file_chosen(bolt_host host, int token, const char *path);
 /* Make and draw a frame, for the display's time `timestamp_ns` (0 to use now_ns). Returns 1 if
  * another is wanted, 0 if the display link can stop. */
 int bolt_host_frame(bolt_host host, uint64_t timestamp_ns);
+/* The Metal Shading Language source of the shader that draws the instances, for an iOS shell to
+ * compile: vertex function rect_vertex, fragment function rect_fragment, buffers 0 (instances), 1
+ * (viewport in points, scale, 1 / image texture size), 2 and 3 (a float4 of left, top, right, bottom
+ * texture coordinates per glyph place and per image place), textures 0 (glyphs, R8) and 1 (images,
+ * RGBA8), blended as premultiplied "source over". */
+const char *bolt_msl_source(void);
+
 /* A hash of what the last frame drew, for tests. */
 uint64_t bolt_host_frame_hash(bolt_host host);
 

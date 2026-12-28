@@ -9,7 +9,8 @@
                     (#:clock #:almighty-bolt/clock)
                     (#:utf16 #:almighty-bolt/text/utf16)
                     (#:event #:almighty-bolt/event)
-                    (#:dl #:almighty-bolt/display-list))
+                    (#:dl #:almighty-bolt/display-list)
+                    (#:metal-shader #:almighty-bolt/render/metal-shader))
   (:export #:register-app
            #:runtime-init
            #:runtime-shutdown
@@ -27,6 +28,7 @@
            #:host-lifecycle
            #:host-file-chosen
            #:host-frame
+           #:msl-source
            #:frame-hash
            #:a11y-sync
            #:a11y-item
@@ -198,6 +200,9 @@ reported."
         (clock:with-time-source ((lambda () timestamp))
           (if (mobile:frame host) 1 0))
         (if (mobile:frame host) 1 0))))
+
+(define-entry msl-source () ""
+  metal-shader:+shader-source+)
 
 (define-entry frame-hash (handle) 0
   (with-host (host handle)

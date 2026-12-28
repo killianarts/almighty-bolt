@@ -1,0 +1,112 @@
+/* A list of the sample's apps, each opened in a BoltViewController. Launched with
+ * `-BoltApp <name>`, it opens that one instead, which is how the UI tests run them. */
+
+#import <UIKit/UIKit.h>
+
+#import "BoltView.h"
+#include "bolt_mobile.h"
+
+static NSArray<NSString *> *appNames(void) {
+  return @[
+    @"counter", @"todo", @"gallery", @"7guis-counter", @"7guis-temperature", @"7guis-flight",
+    @"7guis-timer", @"7guis-crud", @"7guis-circles", @"7guis-cells"
+  ];
+}
+
+/* One Bolt view is open at a time, and is closed when it is gone back from. */
+@interface AppController : BoltViewController
+@end
+
+@implementation AppController
+- (void)viewWillAppear:(BOOL)animated {
+  [super viewWillAppear:animated];
+  [self.navigationController setNavigationBarHidden:NO animated:animated];
+}
+- (void)didMoveToParentViewController:(UIViewController *)parent {
+  [super didMoveToParentViewController:parent];
+  if (!parent)
+    [self.boltView close];
+}
+@end
+
+@interface MenuController : UITableViewController
+@end
+
+@implementation MenuController
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+  return appNames().count;
+}
+- (UITableViewCell *)tableView:(UITableView *)tableView
+         cellForRowAtIndexPath:(NSIndexPath *)path {
+  UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
+                                                 reuseIdentifier:nil];
+  cell.textLabel.text = appNames()[path.row];
+  return cell;
+}
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
+  [tableView deselectRowAtIndexPath:path animated:YES];
+  [self.navigationController
+      pushViewController:[[AppController alloc] initWithAppName:appNames()[path.row]]
+                animated:YES];
+}
+@end
+
+/* For the UI tests (-BoltFrames YES): how many frames the app has made, read only when asked, so
+ * that reading it does not make one. */
+@interface FrameProbe : UIView
+@end
+
+@implementation FrameProbe
+- (NSString *)accessibilityValue {
+  UIViewController *root = self.window.rootViewController;
+  return [root isKindOfClass:[BoltViewController class]]
+             ? @(((BoltViewController *)root).boltView.frameCount).stringValue
+             : nil;
+}
+@end
+
+@interface SceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property(nonatomic) UIWindow *window;
+@end
+
+@implementation SceneDelegate
+- (void)scene:(UIScene *)scene
+    willConnectToSession:(UISceneSession *)session
+                 options:(UISceneConnectionOptions *)options {
+  self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+  NSString *name = [NSUserDefaults.standardUserDefaults stringForKey:@"BoltApp"];
+  if (name) {
+    self.window.rootViewController = [[BoltViewController alloc] initWithAppName:name];
+  } else {
+    MenuController *menu = [[MenuController alloc] init];
+    menu.title = @"almighty-bolt";
+    self.window.rootViewController =
+        [[UINavigationController alloc] initWithRootViewController:menu];
+  }
+  [self.window makeKeyAndVisible];
+  if ([NSUserDefaults.standardUserDefaults boolForKey:@"BoltFrames"]) {
+    FrameProbe *probe = [[FrameProbe alloc] initWithFrame:CGRectMake(0, 0, 4, 4)];
+    probe.userInteractionEnabled = NO;
+    probe.isAccessibilityElement = YES;
+    probe.accessibilityIdentifier = @"bolt-frames";
+    probe.accessibilityLabel = @"frames";
+    [self.window addSubview:probe];
+  }
+}
+@end
+
+@interface AppDelegate : UIResponder <UIApplicationDelegate>
+@end
+
+@implementation AppDelegate
+@end
+
+int main(int argc, char *argv[]) {
+  @autoreleasepool {
+    if (!bolt_runtime_init(argc, argv)) {
+      NSLog(@"BoltSample: the Lisp did not start");
+      return 1;
+    }
+    return UIApplicationMain(argc, argv, nil, NSStringFromClass([AppDelegate class]));
+  }
+}

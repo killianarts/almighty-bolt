@@ -115,6 +115,7 @@
                 :components
                 ((:file "instances")
                  (:file "shader-math")
+                 (:file "metal-shader")
                  (:file "atlas")
                  (:file "image-file" :if-feature (:and :darwin :sbcl))
                  (:module "gl"
@@ -240,6 +241,12 @@
 (defsystem "almighty-bolt/mobile-harness"
   :description "The static library that the C harness in native/test links: the C side and the apps"
   :depends-on ("almighty-bolt/mobile-c" "almighty-bolt/mobile-test-apps"))
+
+(defsystem "almighty-bolt/ios-sample"
+  :description "The Lisp of the iOS sample app (native/ios/build.sh): the examples and 7GUIs"
+  :depends-on ("almighty-bolt/mobile-c" "almighty-bolt-examples" "almighty-bolt-7guis/apps")
+  :pathname "native/ios/Sample"
+  :components ((:file "apps")))
 
 (defsystem "almighty-bolt/test-support"
   :description "What the tests of apps and design systems share: a context with text that is easy to count, an app shown in it and worked, and what every style has to do"

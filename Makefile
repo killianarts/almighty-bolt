@@ -1,4 +1,4 @@
-.PHONY: deps third-party test test-ecl test-mobile bench-portable compile-clean bench-null image bench-run bench-overhead bench-app bench-compile bench-report snapshots replay 7guis 7guis-smoke 7guis-repl-smoke 7guis-hot-smoke examples-smoke windows-smoke accessibility-smoke smoke clean
+.PHONY: deps third-party test test-ecl test-mobile ios test-ios bench-portable compile-clean bench-null image bench-run bench-overhead bench-app bench-compile bench-report snapshots replay 7guis 7guis-smoke 7guis-repl-smoke 7guis-hot-smoke examples-smoke windows-smoke accessibility-smoke smoke clean
 
 # ASDF looks only in this tree (project and vendored/), never in ~/common-lisp/.
 SBCL = sbcl --noinform --non-interactive --no-sysinit --no-userinit
@@ -100,6 +100,14 @@ test-mobile:
 	$(SBCL) --load native/test/reference.lisp --end-toplevel-options build/mobile/sbcl.out $(MOBILE_SCRIPTS)
 	diff build/mobile/sbcl.out build/mobile/ecl.out
 	@echo "The C interface does on ECL what it does on SBCL."
+
+# The iOS shell and its sample app (native/ios/), and the sample's UI tests in the Simulator. They
+# need ECL built for the targets (native/build-ecl.sh): ECL=, ECL_IOS_SIM= and, for a device, ECL_IOS=.
+ios:
+	ECL="$(ECL)" native/ios/build.sh simulator
+
+test-ios:
+	ECL="$(ECL)" native/ios/build.sh test
 
 bench-portable:
 ifeq ($(LISP),ecl)

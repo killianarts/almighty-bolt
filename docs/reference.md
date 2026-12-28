@@ -1029,8 +1029,32 @@ password field, which shows dots, is not read aloud and cannot be copied.
 phone app's native code calls and what it provides; the header is its documentation. The system
 `almighty-bolt/mobile` is the Lisp behind it (with `almighty-bolt/mobile-c`, what ECL adds to call C), and an app is opened by the name it was given with
 `(almighty-bolt/mobile/c-api:register-app "counter" 'make-counter)`. `native/build.lisp` makes the
-static library, with ECL, and `make test-mobile ECL=/path/to/ecl` checks it from C. It builds for the
-Mac it runs on only.
+static library, with ECL, and `make test-mobile ECL=/path/to/ecl` checks it from C.
+
+**iOS.** [`native/ios/BoltKit/`](../native/ios/BoltKit/) is the shell for iOS 15 and later:
+
+```objc
+#import "BoltView.h"
+#include "bolt_mobile.h"
+
+/* Once, on the main thread, before any view. */
+bolt_runtime_init(argc, argv);
+/* One Bolt view at a time. */
+window.rootViewController = [[BoltViewController alloc] initWithAppName:@"counter"];
+```
+
+It needs ECL built for this Mac, the Simulator and, for a device, iOS: `native/build-ecl.sh DIR host`,
+then `ios-sim` and `ios`. `native/ios/build.sh simulator`, `device` or `xcframework` cross-compiles the
+system `BOLT_SYSTEM` names (the sample's, `almighty-bolt/ios-sample`, if none) and builds
+`build/ios/`; it reads `ECL`, `ECL_IOS_SIM` and `ECL_IOS` for where each ECL is. An app links
+`libBoltKit.a` with Foundation, UIKit, Metal, QuartzCore, CoreText, CoreGraphics and
+UniformTypeIdentifiers; [`native/ios/Sample/`](../native/ios/Sample/) is one, with its Xcode project.
+`make test-ios` builds it and runs its UI tests in the Simulator (`BOLT_SIMULATOR` names which, as
+`xcodebuild -destination` does); typing needs the Simulator's software keyboard, which it hides while
+a hardware keyboard is connected.
+
+A font is asked for by name, as on macOS, and `"System"` and `"System Mono"` are the system's own.
+A file to be saved has no panel on iOS: it is put in the app's documents, under the name offered.
 
 ## Numbers that move
 

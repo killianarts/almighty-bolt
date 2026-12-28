@@ -1,0 +1,158 @@
+/* The sample, worked as a person works it, and read as VoiceOver reads it. Run with
+ * `native/ios/build.sh test`. The typing test needs the simulator's software keyboard: with
+ * I/O > Keyboard > Connect Hardware Keyboard on, there is none. */
+
+#import <XCTest/XCTest.h>
+
+static const NSTimeInterval patience = 20;
+
+@interface BoltSampleUITests : XCTestCase
+@end
+
+@implementation BoltSampleUITests
+
+- (void)setUp {
+  self.continueAfterFailure = NO;
+}
+
+- (XCUIApplication *)open:(NSString *)name {
+  XCUIApplication *app = [[XCUIApplication alloc] init];
+  app.launchArguments = @[ @"-BoltApp", name, @"-BoltFrames", @"YES" ];
+  [app launch];
+  return app;
+}
+
+- (void)waitFor:(XCUIElement *)element {
+  XCTAssertTrue([element waitForExistenceWithTimeout:patience], @"%@", element);
+}
+
+- (NSInteger)framesOf:(XCUIApplication *)app {
+  XCUIElement *probe = app.otherElements[@"bolt-frames"];
+  [self waitFor:probe];
+  return [probe.value integerValue];
+}
+
+- (void)pause:(NSTimeInterval)seconds {
+  [NSThread sleepForTimeInterval:seconds];
+}
+
+/* The darkest and the lightest of the pixels where `element` is, as they are on the screen: 0 to
+ * 255 each. */
+- (void)shadesOf:(XCUIElement *)element
+              in:(XCUIApplication *)app
+         darkest:(int *)darkest
+        lightest:(int *)lightest {
+  UIImage *screen = XCUIScreen.mainScreen.screenshot.image;
+  CGFloat scale = CGImageGetWidth(screen.CGImage) / CGRectGetWidth(app.frame);
+  CGRect frame = element.frame;
+  CGRect pixels = CGRectMake(frame.origin.x * scale, frame.origin.y * scale,
+                             frame.size.width * scale, frame.size.height * scale);
+  CGImageRef part = CGImageCreateWithImageInRect(screen.CGImage, CGRectIntegral(pixels));
+  size_t width = CGImageGetWidth(part), height = CGImageGetHeight(part);
+  NSMutableData *gray = [NSMutableData dataWithLength:width * height];
+  CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
+  CGContextRef context = CGBitmapContextCreate(gray.mutableBytes, width, height, 8, width, space,
+                                               (CGBitmapInfo)kCGImageAlphaNone);
+  CGContextDrawImage(context, CGRectMake(0, 0, width, height), part);
+  CGContextRelease(context);
+  CGColorSpaceRelease(space);
+  CGImageRelease(part);
+  const uint8_t *bytes = gray.bytes;
+  *darkest = 255;
+  *lightest = 0;
+  for (size_t i = 0; i < width * height; i++) {
+    *darkest = MIN(*darkest, bytes[i]);
+    *lightest = MAX(*lightest, bytes[i]);
+  }
+}
+
+- (void)testDrawsAndAnswersATap {
+  XCUIApplication *app = [self open:@"counter"];
+  [self waitFor:app.buttons[@"Count"]];
+  [self waitFor:app.staticTexts[@"0"]];
+  /* Dark letters on a light face. */
+  [self pause:1];
+  int darkest, lightest;
+  [self shadesOf:app.buttons[@"Count"] in:app darkest:&darkest lightest:&lightest];
+  XCTAssertLessThan(darkest, 60, @"the button has no dark letters");
+  XCTAssertGreaterThan(lightest, 180, @"the button has no light face");
+  [app.buttons[@"Count"] tap];
+  [self waitFor:app.staticTexts[@"1"]];
+}
+
+- (void)testRestsWhenNothingChanges {
+  XCUIApplication *app = [self open:@"counter"];
+  [self waitFor:app.buttons[@"Count"]];
+  [self pause:2];
+  NSInteger before = [self framesOf:app];
+  XCTAssertGreaterThan(before, 0);
+  [self pause:2];
+  XCTAssertEqual([self framesOf:app], before, @"frames are made though nothing changes");
+  [app.buttons[@"Count"] tap];
+  [self pause:2];
+  NSInteger after = [self framesOf:app];
+  XCTAssertGreaterThan(after, before, @"a tap made no frame");
+  [self pause:2];
+  XCTAssertEqual([self framesOf:app], after, @"frames are made though nothing changes");
+}
+
+- (void)testReadsWhatIsChecked {
+  XCUIApplication *app = [self open:@"todo"];
+  XCUIElement *first = app.buttons[@"Read the README"];
+  XCUIElement *second = app.buttons[@"Open a window from the REPL"];
+  [self waitFor:first];
+  [self waitFor:app.staticTexts[@"2 left"]];
+  XCTAssertEqualObjects(first.value, @"1");
+  XCTAssertTrue(first.isSelected);
+  XCTAssertEqualObjects(second.value, @"0");
+  XCTAssertFalse(second.isSelected);
+  [second tap];
+  [self waitFor:app.staticTexts[@"1 left"]];
+  XCTAssertEqualObjects(second.value, @"1");
+}
+
+- (void)testScrollsOnAfterAFlick {
+  XCUIApplication *app = [self open:@"gallery"];
+  XCUIElement *button = app.buttons[@"Press me"];
+  [self waitFor:button];
+  CGFloat before = CGRectGetMinY(button.frame);
+  CGFloat travel = 80;
+  XCUICoordinate *from = [app coordinateWithNormalizedOffset:CGVectorMake(0.45, 0.8)];
+  [from pressForDuration:0.01
+      thenDragToCoordinate:[from coordinateWithOffset:CGVectorMake(0, -travel)]
+              withVelocity:XCUIGestureVelocityFast
+       thenHoldForDuration:0];
+  [self pause:3];
+  CGFloat moved = button.exists ? before - CGRectGetMinY(button.frame) : before;
+  XCTAssertGreaterThan(moved, travel + 40, @"the page stopped with the finger");
+}
+
+/* Text is composed by the Japanese keyboard where the simulator has it up, and typed on a Latin
+ * one where not. */
+- (void)testTypesOnTheSoftwareKeyboard {
+  XCUIApplication *app = [self open:@"todo"];
+  XCUIElement *field = [app descendantsMatchingType:XCUIElementTypeAny][@"text-field"];
+  [self waitFor:field];
+  [field tap];
+  XCTAssertTrue([app.keyboards.firstMatch waitForExistenceWithTimeout:patience],
+                @"no software keyboard");
+  NSString *typed;
+  if (app.keys[@"か"].exists) {
+    [app.keys[@"か"] tap];
+    [app.keys[@"な"] tap];
+    XCUIElement *commit = [app.keyboards
+        descendantsMatchingType:XCUIElementTypeAny][@"確定"];
+    [self waitFor:commit];
+    [commit tap];
+    typed = @"かな";
+  } else {
+    [app.keys[@"H"] tap];
+    [app.keys[@"i"] tap];
+    typed = @"Hi";
+  }
+  [app.buttons[@"Add"] tap];
+  [self waitFor:app.buttons[typed]];
+  [self waitFor:app.staticTexts[@"3 left"]];
+}
+
+@end

@@ -14,12 +14,13 @@ are not listed.
 
 ### Added
 
-- A C interface for a phone app's native code to run the library through, `native/include/bolt_mobile.h`, checked on macOS with no screen; there is no iOS or Android app around it yet ([notes](docs/releases/dev.md#the-c-interface-for-phones)).
-- Widgets work with fingers: taps, drags that scroll, flicks and the ends of lists as iOS and Android do them, ready for the mobile backends that do not exist yet ([notes](docs/releases/dev.md#touch-and-phones)).
+- A C interface for a phone app's native code to run the library through, `native/include/bolt_mobile.h`, checked on macOS with no screen ([notes](docs/releases/dev.md#the-c-interface-for-phones)).
+- An iOS shell, `native/ios/`: `BoltView`, a build script for an xcframework, and a sample app; run in the Simulator, not yet on a device. There is no Android support yet ([notes](docs/releases/dev.md#an-ios-shell)).
+- Widgets work with fingers: taps, drags that scroll, flicks and the ends of lists as iOS and Android do them ([notes](docs/releases/dev.md#touch-and-phones)).
 - `safe-area`, `safe-area-insets`, `keyboard-inset`, `font-scale`, `reduced-motion-p`, `high-contrast-p`, `haptic`, `back-pressed` and `back-gesture`, for a phone's screen and its person's settings ([notes](docs/releases/dev.md#touch-and-phones)).
 - `spring` and `tween` for numbers that move over time ([notes](docs/releases/dev.md#numbers-that-move)).
 - `text-field` takes `:secure`, `:keyboard`, `:return-key` and `:autocorrect`, and `canvas` takes `:multi-touch` ([notes](docs/releases/dev.md#touch-and-phones)).
-- The part of the library that needs no system (apps, widgets, layout, painting, replay) loads and passes its tests on ECL, the start of iOS and Android support. There is no mobile support yet ([notes](docs/releases/dev.md#the-core-on-ecl)).
+- The part of the library that needs no system (apps, widgets, layout, painting, replay) loads and passes its tests on ECL, which iOS uses ([notes](docs/releases/dev.md#the-core-on-ecl)).
 
 ### Changed
 

@@ -151,6 +151,13 @@ int bolt_host_frame(bolt_host host, uint64_t timestamp_ns) {
       cl_funcall(3, api("host-frame"), I(host), ecl_make_uint64_t(timestamp_ns)));
 }
 
+const char *bolt_msl_source(void) {
+  static const char *source = NULL;
+  if (!source)
+    source = c_string(cl_funcall(1, api("msl-source")));
+  return source;
+}
+
 uint64_t bolt_host_frame_hash(bolt_host host) {
   return ecl_to_uint64_t(cl_funcall(2, api("frame-hash"), I(host)));
 }
