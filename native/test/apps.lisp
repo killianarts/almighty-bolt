@@ -1,0 +1,37 @@
+(defpackage #:almighty-bolt-native-test/apps
+  (:use #:cl)
+  (:local-nicknames (#:bolt #:almighty-bolt)
+                    (#:api #:almighty-bolt/mobile/c-api)
+                    (#:counter #:almighty-bolt-examples/counter)
+                    (#:todo #:almighty-bolt-examples/todo)))
+
+(in-package #:almighty-bolt-native-test/apps)
+
+;;; The apps the C harness opens, by name. A phone's app registers its own the same way.
+
+(defun make-probe ()
+  "What the counter and the todo list do not ask of a shell: an image, a haptic, the file chooser and
+text that wraps,
+inside the safe area."
+  (let ((picture (bolt:make-image 4 2 (coerce (loop :repeat 8 :append '(255 128 0 255))
+                                              '(vector (unsigned-byte 8)))
+                                  :scale 1)))
+    (bolt:session-let ((chosen "none"))
+      (lambda ()
+        (bolt:safe-area ()
+          (bolt:padding (:all 24)
+            (bolt:column (:gap 12)
+              (bolt:image picture :id :picture :label "Picture" :width 40 :height 20)
+              (when (bolt:button "Buzz" :id :buzz)
+                (bolt:haptic :success))
+              (let* ((show (bolt:button "Choose" :id :choose))
+                     (path (bolt:open-file-dialog :id :file :show show :types '("txt" "md"))))
+                (when path
+                  (setf chosen (namestring path))))
+              (bolt:label chosen :id :chosen)
+              (bolt:paragraph "Milk 🥛 and eggs, bread and butter, apples and pears and a bag of flour."
+                              :id :long))))))))
+
+(api:register-app "counter" 'counter:make-counter)
+(api:register-app "todo" 'todo:make-todo)
+(api:register-app "probe" 'make-probe)

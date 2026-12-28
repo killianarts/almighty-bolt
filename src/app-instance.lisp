@@ -92,6 +92,7 @@
            #:input-traits-text
            #:input-traits-selection-start
            #:input-traits-selection-end
+           #:input-traits-revision
            #:context-haptic
            #:context-haptics
            #:apply-environment-event
@@ -307,16 +308,19 @@ within the frame. REQUESTER is what REQUEST-FRAME calls; the host replaces it."
 (defstruct (input-traits (:constructor make-input-traits
                              (&key (keyboard-type :default) (return-key :default) secure-p
                                    (autocorrect-p t) (text "") (selection-start 0)
-                                   (selection-end 0))))
+                                   (selection-end 0) (revision 1))))
   "What a software keyboard is told of the field it types into. TEXT and the selection are what the
-field holds, for the system to work on (autocorrection, dictation)."
+field holds, for the system to work on (autocorrection, dictation). REVISION goes up each time any of
+it changes: an EDIT-EVENT names the one it was made against, and one made against an older one is
+dropped."
   (keyboard-type :default :type (member :default :email :number :phone :url :decimal) :read-only t)
   (return-key :default :type (member :default :done :go :next :search :send) :read-only t)
   (secure-p nil :read-only t)
   (autocorrect-p t :read-only t)
   (text "" :type string :read-only t)
   (selection-start 0 :type fixnum :read-only t)
-  (selection-end 0 :type fixnum :read-only t))
+  (selection-end 0 :type fixnum :read-only t)
+  (revision 1 :type fixnum :read-only t))
 
 (defgeneric context-haptic (context kind)
   (:documentation "Play the haptic KIND: :SELECTION, :LIGHT, :MEDIUM, :HEAVY, :SUCCESS, :WARNING or

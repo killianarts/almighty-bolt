@@ -48,6 +48,16 @@ only. There is no mobile support yet.
 A replay script with typed text could be written so that only SBCL could read it; scripts are now
 written in standard syntax.
 
+### The C interface for phones
+
+[`native/include/bolt_mobile.h`](../../native/include/bolt_mobile.h) is what an iOS or Android app's
+native code will call: it opens an app, passes it touches, keys, the software keyboard's edits, the
+safe area and the person's settings, asks it for frames and reads its screen for VoiceOver or
+TalkBack. The native code draws: it shapes and rasterizes text and draws the frame's instances, which
+the library asks for through callbacks. No such app exists yet. `make test-mobile` builds the library
+and the example apps into a static library with ECL, on macOS, and checks that driven from C they do
+what they do on SBCL.
+
 ### Touch and phones
 
 Widgets now work with fingers, ahead of the iOS and Android backends, which do not exist yet. A tap

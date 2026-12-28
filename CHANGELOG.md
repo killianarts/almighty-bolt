@@ -14,6 +14,7 @@ are not listed.
 
 ### Added
 
+- A C interface for a phone app's native code to run the library through, `native/include/bolt_mobile.h`, checked on macOS with no screen; there is no iOS or Android app around it yet ([notes](docs/releases/dev.md#the-c-interface-for-phones)).
 - Widgets work with fingers: taps, drags that scroll, flicks and the ends of lists as iOS and Android do them, ready for the mobile backends that do not exist yet ([notes](docs/releases/dev.md#touch-and-phones)).
 - `safe-area`, `safe-area-insets`, `keyboard-inset`, `font-scale`, `reduced-motion-p`, `high-contrast-p`, `haptic`, `back-pressed` and `back-gesture`, for a phone's screen and its person's settings ([notes](docs/releases/dev.md#touch-and-phones)).
 - `spring` and `tween` for numbers that move over time ([notes](docs/releases/dev.md#numbers-that-move)).

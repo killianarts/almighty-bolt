@@ -1025,6 +1025,13 @@ password field, which shows dots, is not read aloud and cannot be copied.
 **Haptics.** `(bolt:haptic :success)` plays one, on a device that has them: `:selection`, `:light`,
 `:medium`, `:heavy`, `:success`, `:warning` or `:error`.
 
+**The native side.** [`native/include/bolt_mobile.h`](../native/include/bolt_mobile.h) says what a
+phone app's native code calls and what it provides; the header is its documentation. The system
+`almighty-bolt/mobile` is the Lisp behind it (with `almighty-bolt/mobile-c`, what ECL adds to call C), and an app is opened by the name it was given with
+`(almighty-bolt/mobile/c-api:register-app "counter" 'make-counter)`. `native/build.lisp` makes the
+static library, with ECL, and `make test-mobile ECL=/path/to/ecl` checks it from C. It builds for the
+Mac it runs on only.
+
 ## Numbers that move
 
 `(bolt:spring id target)` is where the number called `id` has got to on its way to `target`, moved

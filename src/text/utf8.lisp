@@ -11,7 +11,8 @@
 
 ;;; Pango counts a string in bytes of UTF-8, and Lisp in characters: the two differ after a character
 ;;; outside ASCII. The Linux text engine converts its indices with these, and writes strings into
-;;; foreign memory with ENCODE-UTF8, which allocates nothing.
+;;; foreign memory with ENCODE-UTF8, which allocates nothing. ECL's core has no CFFI, and nothing in it
+;;; writes there.
 
 (defun ascii-string-p (string)
   "True if STRING's characters are one byte each in UTF-8, so that its indices are UTF-8's."
@@ -48,6 +49,7 @@
               (incf i))
     i))
 
+#-ecl
 (defun encode-utf8 (string pointer)
   "Write STRING in UTF-8 at POINTER, which has room for four bytes a character and one more, ended
 by a zero, and return how many bytes come before the zero. A character that would end the text there

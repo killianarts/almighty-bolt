@@ -108,6 +108,14 @@
                 #:make-menu-event
                 #:menu-event-menu
                 #:menu-event-item
+                #:edit-event
+                #:make-edit-event
+                #:edit-event-revision
+                #:edit-event-start
+                #:edit-event-end
+                #:edit-event-text
+                #:edit-event-selection-start
+                #:edit-event-selection-end
                 #:composition-event
                 #:make-composition-event
                 #:composition-event-kind
@@ -342,6 +350,7 @@
                 #:input-traits-text
                 #:input-traits-selection-start
                 #:input-traits-selection-end
+                #:input-traits-revision
                 #:context-haptic
                 #:context-haptics
                 #:apply-environment-event
@@ -527,6 +536,14 @@
            #:make-menu-event
            #:menu-event-menu
            #:menu-event-item
+           #:edit-event
+           #:make-edit-event
+           #:edit-event-revision
+           #:edit-event-start
+           #:edit-event-end
+           #:edit-event-text
+           #:edit-event-selection-start
+           #:edit-event-selection-end
            #:composition-event
            #:make-composition-event
            #:composition-event-kind
@@ -749,6 +766,7 @@
            #:input-traits-text
            #:input-traits-selection-start
            #:input-traits-selection-end
+           #:input-traits-revision
            #:context-haptic
            #:context-haptics
            #:apply-environment-event

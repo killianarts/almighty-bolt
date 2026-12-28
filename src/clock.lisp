@@ -43,9 +43,19 @@ when Windows starts, and read the first time the clock is.")
 (defconstant +clock-monotonic+ 1
   "CLOCK_MONOTONIC from <time.h> on Linux: monotonic, paused while the machine sleeps.")
 
+;; ECL reads its clock with C written in place, so that what runs on a phone needs no CFFI.
+#+ecl (ffi:clines "#include <time.h>")
+
 (defun real-time-source ()
   "Nanoseconds on the operating system's monotonic clock."
-  #+darwin
+  #+(and ecl (not win32))
+  (the nanoseconds
+       (ffi:c-inline () () :uint64-t
+                     "struct timespec t;
+                      clock_gettime(CLOCK_MONOTONIC, &t);
+                      @(return) = (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;"
+                     :side-effects t))
+  #+(and sbcl darwin)
   (the nanoseconds
        (cffi:foreign-funcall "clock_gettime_nsec_np"
                              :int +clock-uptime-raw+
@@ -61,14 +71,14 @@ when Windows starts, and read the first time the clock is.")
     ;; is allocated: the ticks left over are fewer than a second's.
     (multiple-value-bind (seconds ticks) (floor (performance-counter) per-second)
       (the nanoseconds (+ (* seconds 1000000000) (floor (* ticks 1000000000) per-second)))))
-  #+linux
+  #+(and sbcl linux)
   (cffi:with-foreign-object (time :int64 2)  ; struct timespec: seconds, then nanoseconds
     (cffi:foreign-funcall "clock_gettime" :int +clock-monotonic+ :pointer time :int)
     (the nanoseconds
          (+ (* (the (unsigned-byte 32) (cffi:mem-aref time :int64 0)) 1000000000)
             (the (unsigned-byte 30) (cffi:mem-aref time :int64 1)))))
   ;; Elsewhere, until the platform's own clock is read here: SBCL's, in microseconds.
-  #-(or darwin win32 linux)
+  #-(or ecl darwin win32 linux)
   (the nanoseconds (* (get-internal-real-time)
                       (floor 1000000000 internal-time-units-per-second))))
 

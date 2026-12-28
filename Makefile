@@ -1,4 +1,4 @@
-.PHONY: deps third-party test test-ecl bench-portable compile-clean bench-null image bench-run bench-overhead bench-app bench-compile bench-report snapshots replay 7guis 7guis-smoke 7guis-repl-smoke 7guis-hot-smoke examples-smoke windows-smoke accessibility-smoke smoke clean
+.PHONY: deps third-party test test-ecl test-mobile bench-portable compile-clean bench-null image bench-run bench-overhead bench-app bench-compile bench-report snapshots replay 7guis 7guis-smoke 7guis-repl-smoke 7guis-hot-smoke examples-smoke windows-smoke accessibility-smoke smoke clean
 
 # ASDF looks only in this tree (project and vendored/), never in ~/common-lisp/.
 SBCL = sbcl --noinform --non-interactive --no-sysinit --no-userinit
@@ -86,6 +86,20 @@ ECL = ecl
 LISP = sbcl
 test-ecl:
 	$(ECL) -norc -shell scripts/test-ecl.lisp
+
+# The C interface a phone's shell calls (native/include/bolt_mobile.h): the library and the example
+# apps built into a static library by ECL, linked with a C shell that has no screen (harness.c), and
+# what it sees held against the same scripts run through the same entry points on SBCL.
+ECL_CONFIG = $(patsubst %ecl,%ecl-config,$(ECL))
+MOBILE_SCRIPTS = native/test/scripts/counter.txt native/test/scripts/todo.txt native/test/scripts/probe.txt
+test-mobile:
+	$(ECL) -norc -shell native/build.lisp
+	$(CC) -O1 -g -w $$($(ECL_CONFIG) --cflags) -Inative/include -Inative/src native/test/harness.c \
+	  native/src/bolt_mobile.c build/mobile/libbolt_app.a $$($(ECL_CONFIG) --libs) -o build/mobile/harness
+	build/mobile/harness $(MOBILE_SCRIPTS) > build/mobile/ecl.out
+	$(SBCL) --load native/test/reference.lisp --end-toplevel-options build/mobile/sbcl.out $(MOBILE_SCRIPTS)
+	diff build/mobile/sbcl.out build/mobile/ecl.out
+	@echo "The C interface does on ECL what it does on SBCL."
 
 bench-portable:
 ifeq ($(LISP),ecl)

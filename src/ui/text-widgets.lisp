@@ -4,7 +4,8 @@
                     (#:ui #:almighty-bolt/ui/ui)
                     (#:core #:almighty-bolt/internals)
                     (#:theme #:almighty-bolt/ui/theme)
-                    (#:widgets #:almighty-bolt/ui/widgets))
+                    (#:widgets #:almighty-bolt/ui/widgets)
+                    (#:utf16 #:almighty-bolt/text/utf16))
   (:export #:text-field
            #:text-area
            #:code-view
@@ -198,6 +199,24 @@ if nothing is being composed."
         (values at (+ at (length marked))
                 from (+ from (editable-marked-selection-length editable)))))))
 
+(defun replace-range (state event text)
+  "STATE with TEXT in place of the range that EVENT, an EDIT-EVENT, names, and the selection where it
+says. Its offsets count UTF-16 units, as the systems' keyboards do, and are kept inside the text."
+  (let* ((string (core:text-state-string state))
+         (from (utf16:lisp-index string (core:edit-event-start event)))
+         (to (utf16:lisp-index string (max (core:edit-event-start event) (core:edit-event-end event))))
+         (new (concatenate 'string (subseq string 0 from) text (subseq string to))))
+    (core:make-text-state new
+                          :caret (utf16:lisp-index new (core:edit-event-selection-end event))
+                          :anchor (utf16:lisp-index new (core:edit-event-selection-start event)))))
+
+(defun current-edit-p (ui event)
+  "False for an EDIT-EVENT made against text that has changed since."
+  (let ((traits (ui:ui-input-traits ui)))
+    (or (not (typep event 'core:edit-event))
+        (and traits
+             (= (core:edit-event-revision event) (core:input-traits-revision traits))))))
+
 (defun type-input (editable state event single-line)
   "What EVENT, text that the input method gives or a step of what it composes, does to the text
 STATE of EDITABLE, as two values: the new state and T. Only text that is committed goes into the
@@ -207,6 +226,9 @@ state; what is composed is kept in EDITABLE until then. Line breaks are made spa
       (core:text-input-event
        (setf (editable-marked editable) nil)
        (values (core:text-insert state (clean (core:text-input-event-text event))) t))
+      (core:edit-event
+       (setf (editable-marked editable) nil)
+       (values (replace-range state event (clean (core:edit-event-text event))) t))
       (core:composition-event
        (let ((text (core:composition-event-text event)))
          (cond ((or (eq (core:composition-event-kind event) :committed) (zerop (length text)))
@@ -227,8 +249,11 @@ state; what is composed is kept in EDITABLE until then. Line breaks are made spa
   "Take EVENT, a text or composition event, for EDITABLE, whose text is STATE: the new state, as
 TYPE-INPUT gives it, with the edit noted to be undone."
   (ui:consume-input ui event)
-  (values (edit-with-history editable state event
-                             (lambda (state event) (type-input editable state event single-line)))))
+  (if (current-edit-p ui event)
+      (values (edit-with-history editable state event
+                                 (lambda (state event)
+                                   (type-input editable state event single-line))))
+      state))
 
 (defun say-text-input-caret (ui x y height)
   "Say that what is being described takes text, with its caret at X, Y in the window and HEIGHT
@@ -243,6 +268,11 @@ method is typing, and what it composes, once committed, an edit of its own."
   (typecase event
     (core:text-input-event :typing)
     (core:composition-event :other)
+    ;; A letter put in where the caret is, as a software keyboard types it.
+    (core:edit-event (if (and (= (core:edit-event-start event) (core:edit-event-end event))
+                              (= (length (core:edit-event-text event)) 1))
+                         :typing
+                         :other))
     (t (key-edit-kind event))))
 
 (defun key-edit-kind (event)
@@ -424,7 +454,10 @@ STATE. The same traits are told again while nothing of them changes."
                      (= to (core:input-traits-selection-end traits)))
           (setf traits (core:make-input-traits :keyboard-type keyboard :return-key return-key
                                                :secure-p secure :autocorrect-p autocorrect :text text
-                                               :selection-start from :selection-end to)
+                                               :selection-start from :selection-end to
+                                               :revision (if traits
+                                                             (1+ (core:input-traits-revision traits))
+                                                             1))
                 (ui:ui-input-traits ui) traits))
         (setf (core:context-input-traits context) traits)))))
 

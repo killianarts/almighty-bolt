@@ -9,15 +9,17 @@
 ;;; A PNG writer, for looking at what was drawn: a screenshot goes to a person or to an agent, over a
 ;;; socket, and a window's pixels uncompressed are megabytes. The deflating is the system's zlib, which
 ;;; is part of macOS, so that no Lisp library is needed. Windows has no zlib of its own, and its
-;;; imaging component writes the PNG there.
+;;; imaging component writes the PNG there. ECL's core is linked with nothing beyond ECL, so on it the
+;;; stream is stored rather than deflated: larger, and as good to any reader of PNG.
 
-#-win32
+#-(or win32 ecl)
 (cffi:define-foreign-library libz
   (:darwin "libz.dylib")
   (:unix (:or "libz.so.1" "libz.so")))
 
-#-win32
+#-(or win32 ecl)
 (cffi:use-foreign-library libz)
+
 
 (defvar *crc-table*
   (let ((table (make-array 256 :element-type '(unsigned-byte 32))))
@@ -52,7 +54,33 @@
                  data
                  (u32-bytes (logxor #xFFFFFFFF (crc32 data (crc32 type-bytes)))))))
 
-#-win32
+#+ecl
+(defun zlib-compress (raw)
+  "RAW as a zlib stream of stored blocks, ending in its Adler-32."
+  (let* ((length (length raw))
+         (blocks (max 1 (ceiling length 65535)))
+         (out (make-array (+ 2 (* 5 blocks) length 4) :element-type '(unsigned-byte 8)))
+         (at 2)
+         (a 1)
+         (b 0))
+    (setf (aref out 0) #x78 (aref out 1) #x01)
+    (dotimes (block blocks)
+      (let* ((start (* block 65535))
+             (count (min 65535 (- length start))))
+        (setf (aref out at) (if (= block (1- blocks)) 1 0)
+              (aref out (+ at 1)) (ldb (byte 8 0) count)
+              (aref out (+ at 2)) (ldb (byte 8 8) count)
+              (aref out (+ at 3)) (- 255 (ldb (byte 8 0) count))
+              (aref out (+ at 4)) (- 255 (ldb (byte 8 8) count)))
+        (replace out raw :start1 (+ at 5) :start2 start :end2 (+ start count))
+        (incf at (+ 5 count))))
+    (loop :for byte :across raw
+          :do (setf a (mod (+ a byte) 65521)
+                    b (mod (+ b a) 65521)))
+    (replace out (u32-bytes (+ (* b 65536) a)) :start1 at)
+    out))
+
+#-(or win32 ecl)
 (defun zlib-compress (raw)
   "RAW as a zlib stream, deflated by the system's zlib."
   (declare (type (simple-array (unsigned-byte 8) (*)) raw))

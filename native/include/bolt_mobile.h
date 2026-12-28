@@ -1,0 +1,179 @@
+/* almighty-bolt on a phone: what a native shell (Swift or Objective-C on iOS, Kotlin through JNI on
+ * Android) calls, and what it has to provide.
+ *
+ * The library is Common Lisp, compiled ahead of time by ECL and linked into the app. The shell owns
+ * the window, the thread and the run loop, and draws what the library says; the library owns the
+ * app: what is on the screen, what a finger does to it, what the screen reader reads.
+ *
+ * Everything is to be called on the system's main thread. Sizes and places are in points (density-
+ * independent pixels on Android) from the top left unless they say pixels. Offsets into text count
+ * UTF-16 units, as UITextInput and InputConnection do; strings are UTF-8.
+ *
+ * One window at a time. */
+
+#ifndef BOLT_MOBILE_H
+#define BOLT_MOBILE_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* --- what the shell draws into --- */
+
+#define BOLT_GLYPH_ATLAS_SIZE 1024 /* pixels square, one byte of coverage each */
+#define BOLT_GLYPH_CAPACITY 4096   /* places in the glyph table */
+#define BOLT_IMAGE_ATLAS_SIZE 2048 /* pixels square, premultiplied RGBA */
+#define BOLT_IMAGE_CAPACITY 1024   /* places in the image table */
+#define BOLT_INSTANCE_CAPACITY 65536
+#define BOLT_INSTANCE_BYTES 32 /* float x, y, width, height, parameter; u32 colour, kind; float extra */
+
+/* --- what the shell provides --- */
+
+/* A string laid out as one line. The arrays are the shell's, and need only last until its next
+ * call to shape. */
+typedef struct bolt_line {
+  int glyph_count;
+  const int *glyphs;   /* the glyph's number in its font */
+  const int *fonts;    /* the font it is in: another where the line's font lacks the character */
+  const float *xs;     /* how far right of the line's start */
+  const float *ys;     /* how far above its baseline */
+  int caret_count;     /* the string's UTF-16 units, and one */
+  const float *carets; /* how far along the caret is before each unit, and after the last */
+  float width, ascent, descent;
+} bolt_line;
+
+/* What something that takes text holds, for the software keyboard. */
+typedef struct bolt_text_input {
+  int keyboard;   /* 0 default, 1 email, 2 number, 3 phone, 4 url, 5 decimal */
+  int return_key; /* 0 default, 1 done, 2 go, 3 next, 4 search, 5 send */
+  int secure, autocorrect;
+  const char *text;
+  int selection_start, selection_end;
+  int revision; /* name it in bolt_host_text_edit */
+  float caret_x, caret_y, caret_width, caret_height;
+} bolt_text_input;
+
+typedef struct bolt_callbacks {
+  /* Nanoseconds on the clock that bolt_host_frame is stamped with. May be NULL. Any thread. */
+  uint64_t (*now_ns)(void *userdata);
+  /* Frames are wanted: run the display link until bolt_host_frame says no more are. Any thread. */
+  void (*request_frame)(void *userdata);
+
+  /* Text. A font is a number from 0; "System" and "System Mono" name the system's own. */
+  int (*font_open)(void *userdata, const char *name, float size, int weight, float tracking);
+  void (*font_metrics)(void *userdata, int font, float *ascent, float *descent);
+  const bolt_line *(*shape)(void *userdata, int font, const char *string);
+  /* Where the line that begins at `start` ends, if no wider than `width`. */
+  int (*line_break)(void *userdata, int font, const char *string, int start, float width);
+  /* A glyph's bitmap at `scale` pixels a point: its size (0 if it marks nothing), and how far right
+   * of the pen and above the baseline its top left is, all in pixels. */
+  void (*glyph_bounds)(void *userdata, int font, int glyph, float scale, int *width, int *height,
+                       int *bearing_x, int *bearing_y);
+  /* Draw it into the glyph texture there, and keep that box as place `index`. */
+  void (*glyph_draw)(void *userdata, int font, int glyph, float scale, int index, int x, int y,
+                     int width, int height);
+  void (*glyphs_reset)(void *userdata);
+
+  /* Images: copy the premultiplied RGBA pixels into the image texture and keep the box. */
+  void (*image_draw)(void *userdata, int index, int x, int y, int width, int height,
+                     const uint8_t *pixels);
+  void (*images_reset)(void *userdata);
+
+  /* A frame. `instances` is BOLT_INSTANCE_CAPACITY times BOLT_INSTANCE_BYTES, written before
+   * frame_begin; each run is drawn cut to its rectangle, in pixels. */
+  void *(*instances)(void *userdata);
+  void (*frame_begin)(void *userdata, float width, float height, float scale, int clear,
+                      uint32_t clear_color /* 0xRRGGBBAA */);
+  void (*draw_run)(void *userdata, int first, int count, int x, int y, int width, int height);
+  void (*frame_end)(void *userdata, int count);
+
+  /* The system. */
+  void (*haptic)(void *userdata, int kind); /* 0 selection, 1 light, 2 medium, 3 heavy,
+                                               4 success, 5 warning, 6 error */
+  const char *(*clipboard_get)(void *userdata); /* NULL if it holds no text */
+  void (*clipboard_set)(void *userdata, const char *string);
+  /* `types`: the extensions allowed, spaces between. Answer with bolt_host_file_chosen. */
+  void (*choose_file)(void *userdata, int token, int save, const char *types, const char *name);
+  void (*text_input)(void *userdata, const bolt_text_input *input); /* NULL: hide the keyboard */
+  void (*announce)(void *userdata, const char *string);
+  void (*accessibility_changed)(void *userdata); /* ask again with bolt_a11y_sync */
+} bolt_callbacks;
+
+/* --- what the shell calls --- */
+
+typedef int bolt_host; /* 0 is none */
+
+/* Start the Lisp. Once, before anything else. Returns 0 if it could not. */
+int bolt_runtime_init(int argc, char **argv);
+void bolt_runtime_shutdown(void);
+
+/* Open the app registered as `app_name`, drawn at `scale` pixels a point. The callbacks are copied. */
+bolt_host bolt_host_create(const char *app_name, const bolt_callbacks *callbacks, void *userdata,
+                           float scale);
+void bolt_host_destroy(bolt_host host);
+
+void bolt_host_resize(bolt_host host, float width, float height, float scale);
+/* The safe area, and how much of the bottom the keyboard covers: as it moves, each step. */
+void bolt_host_set_insets(bolt_host host, float top, float right, float bottom, float left,
+                          float keyboard);
+void bolt_host_set_traits(bolt_host host, int dark, float font_scale, int reduced_motion,
+                          int high_contrast);
+
+/* phase: 0 began, 1 moved, 2 ended, 3 cancelled. pointer_kind: 0 touch, 1 mouse, 2 stylus.
+ * `id` names the finger while it is down, and is not negative. */
+void bolt_host_touch(bolt_host host, int phase, int id, float x, float y, int pointer_kind,
+                     float pressure);
+/* A hardware keyboard's key: its character, or AppKit's code point for one that has none (0xF700 up,
+ * and so on; src/event.lisp). modifiers: 1 shift, 2 control, 4 alt, 8 super. */
+void bolt_host_key(bolt_host host, int down, uint32_t key, int modifiers);
+/* Text typed where the caret is. */
+void bolt_host_text(bolt_host host, const char *string);
+/* `string` in place of start..end of the text at `revision`, and the selection after. Dropped if the
+ * field's text has changed since. */
+void bolt_host_text_edit(bolt_host host, int revision, int start, int end, const char *string,
+                         int selection_start, int selection_end);
+/* What an input method is composing. kind: 0 changed, 1 committed. */
+void bolt_host_composition(bolt_host host, int kind, const char *string, int selection_start,
+                           int selection_length);
+/* The system's back gesture. phase: 0 began, 1 changed, 2 committed, 3 cancelled. edge: 0 left,
+ * 1 right. */
+void bolt_host_back_gesture(bolt_host host, int phase, float progress, int edge);
+/* 0 foreground, 1 background, 2 inactive, 3 memory warning, 4 terminate. */
+void bolt_host_lifecycle(bolt_host host, int state);
+/* The answer to choose_file: the path, or NULL if the person cancelled. */
+void bolt_host_file_chosen(bolt_host host, int token, const char *path);
+
+/* Make and draw a frame, for the display's time `timestamp_ns` (0 to use now_ns). Returns 1 if
+ * another is wanted, 0 if the display link can stop. */
+int bolt_host_frame(bolt_host host, uint64_t timestamp_ns);
+/* A hash of what the last frame drew, for tests. */
+uint64_t bolt_host_frame_hash(bolt_host host);
+
+/* --- the screen reader --- */
+
+typedef struct bolt_a11y_node {
+  int id;     /* the same for the same thing from frame to frame */
+  int parent; /* 0 for none */
+  const char *role;
+  const char *label;
+  const char *value;
+  int flags; /* 1 enabled, 2 focused, 4 selected, 8 expanded, 16 collapsed, 32 read out when it
+                changes */
+  float x, y, width, height;
+} bolt_a11y_node;
+
+/* Read the screen: returns how many nodes there are, parents before their children. */
+int bolt_a11y_sync(bolt_host host);
+/* Node `index` of the last sync; its strings last until the next. Returns 0 if there is none. */
+int bolt_a11y_item(bolt_host host, int index, bolt_a11y_node *node);
+/* action: 0 press, 1 expand, 2 collapse, 3 open its menu, 4 increment, 5 decrement, 6 set its text
+ * to `string`. Returns 1 if it was done. */
+int bolt_a11y_perform(bolt_host host, int id, int action, const char *string);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

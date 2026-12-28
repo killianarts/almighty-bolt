@@ -159,9 +159,11 @@ it held before."
 (defmacro write-single (pointer offset value)
   "Store the single float VALUE, OFFSET bytes from POINTER."
   #+sbcl `(setf (sb-sys:sap-ref-single ,pointer ,offset) ,value)
-  #+ecl `(setf (cffi:mem-ref ,pointer :float ,offset) ,value))
+  #+ecl `(ffi:c-inline (,pointer ,offset ,value) (:object :fixnum :float) :void
+                       "*(float *)((#0)->foreign.data + (#1)) = (#2);"))
 
 (defmacro write-u32 (pointer offset value)
   "Store the unsigned 32-bit word VALUE, OFFSET bytes from POINTER."
   #+sbcl `(setf (sb-sys:sap-ref-32 ,pointer ,offset) ,value)
-  #+ecl `(setf (cffi:mem-ref ,pointer :uint32 ,offset) ,value))
+  #+ecl `(ffi:c-inline (,pointer ,offset ,value) (:object :fixnum :uint32-t) :void
+                       "*(uint32_t *)((#0)->foreign.data + (#1)) = (#2);"))

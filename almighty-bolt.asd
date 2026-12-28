@@ -15,7 +15,8 @@
   :license "MIT"
   :pathname "src"
   :serial t
-  :depends-on ("cffi")
+  ;; The core that ECL builds calls into C with code written in place, and needs no CFFI.
+  :depends-on (#-ecl "cffi")
   :components ((:file "compat")
                (:file "clock")
                (:file "ring")
@@ -211,14 +212,45 @@
   :pathname "src/machine"
   :components ((:file "mcp")))
 
+(defsystem "almighty-bolt/mobile"
+  :description "The layer between the library and a phone's native shell (native/include/bolt_mobile.h)"
+  :depends-on ("almighty-bolt")
+  :pathname "src/mobile"
+  :serial t
+  :components ((:file "native")
+               (:file "text")
+               (:file "context")
+               (:file "host")
+               (:file "c-api")))
+
+;; Apart from the rest, as it is C written into Lisp that only ECL compiles, and only for a library
+;; that native/build.lisp makes, which says where the header it includes is.
+(defsystem "almighty-bolt/mobile-c"
+  :description "What calls the callbacks of native/include/bolt_mobile.h, for ECL"
+  :depends-on ("almighty-bolt/mobile")
+  :pathname "src/mobile"
+  :components ((:file "native-c")))
+
+(defsystem "almighty-bolt/mobile-test-apps"
+  :description "The example apps that the C harness in native/test opens through bolt_mobile.h"
+  :depends-on ("almighty-bolt/mobile" "almighty-bolt-examples")
+  :pathname "native/test"
+  :components ((:file "apps")))
+
+(defsystem "almighty-bolt/mobile-harness"
+  :description "The static library that the C harness in native/test links: the C side and the apps"
+  :depends-on ("almighty-bolt/mobile-c" "almighty-bolt/mobile-test-apps"))
+
 (defsystem "almighty-bolt/test-support"
   :description "What the tests of apps and design systems share: a context with text that is easy to count, an app shown in it and worked, and what every style has to do"
-  :depends-on ("almighty-bolt" "lisp-unit2")
+  :depends-on ("almighty-bolt" "almighty-bolt/mobile" "lisp-unit2")
   :pathname "t/support"
   :serial t
   :components ((:file "fake-context")
                (:file "screen")
-               (:file "style-checks")))
+               (:file "style-checks")
+               (:file "fake-native")
+               (:file "mobile-driver")))
 
 (defsystem "almighty-bolt/tests"
   ;; Integration tests, against the real operating system, text engine and GPU.
@@ -226,12 +258,13 @@
   ;; cl-unicode) generates its source files with it on first load, and vend
   ;; only finds it if some system names it.
   :depends-on ("almighty-bolt" "almighty-bolt/test-support" "almighty-bolt-almighty" "almighty-bolt-examples"
-               "lisp-unit2" "flexi-streams" (:feature :sbcl "sb-introspect"))
+               "almighty-bolt/mobile-test-apps" "lisp-unit2" "flexi-streams" (:feature :sbcl "sb-introspect"))
   :components ((:module "t"
                 :serial t
                 :components
                 ((:file "app")
                  (:file "mobile")
+                 (:file "mobile-abi")
                  (:module "ui"
                   :serial t
                   :components
@@ -267,6 +300,7 @@
                     (let* ((results
                              (loop :for package :in '(:almighty-bolt/t/app
                                                       :almighty-bolt/t/mobile
+                                                      :almighty-bolt/t/mobile-abi
                                                       :almighty-bolt/t/ui/widgets
                                                        #+(and darwin sbcl) :almighty-bolt/t/platform/macos/objc
                                                        #+(and darwin sbcl) :almighty-bolt/t/platform/macos/image

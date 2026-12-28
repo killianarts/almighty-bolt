@@ -602,7 +602,7 @@ over nothing in particular is not, and everything that a widget could use is."
      (when (eq (core:key-event-kind event) :down)
        (enqueue ui event)
        t))
-    ((or core:text-input-event core:composition-event core:menu-event)
+    ((or core:text-input-event core:composition-event core:edit-event core:menu-event)
      (enqueue ui event)
      t)
     (core:touch-event
@@ -1021,7 +1021,7 @@ were left."
                                              :forward))
                (setf (ui-keys ui) (nconc (ui-keys ui) (list event))
                      (ui-inputs ui) (nconc (ui-inputs ui) (list event)))))
-          ((or core:text-input-event core:composition-event)
+          ((or core:text-input-event core:composition-event core:edit-event)
            (setf (ui-inputs ui) (nconc (ui-inputs ui) (list event))))
           (core:menu-event
            (setf (ui-menu-chosen ui) (cons (core:menu-event-menu event) (core:menu-event-item event))))

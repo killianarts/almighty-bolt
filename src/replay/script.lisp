@@ -34,6 +34,7 @@
 ;;;   (:traits :appearance :dark :font-scale 1.5d0 :reduced-motion-p t :high-contrast-p t)
 ;;;   (:back :phase :changed :progress 0.5d0 :edge :right)
 ;;;   (:lifecycle :state :background)
+;;;   (:edit :revision 3 :start 0 :end 2 :text "He" :selection-start 2 :selection-end 2)
 ;;;   (:checkpoint :name "after the click" :hash 123456789)
 ;;;
 ;;; An event with a :TARGET is placed at the fraction :FX, :FY across and down the rectangle
@@ -89,6 +90,12 @@
                                     :selection-start (event:composition-event-selection-start event) 0
                                     :selection-length (event:composition-event-selection-length event)
                                     0)))
+    (event:edit-event
+     (list :edit :revision (event:edit-event-revision event)
+           :start (event:edit-event-start event) :end (event:edit-event-end event)
+           :text (event:edit-event-text event)
+           :selection-start (event:edit-event-selection-start event)
+           :selection-end (event:edit-event-selection-end event)))
     (event:resize-event
      (list :resize :width (event:resize-event-width event) :height (event:resize-event-height event)))
     (event:scale-event
@@ -153,6 +160,11 @@ by now (see the player, which turns a :TARGET into them)."
          (event:make-composition-event :timestamp timestamp :kind kind :text text
                                        :selection-start selection-start
                                        :selection-length selection-length)))
+      (:edit
+       (destructuring-bind (&key revision start end text selection-start selection-end) options
+         (event:make-edit-event :timestamp timestamp :revision revision :start start :end end
+                                :text text :selection-start selection-start
+                                :selection-end selection-end)))
       (:resize
        (destructuring-bind (&key width height) options
          (event:make-resize-event :timestamp timestamp :width (double width) :height (double height))))

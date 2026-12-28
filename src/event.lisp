@@ -55,6 +55,14 @@
            #:make-menu-event
            #:menu-event-menu
            #:menu-event-item
+           #:edit-event
+           #:make-edit-event
+           #:edit-event-revision
+           #:edit-event-start
+           #:edit-event-end
+           #:edit-event-text
+           #:edit-event-selection-start
+           #:edit-event-selection-end
            #:composition-event
            #:make-composition-event
            #:composition-event-kind
@@ -232,6 +240,21 @@ produce none."
 title and ITEM the item's."
   (menu (required 'menu) :type string :read-only t)
   (item (required 'item) :type string :read-only t))
+
+;; A native keyboard works on a copy of the field's text and says what it did to it: TEXT in place of
+;; what was from START to END, and the selection after, all counted in UTF-16 units as iOS and Android
+;; count. REVISION is the one of the INPUT-TRAITS the copy came with.
+(defstruct (edit-event (:include event)
+                       (:constructor make-edit-event
+                           (&key (timestamp (required :timestamp)) (revision 1) (start 0)
+                                 (end start) (text "") (selection-start (+ start (length text)))
+                                 (selection-end selection-start))))
+  (revision 1 :type fixnum :read-only t)
+  (start 0 :type fixnum :read-only t)
+  (end 0 :type fixnum :read-only t)
+  (text "" :type string :read-only t)
+  (selection-start 0 :type fixnum :read-only t)
+  (selection-end 0 :type fixnum :read-only t))
 
 (defstruct (composition-event (:include event))
   "Input method composition: it started, its preedit text changed, or it was

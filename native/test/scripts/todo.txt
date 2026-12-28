@@ -1,0 +1,47 @@
+create todo 360 480 2
+insets 47 0 34 0 0
+frame
+dump
+tap role:text-field
+frame
+text Buy milk 🥛
+frame
+edit 0 3 Sell
+frame
+stale 0 4 Nope
+frame
+key return
+frame
+dump
+press Open a window from the REPL
+frame
+insets 47 0 34 0 200
+frame
+traits dark 150
+frame
+lifecycle background
+lifecycle foreground
+frame
+back
+frame
+dump
+tap role:text-field
+frame
+compose-at 4 🥛🥛ab
+frame
+compose にほん
+frame
+commit 日本
+frame
+chord a
+frame
+chord c
+frame
+key backspace
+frame
+chord v
+chord v
+frame
+set role:text-field Eggs
+frame
+dump
