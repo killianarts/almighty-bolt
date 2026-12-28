@@ -22,6 +22,8 @@ are not listed.
 
 ### Removed
 
+- **Breaking:** the GUI designer (`apps/gui-designer`, `almighty-bolt-gui-designer`), the theme designer (`apps/theme-designer`, `almighty-bolt-theme-designer`), the Emacs bridge (`src/emacs`, `emacs/`, `almighty-bolt/emacs`), and the live inspector (`src/ui/inspector.lisp`, `inspector-pane`, and the standalone Command-Option-I / Control-Shift-I inspector window), with `make emacs-test` and `make emacs-smoke`: all moved into the `almighty-bolt-studio` system and repository (the standalone inspector window is dropped). The runtime picking and outline primitives (`src/ui/inspection.lisp`) remain here ([notes](docs/releases/dev.md#studio-tooling-moved-to-almighty-bolt-studio)).
+
 ### Fixed
 
 ### Security

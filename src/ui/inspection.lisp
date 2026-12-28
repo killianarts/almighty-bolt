@@ -5,8 +5,7 @@
                     (#:ui #:almighty-bolt/ui/ui)
                     (#:theme #:almighty-bolt/ui/theme)
                     (#:widgets #:almighty-bolt/ui/widgets))
-  (:export #:*inspector-opener*
-           #:inspection-take-input
+  (:export #:inspection-take-input
            #:describe-outlines
            #:box-at
            #:box-by-key
@@ -14,24 +13,18 @@
 
 (in-package #:almighty-bolt/ui/inspection)
 
-;;; The inspector is a window of its own, beside the app's (see inspector.lisp), and it is only
-;;; there while the app is developed. What it does in the app's window is here: Command-Option-I
-;;; opens it, the press that picks a widget is taken from the app before the app's function is
-;;; called, and the outlines that show what the pointer is over and what was picked are drawn over
-;;; the app after it, as floats that are not in the semantic tree. What it asked for is an
-;;; INSPECTION, which the inspector puts in the app's ui; the ui is handed whole to the app made
-;;; again when code is compiled, and the pick with it.
+;;; Runtime picking and outline support used by external inspection tools (such as
+;;; almighty-bolt-studio) and by APP-PANE. When an INSPECTION is attached to an app's ui, the press
+;;; that picks a widget is taken before the app's function is called, Escape stops picking, and the
+;;; outlines that show what the pointer is over and what was picked are drawn over the app after it,
+;;; as floats that are not in the semantic tree. The ui is handed whole to the app made again when
+;;; code is compiled, and the pick with it.
 ;;;
-;;; What it says of a widget is from the last frame that was laid out: the boxes are still those of
-;;; that frame when the input of a new one is taken, and between frames, when the inspector's window
-;;; reads them. The pick is kept by the box's key, which is the same from frame to frame while the
-;;; widget is described in the same place. (The INSPECTION itself is in ui.lisp, where the pointer's
-;;; events are told that it picks.)
-
-(defvar *inspector-opener* nil
-  "A function of the app, called when Command-Option-I is pressed in a window that may have an
-inspector, which opens the inspector's window or closes it; set by the app (see app.lisp). NIL
-where there are no windows to open, and then the keys are the app's.")
+;;; What is found for a widget is from the last frame that was laid out: the boxes are still those
+;;; of that frame when the input of a new one is taken, and between frames, when an inspector reads
+;;; them. The pick is kept by the box's key, which is the same from frame to frame while the widget
+;;; is described in the same place. (The INSPECTION itself is in ui.lisp, where the pointer's events
+;;; are told that it picks.)
 
 ;;; --- finding boxes in the frame before ---
 
@@ -76,40 +69,34 @@ the innermost, and a float before the screen under it), and where it is: three v
 
 ;;; --- what it takes before the app ---
 
-(defun inspection-take-input (ui instance)
-  "Take from the frame's input, before the app's function, what is the inspector's: Command-Option-I
-(Control-Shift-I on Windows and Linux, since Control and Alt together are AltGr there),
-which calls *INSPECTOR-OPENER* with INSTANCE (if INSTANCE is not NIL: the app may have tools), and
-while it picks, Escape and the press that picks; then note where the outlines go, from the frame
-before, whose boxes the ui still has. Called on the first build of a frame. Returns true if it took
-any of the frame's input: then the frame builds again, and the other windows (the inspector's) are
-drawn after it, as after any frame that took input."
+(defun inspection-take-input (ui)
+  "Take from the frame's input, before the app's function, what an attached INSPECTION wants: while
+it picks, Escape and the press that picks; then note where the outlines go, from the frame before,
+whose boxes the ui still has. Called on the first build of a frame. Returns true if it took any of
+the frame's input: then the frame builds again."
   (let ((ui:*ui* ui)
-        (taken nil))
-    (when (and instance *inspector-opener* (widgets:shortcut #\i :shortcut #+darwin :option #-darwin :shift))
-      (setf taken t)
-      (funcall *inspector-opener* instance))
-    (let ((inspection (ui:ui-inspection ui)))
-      (when inspection
-        (when (and (ui:inspection-picking inspection) (widgets:shortcut #\Escape))
-          (setf taken t
-                (ui:inspection-picking inspection) nil))
-        (setf (ui:inspection-hover inspection) nil)
-        (when (ui:inspection-picking inspection)
-          (multiple-value-bind (box x y) (box-at ui (ui:ui-pointer-x ui) (ui:ui-pointer-y ui))
-            (when box
-              (setf (ui:inspection-hover inspection) (list x y (box:box-w box) (box:box-h box)))
-              ;; The press picks, and the app does not have it.
-              (when (ui:ui-pressed ui)
-                (ui:consume-press ui)
-                (setf taken t
-                      (ui:inspection-picked inspection) (box:box-key box)
-                      (ui:inspection-picking inspection) nil
-                      (ui:inspection-hover inspection) nil)))))
-        (multiple-value-bind (box x y) (if (zerop (ui:inspection-picked inspection))
-                                           nil
-                                           (box-by-key ui (ui:inspection-picked inspection)))
-          (setf (ui:inspection-shown inspection) (and box (list x y (box:box-w box) (box:box-h box)))))))
+        (taken nil)
+        (inspection (ui:ui-inspection ui)))
+    (when inspection
+      (when (and (ui:inspection-picking inspection) (widgets:shortcut #\Escape))
+        (setf taken t
+              (ui:inspection-picking inspection) nil))
+      (setf (ui:inspection-hover inspection) nil)
+      (when (ui:inspection-picking inspection)
+        (multiple-value-bind (box x y) (box-at ui (ui:ui-pointer-x ui) (ui:ui-pointer-y ui))
+          (when box
+            (setf (ui:inspection-hover inspection) (list x y (box:box-w box) (box:box-h box)))
+            ;; The press picks, and the app does not have it.
+            (when (ui:ui-pressed ui)
+              (ui:consume-press ui)
+              (setf taken t
+                    (ui:inspection-picked inspection) (box:box-key box)
+                    (ui:inspection-picking inspection) nil
+                    (ui:inspection-hover inspection) nil)))))
+      (multiple-value-bind (box x y) (if (zerop (ui:inspection-picked inspection))
+                                         nil
+                                         (box-by-key ui (ui:inspection-picked inspection)))
+        (setf (ui:inspection-shown inspection) (and box (list x y (box:box-w box) (box:box-h box))))))
     taken))
 
 ;;; --- what it describes after the app ---

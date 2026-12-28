@@ -20,7 +20,7 @@
 (let ((root (namestring (uiop:getcwd))))
   (asdf:initialize-output-translations
    `(:output-translations
-     ,@(loop :for directory :in '("src" "t" "examples" "bench" "apps")
+     ,@(loop :for directory :in '("src" "t" "examples" "bench")
              :collect `((,(format nil "~a~a/" root directory) :**/ :*.*.*)
                         (,(format nil "~a~a/" *cache* directory) :**/ :*.*.*)))
      ;; The design system that the tests and the examples are drawn in is compiled on the library as it is
@@ -42,9 +42,7 @@
         (*standard-output* (make-broadcast-stream)))
     (dolist (name '("almighty-bolt" "almighty-bolt/mcp" "almighty-bolt/tests" "almighty-bolt-examples"
                     "almighty-bolt-7guis/launcher" "almighty-bolt-7guis/acceptance"
-                    "almighty-bolt-stress/acceptance" "almighty-bolt-bench"
-                    "almighty-bolt-theme-designer" "almighty-bolt-theme-designer/tests"
-                    "almighty-bolt-gui-designer" "almighty-bolt-gui-designer/tests"))
+                    "almighty-bolt-stress/acceptance" "almighty-bolt-bench"))
       (asdf:load-system name))))
 
 (uiop:delete-directory-tree (uiop:ensure-directory-pathname *cache*) :validate t

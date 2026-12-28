@@ -182,66 +182,6 @@ height."
 
 (defun near (a b) (< (abs (- a b)) 0.5))
 
-(defun inspector-keys (host)
-  "The keys that open and close the inspector: Command-Option-I on a Mac, Control-Shift-I on Windows."
-  (on-the-windows-thread (lambda ()
-                           (host:host-deliver-event host (core:make-key-event :timestamp 0 :kind :down :logical-key #\i
-                                                                              :modifiers (logior core:+modifier-shortcut+
-                                                                                                 #+darwin core:+modifier-alt+
-                                                                                                 #-darwin core:+modifier-shift+))))))
-
-(defun the-inspector-of (host)
-  (find host (host:open-hosts) :key #'host:host-owner))
-
-(defun says (window)
-  "What the inspector's window shows, as the names of what is in it."
-  (let ((names '()))
-    (s:walk-nodes (lambda (node) (let ((name (s:node-name node))) (when name (push name names))))
-                  (almighty-bolt/internals:accessibility-tree (host:host-app window)))
-    (format nil "~{~a~^ | ~}" (nreverse names))))
-
-(defun inspector-checks (first)
-  "The inspector, in a window of its own beside the app's FIRST."
-  (inspector-keys first)
-  (let ((inspector (and (wait-for (lambda () (the-inspector-of first))) (the-inspector-of first))))
-    (check #+darwin "Command-Option-I in the app's window opens the inspector's, which belongs to it"
-           #-darwin "Control-Shift-I in the app's window opens the inspector's, which belongs to it"
-           (and inspector (wait-for (lambda () (plusp (frames inspector))))))
-    (destructuring-bind (ax ay aw ah) (frame-of first)
-      (declare (ignore ah))
-      (destructuring-bind (ix iy iw ih) (frame-of inspector)
-        (destructuring-bind (left width height) (usable-area first)
-          ;; On its right if there is room, or its left; on a screen with room on neither side (the
-          ;; Windows VM's is 943 points wide), on its right and kept on the screen. Its top is the
-          ;; app's, or higher if it would go off the bottom of the screen.
-          (let ((right (<= (+ ax aw 12 iw) (+ left width)))
-                (left-side (<= left (- ax 12 iw))))
-            (check "it opens beside the app's window, 12 points away, tops lined up (with no room, kept on the screen)"
-                   (and (near iy (max 0 (min ay (- height ih))))
-                        (cond (right (near ix (+ ax aw 12)))
-                              (left-side (near (+ ix iw 12) ax))
-                              (t (near (+ ix iw) (+ left width)))))
-                   (list (frame-of first) (frame-of inspector) (list left width height)))))))
-    ;; A window that has just come up is told where the real pointer is, which would come between
-    ;; the events of a click made here; as the run-app check does, let that pass first.
-    (host:wait-for-idle inspector)
-    (sleep 1)
-    (let ((before *count*))
-      (m:click (host-session:open-session inspector) :id :inspector-pick)
-      (m:click (host-session:open-session first) :id :add)
-      (host:wait-for-idle inspector)
-      (check "Pick, then a press in the app's window, picks and does not press"
-             (and (= before *count*) (search "Id: :add" (says inspector))) (says inspector))
-      (m:click (host-session:open-session inspector) :id :inspector-press)
-      (check "Press in the inspector presses it in the app, after the frame, on a thread of its own"
-             (wait-for (lambda () (= *count* (1+ before)))) *count*))
-    (inspector-keys first)
-    (check "the keys again close it" (wait-for (lambda () (not (host:host-open-p inspector)))))
-    (check "and what it asked of the app's window goes with it"
-           (wait-for (lambda () (null (almighty-bolt/ui/ui:ui-inspection
-                                       (almighty-bolt/ui/immediate:immediate-app-ui
-                                        (host:host-app first)))))))))
-
 (defun make-breakable ()
   (bolt:session-let ((align :start))
     (lambda ()
@@ -406,7 +346,6 @@ there reaches it."
     (check "and a press in the second draws the first"
            (equal "11" (count-in first)) (count-in first))
     (check "then both rest: neither keeps waking the other" (at-rest-p (list first *second*)))
-    (inspector-checks first)
     (this-window-checks)
     (failing-frame-checks)
     (view-checks)

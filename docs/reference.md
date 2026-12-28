@@ -718,18 +718,6 @@ reader and the machine interface are told it: a node, a property list of `:id`,
 `:children`, each child a node; `nil` before it has drawn. The studio's Debug
 shows them.
 
-`inspector-pane` (`target &key id flex`) is the inspector, in this window, of
-TARGET, an app in an `app-pane` as it returns it (or `nil`): Pick, then a press
-on the app in the pane, says what the widget there is, and the inspector
-changes its value and theme as it does in a window of its own, at the start of
-the next frame. `:edit-view`, a function of a view's name and the id of a
-widget in it, is called when Edit in the View is pressed for a widget that a
-view drew (see [The inspector](#the-inspector)): the studio opens the view in
-its designer with it. `:edit-source`, a function of what to show (`:view`,
-`:wiring` or `:code`) and the picked widget's facts, is called by Edit Source
-and Edit Wiring, and returns `nil` or what went wrong, which the inspector
-shows.
-
 `design-surface` (`:id :selected :tag :flex :mark-color :tag-font` and size limits) is for a designer, which draws the view being designed in
 it: what is in it is drawn as it looks, one under another, and none of it works. The pointer, a press
 and the keyboard do not reach it, so a button in it is not hovered or pressed and a text field in it
@@ -809,7 +797,7 @@ The settings (`+theme-settings+`):
   two points smaller, unless given) and `:button-font`. Each is a font as a
   widget's `:font` takes it, but not another role: `:heading-font ("Georgia"
   :size 30)`. What it does not give is the role's own, from `:font-name` and
-  `:font-size`. The inspector takes one typed as Lisp, read and not evaluated.
+  `:font-size`. A role font can also be given as a designator literal read as data.
 - `:radius`.
 - `:style`, the name of the style that widgets are drawn in, one of
   `(style-names)`: see [Styles](#styles).
@@ -851,8 +839,8 @@ resolved by `theme-color`), `(spaced size)` scales points by the theme's spacing
 `(theme-setting theme setting)` one of its values, `(theme-style theme)` its widget
 style, and `(theme-form theme)` the
 `define-theme` form that defines it again.
-The theme designer (`apps/theme-designer`,
-`(almighty-bolt-theme-designer:open-designer)`, with a design system loaded) makes a theme by eye, starting
+The theme designer lives in `almighty-bolt-studio`
+(`(almighty-bolt-studio/theme-designer:open-designer)`, with a design system loaded): it makes a theme by eye, starting
 from any theme there is, and writes its `define-theme` form. `(contrast-ratio a b)` is the WCAG contrast of two
 colours (text is easy to read at 4.5 or more), `(mix-colors a b fraction)` a
 colour between two, `(parse-color designator)` a packed colour, `(unpack-color color)` returns its four `0..255` channel values, and `(color-hex
@@ -1103,7 +1091,7 @@ An app can open more windows. `(bolt:open-window 'make-preferences :title "Prefe
 
 Each window's app is an app of its own, with its own `session-let`. What two windows share is the Lisp they share: a closure that the constructor makes over the first app's variables, or a special variable. A frame in which one window took input (a press, a key, the wheel) draws the others again, so each shows what the other changed; a frame that took none does not, so windows do not keep waking each other. While you are developing (`open-app`, or `run-app` with `:hot` or `:watch-systems`), compiling code makes every window's app again. Closing the app's window leaves the others open, and closing the last one stops the windows' loop; `close-app` closes the app's window only. `(almighty-bolt/machine/host-session:open-session window)` is a machine-interface session on a window that `open-window` returned.
 
-Where a window opens is given to `open-app`, `open-window` and `run-app`. `:top`, `:left`, `:bottom` and `:right` are points from that edge of the screen's usable area (below the menu bar and beside the Dock), as CSS's absolute positioning has them: `(bolt:open-window 'make-palette :top 0 :right 0)` opens in the top right corner. When both `:left` and `:right` are given `:left` is taken, and `:top` before `:bottom`; along an axis that has neither, the window is in the middle. `:beside window` (one that `open-app` or `open-window` returned) opens it next to that window, on its `:side` (`:right`, the default, `:left`, `:above` or `:below`), `:gap` points away (12), with the edges lined up, or on the other side if there is no room. With none of these, the first window opens in the middle of the screen and each after it below and to the right of the last one opened. Wherever a window goes, it is kept on the screen. The inspector opens beside the app's window.
+Where a window opens is given to `open-app`, `open-window` and `run-app`. `:top`, `:left`, `:bottom` and `:right` are points from that edge of the screen's usable area (below the menu bar and beside the Dock), as CSS's absolute positioning has them: `(bolt:open-window 'make-palette :top 0 :right 0)` opens in the top right corner. When both `:left` and `:right` are given `:left` is taken, and `:top` before `:bottom`; along an axis that has neither, the window is in the middle. `:beside window` (one that `open-app` or `open-window` returned) opens it next to that window, on its `:side` (`:right`, the default, `:left`, `:above` or `:below`), `:gap` points away (12), with the edges lined up, or on the other side if there is no room. With none of these, the first window opens in the middle of the screen and each after it below and to the right of the last one opened. Wherever a window goes, it is kept on the screen.
 
 ## On Windows
 
@@ -1120,7 +1108,6 @@ expect on each platform.
   `:command` the Windows key. AltGr types the character it makes, as text,
   though Windows gives it as Control and Alt. A press with Control is a press:
   a secondary press is the right button's.
-- **The inspector** opens with Control-Shift-I.
 - **Menus.** Each window has a menu bar of its own, with the app's `app-menu`
   menus and nothing else (no application, Edit or Window menu), or none if the
   app has none. An item's shortcut is Control and its key, with Shift and Alt as
@@ -1175,7 +1162,7 @@ It has been tested on Ubuntu 26.04 on ARM64, in a virtual machine, with Mesa's s
 ## Views
 
 A view is a piece of a window, from all of it down to a row of a list, made in the GUI designer
-(`apps/gui-designer`) and kept by its name, a symbol of the app's package, so that two apps' or
+(in `almighty-bolt-studio`) and kept by its name, a symbol of the app's package, so that two apps' or
 libraries' views do not take each other's names. `(bolt:define-view login form)` defines it; the
 designer writes a file of that form when it saves a view, named after the file and in the package
 given in its Package field (the file begins with that `in-package`). FORM is
@@ -1288,47 +1275,11 @@ toggle that is on) can be a frame behind. If nothing asked for it in a frame lai
 shown, they are given the window, saying what failed. In a test,
 and when an app's frame is made from the REPL, the error is the caller's, as before.
 
-## The inspector
+## The studio, designers, inspector and Emacs bridge
 
-While an app is developed (opened with `open-app`, or with `run-app` and `:hot` or `:watch-systems`), Command-Option-I in its window (Control-Shift-I on Windows) opens the inspector, in a window of its own beside it that closes with it; the keys again, in the app's window, close it. In an app that is delivered (`run-app` alone) the keys are the app's. Its Pick button makes the next press in the app's window pick the widget under the pointer instead of pressing it (Escape, in either window, stops), and an outline follows the pointer while it picks and stays round what it picked. It says what the picked widget is: its kind and role, its id, its name and value, where it is and how big, the theme it is drawn in, whether it is enabled, and what the tree says of its state (a check box's `:checked`, a list's items). For a widget a view drew, it says which view and which of its widgets, and what of it the code gives (`:on-press`, `:text`); the rest is the view's. Where the inspector has a designer beside it (the studio), Edit in the View opens the view there, live, with the widget selected, and with Emacs connected Edit Source and Edit Wiring show its source there (see [The studio and Emacs](#the-studio-and-emacs)). It says it as of the app's last frame, and the pick is kept while the widget is described in the same place, through hot reloads.
-
-It changes the picked widget as a person would, with the machine interface's actions, so the app stays in charge of what it holds: Press for a button, a menu button, a check box, a switch or a dropdown; a field and Set for a text field, a combo box, a text area or a slider (a number); and a button for each option of a choice or a dropdown and each item of a list. What it asks for is done after its frame, on a thread of its own, through a session on the app's window, and if it cannot be (the widget is disabled) the inspector says why.
-
-It changes the theme the picked widget is drawn in: type a setting (`accent`, `row-height`, `font-size`) and what to make it, and Change the theme defines that theme again as it was given, on its own base, with that setting (`(change-theme-setting name setting value)` in `almighty-bolt/ui/theme` does the same), so everything drawn in it changes. Under it is the theme's `define-theme` form, which can be selected and copied into the app's code. A theme with no name (one `make-theme` made in the app's function) cannot be defined again, and the inspector says so. The inspector is drawn in the theme its window had when it opened, so changing `:dark` or `:light` changes the app and not the inspector. Its outlines are not in the app's semantic tree: an agent, the machine interface and VoiceOver see the app alone. `(almighty-bolt/machine:perform-actions session actions)` does what it asks for, through any session.
-
-## The studio and Emacs
-
-The studio is a tool of its own, in the repository `almighty-bolt-studio`. It runs in the Lisp that Sly
-is connected to, and `emacs/almighty-bolt.el` keeps a buffer and
-the studio in step through it. In Emacs:
-
-```elisp
-(load "/path/to/almighty-bolt/emacs/almighty-bolt.el")
-(add-hook 'lisp-mode-hook #'almighty-bolt-mode)
-```
-
-and, once Sly is connected to the Lisp the studio is in, `M-x almighty-bolt-bridge-mode`. The studio
-loads the Lisp side, the system `almighty-bolt/emacs`, which needs nothing of Sly; it does nothing
-until Emacs asks.
-
-- Edit Source, in the inspector, on a widget picked in the running app: Emacs shows its clause in
-  the view's file, or, for a widget no view drew, the app's constructor at the widget's id. Edit
-  Wiring shows its clause in the `view` form that wires it.
-- Point on a widget's clause in a `define-view` form selects it in the studio: the view opens in the
-  designer, live, with the running app beside it.
-- An edit in the designer, on a view with a file, rewrites the view's form in the buffer of that
-  file, if Emacs has one: as an edit, which undo takes back, and which saving the buffer saves.
-- A `define-view` form typed in a buffer is defined in the image after a pause
-  (`almighty-bolt-idle-delay`, 0.6 seconds), so the running app and the designer follow without
-  C-c C-c. It is read with `*read-eval*` off and checked, never evaluated; a form that is not whole
-  is sent when it is, and what is wrong with one is said in the echo area. Other code is compiled
-  as before.
-
-Emacs asks the Lisp what to do, again and again, over Sly (`next-request`): the requests are data
-(show this clause, put this form in that buffer), and nothing is evaluated in Emacs from Lisp, so
-`slynk:*enable-evaluate-in-emacs*` can stay off. `make emacs-test` tests the Emacs side in a batch
-Emacs, and `make emacs-smoke` the two together over a real Sly (`SLY=` the directory of `sly.el` and
-`slynk/`, found where Doom or package.el put it if not given).
+The GUI designer, theme designer, live inspector and Emacs bridge
+(`emacs/almighty-bolt-studio.el`, `almighty-bolt-studio/emacs`) live in the
+separate repository `almighty-bolt-studio`.
 
 ## The machine interface
 

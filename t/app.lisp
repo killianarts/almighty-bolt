@@ -5432,11 +5432,6 @@ ID's, in the order they were drawn."
   (let ((before (sb-ext:get-bytes-consed)))
     (dotimes (i 10000) (typeface "Mohave" :weight 500))
     (assert-true (< (- (sb-ext:get-bytes-consed) before) 10000)))
-  ;; The inspector, given a role's font as typed, reads it as data and does not evaluate it.
-  (assert-equal '("Georgia" :size 30)
-                (almighty-bolt/ui/inspector::setting-value :heading-font "(\"Georgia\" :size 30)"))
-  (assert-error 'error (almighty-bolt/ui/inspector::setting-value :heading-font "#.(error \"no\")"))
-  (assert-error 'error (almighty-bolt/ui/inspector::setting-value :heading-font "(\"Georgia\" :size)"))
   ;; What is not a font says so.
   (assert-error 'error (typeface "Mohave" :weight :heavyish))
   (assert-error 'error (typeface "Mohave" :slant :italic))
@@ -6210,15 +6205,6 @@ rectangle that is its rectangle."
                                   (round (core:display-list-width list index))
                                   (round (core:display-list-height list index))))))))))
 
-;;; --- the inspector beside an app in a pane ---
-
-(defun make-inspected ()
-  (lambda ()
-    (row (:id :page :fill t :cross-align :stretch)
-      (let ((inner (app-pane 'make-inner :id :running :width 150)))
-        (setf *inner* inner)
-        (inspector-pane inner :id :inspecting)))))
-
 (define-test the-input-method-reaches-a-field-of-an-app-in-a-pane-with-its-caret-where-the-pane-shows-it ()
   (let ((screen (show-with-pane 'make-outer)))
     ;; Twice as large, and the inner app's field given the keyboard through the pane.
@@ -6254,27 +6240,6 @@ rectangle that is its rectangle."
           (assert-false (search "か" (text-in screen :running)) (text-in screen :running))
           (assert-false (text-input-rect screen))
           (assert-equal "ab日" (inner-value)))))))
-
-(define-test the-inspector-in-a-pane-picks-and-presses-in-the-app-in-a-pane ()
-  (let ((screen (show-with-pane 'make-inspected)))
-    (flet ((inner-name (id)
-             (s:node-name (first (s:find-nodes (core:accessibility-tree *inner*) :id id)))))
-      (click screen :inspector-pick)
-      ;; The press on the app's button, through its pane, picks it, and does not press it.
-      (destructuring-bind (px py pw ph) (bounds-of screen :running)
-        (declare (ignore pw ph))
-        (multiple-value-bind (x y w h) (core:lookup-target *inner* :plus)
-          (let ((x (+ px x (/ w 2))) (y (+ py y (/ h 2))))
-            (pointer screen :move x y)
-            (pointer screen :down x y :button 0 :buttons 1)
-            (pointer screen :up x y :button 0)
-            (dotimes (i 3) (draw screen)))))
-      (assert-equal "Count 0" (inner-name :count))
-      (assert-equal "Kind: button" (s:node-name (node-of screen (list :inspector-fact 0))))
-      ;; Press, in the inspector: done to the app in the pane, at the next frame.
-      (click screen :inspector-press)
-      (dotimes (i 3) (draw screen))
-      (assert-equal "Count 1" (inner-name :count)))))
 
 ;;; --- a tree in a view ---
 
@@ -6886,155 +6851,16 @@ compiler made can stay on its stack, where the garbage collector takes it to be 
                          :thereis (/= (aref drawn i) (aref drawn 0)))))
     (device:release-offscreen-target target)))
 
-;;; --- the inspector ---
-;;;
-;;; The inspector is a window of its own. Here it is a second screen whose app looks at the first's
-;;; app, as the window's does; a press in one is followed by a frame of the other, as a window
-;;; that took input draws the others. What it asks to be done is noted, and done by the test with a
-;;; session on the app's screen, as the window's thread does with a session on the app's window.
+;;; --- inspection (runtime picking and outlines) ---
 
-(defvar *asked* '() "What the inspector asked to be done and has not been, with its report function.")
-
-(defstruct (inspecting (:constructor %make-inspecting (app panel))) app panel)
-
-(defun inspect-app (app)
-  "An inspector's screen, 700 points tall, looking at the screen APP."
-  (let* ((state (core:make-kept-state))
-         (instance (almighty-bolt/ui/immediate:make-immediate-app
-                   (almighty-bolt/ui/inspector:make-inspector
-                    (lambda () (screen-app app))
-                    (lambda (action report)
-                      (setf *asked* (append *asked* (list (cons action report))))))))
-         (panel (%make-screen instance (fake:make-fake-context :width 360f0 :height 700f0)
-                              (core:make-display-list :capacity 16384) state)))
-    (draw panel)
-    (draw app)
-    (%make-inspecting app panel)))
-
-(defun inspecting (constructor)
-  "The app of CONSTRUCTOR, shown, and an inspector looking at it."
-  (inspect-app (show constructor)))
-
-(defun app-of (inspecting) (inspecting-app inspecting))
-
-(defun panel-of (inspecting) (inspecting-panel inspecting))
-
-(defun in-panel (inspecting function &rest arguments)
-  "Do FUNCTION to the inspector's screen, and then draw the app's, as a window that took input draws
-the others."
-  (apply function (panel-of inspecting) arguments)
-  (draw (app-of inspecting))
-  (draw (panel-of inspecting)))
-
-(defun in-app (inspecting function &rest arguments)
-  (apply function (app-of inspecting) arguments)
-  (draw (panel-of inspecting))
-  (draw (app-of inspecting)))
-
-(defun inspector-says (inspecting)
-  (text-in (panel-of inspecting) :inspector))
-
-(defun pick (inspecting id)
-  "Pick the widget ID, and take the pointer from the app's window to the inspector's, as a hand does."
-  (in-panel inspecting #'click :inspector-pick)
-  (in-app inspecting #'click id)
-  (in-app inspecting #'pointer :leave 0 0))
-
-(defun do-asked (inspecting)
-  "Do what the inspector asked for, and tell it what went wrong, as the window's thread does."
-  (let ((asked *asked*))
-    (setf *asked* '())
-    (loop :for (action . report) :in asked
-          :do (let ((message (m:perform-actions (screen-session (app-of inspecting)) (list action))))
-                (when message (funcall report message))))
-    (draw (app-of inspecting))
-    (draw (panel-of inspecting))))
-
-(defun draft-of (inspecting)
-  (s:node-value (node-of (panel-of inspecting) :inspector-draft)))
-
-(defun command-option-i (screen)
-  (core:handle-event (screen-app screen)
-                     (core:make-key-event :timestamp 0 :kind :down :logical-key #\i
-                                          :modifiers (logior core:+modifier-shortcut+
-                                                             #+darwin core:+modifier-alt+
-                                                             #-darwin core:+modifier-shift+)))
-  (draw screen))
-
-(defvar *own-i* 0)
-
-(defun make-own-i ()
-  "An app whose own shortcut is Command-Option-I."
-  (lambda ()
-    (when (shortcut #\i :shortcut #+darwin :option #-darwin :shift) (incf *own-i*))
-    (label "I" :id :i)))
-
-(define-test command-option-i-opens-the-inspector-only-while-the-app-is-developed ()
-  (let* ((opened '())
-         (almighty-bolt/ui/inspection:*inspector-opener* (lambda (instance) (push instance opened)))
-         (*own-i* 0))
-    ;; An app that is delivered: the keys are its own. (OPEN-APP, run from a REPL before the tests,
-    ;; leaves *DEVELOPMENT* true.)
-    (let ((screen (let ((app:*development* nil)) (show 'make-own-i))))
-      (command-option-i screen)
-      (assert-eql 1 *own-i*)
-      (assert-eq '() opened))
-    ;; One that is developed: they open (or close) the inspector of its window, and the app does not
-    ;; see them.
-    (let* ((screen (let ((app:*development* t)) (show 'make-own-i))))
-      (command-option-i screen)
-      (assert-eql 1 *own-i*)
-      (assert-equal (list (screen-app screen)) opened))))
-
-(define-test the-inspector-picks-a-widget-instead-of-pressing-it-and-says-what-it-is ()
-  (let ((*asked* '())
-        (both (inspecting 'counter:make-counter)))
-    (assert-true (search "Press Pick" (inspector-says both)))
-    (in-panel both #'click :inspector-pick)
-    (assert-true (search "Press a widget" (inspector-says both)))
-    (in-app both #'click :count-button)
-    ;; Picked, and not pressed.
-    (assert-equal "0" (text-in (app-of both) :count))
-    (let ((says (inspector-says both)))
-      (dolist (line '("Kind: button" "Role: button" "Id: :count-button" "Name: Count"
-                      "Theme: :almighty-dark" "Enabled"))
-        (assert-true (search line says) line says)))
-    (let ((app (app-of both)))
-      (multiple-value-bind (x y width height) (core:lookup-target (screen-app app) :count-button)
-        (assert-true (search (format nil "At: ~d, ~d" (round x) (round y)) (inspector-says both)))
-        (assert-true (search (format nil "Size: ~d by ~d" (round width) (round height))
-                             (inspector-says both)))
-        ;; Outlined in the app's window, in the inspector's ring colour, just inside each edge.
-        (let ((ring (theme-setting (window-theme :dark) :ring)))
-          (assert-eql ring (color-at app (+ x (/ width 2)) (+ y 1)))
-          (assert-eql ring (color-at app (+ x (/ width 2)) (+ y height -1)))
-          (assert-eql ring (color-at app (+ x 1) (+ y (/ height 2))))
-          (assert-eql ring (color-at app (+ x width -1) (+ y (/ height 2)))))))
-    ;; An agent or a screen reader sees the app, and nothing of the outline.
-    (let ((tree (core:accessibility-tree (screen-app (app-of both)))))
-      (assert-true (s:find-nodes tree :id :count-button))
-      (assert-false (s:find-nodes tree :id :inspector-picked)))
-    ;; The pick is done: the next press is the app's.
-    (in-app both #'click :count-button)
-    (assert-equal "1" (text-in (app-of both) :count))))
-
-(define-test a-pick-is-input-its-frame-took-so-the-inspector-is-drawn-after-it ()
-  ;; A window draws the others after a frame that built again because it took input; the press
-  ;; that picks is taken before the app's function, and must count as that too.
-  (let* ((*asked* '())
-         (both (inspecting 'counter:make-counter))
-         (app (app-of both)))
-    (in-panel both #'click :inspector-pick)
-    (multiple-value-bind (x y w h) (core:lookup-target (screen-app app) :count-button)
-      (pointer app :move (+ x (/ w 2)) (+ y (/ h 2)))
-      (core:handle-event (screen-app app)
-                         (core:make-pointer-event :timestamp 0 :kind :down :x (float (+ x (/ w 2)) 1d0)
-                                                  :y (float (+ y (/ h 2)) 1d0) :button 0 :buttons 1
-                                                  :click-count 1))
-      (assert-true (> (core:settle-frame (screen-app app) (screen-context app) (screen-list app))
-                      1)))
-    (draw (panel-of both))
-    (assert-true (search "Id: :count-button" (inspector-says both)))))
+(defun attach-inspection (screen &key (picking t))
+  "Attach an INSPECTION to SCREEN's ui, using the dark window theme for outlines."
+  (let ((inspection (almighty-bolt/ui/ui:make-inspection (window-theme :dark))))
+    (setf (almighty-bolt/ui/ui:inspection-picking inspection) picking
+          (almighty-bolt/ui/ui:ui-inspection (almighty-bolt/ui/immediate:immediate-app-ui (screen-app screen)))
+          inspection)
+    (draw screen)
+    inspection))
 
 (defun make-two-labels ()
   "Two labels, which take no pointer: nothing is hot over them."
@@ -7043,14 +6869,48 @@ the others."
       (label "Upper" :id :upper)
       (label "Lower" :id :lower))))
 
-(define-test while-the-inspector-picks-every-move-of-the-pointer-asks-for-a-frame ()
-  ;; A window draws when an event asks it to. A move from one label to another changes nothing the
-  ;; app sees, and asks for no frame; while the inspector picks, the outline goes with the pointer,
-  ;; and the move must ask for one, as must the pointer leaving for the inspector's window.
-  (let* ((*asked* '())
-         (both (inspecting 'make-two-labels))
-         (app (app-of both))
-         (instance (screen-app app)))
+(defun make-twins ()
+  "Two buttons the same size, one under the other."
+  (lambda ()
+    (column (:gap 20)
+      (button "One" :id :one)
+      (button "Two" :id :two))))
+
+(defun make-heading-over-lines ()
+  "A heading over a scroll container of many lines."
+  (lambda ()
+    (column (:gap 0)
+      (label "Heading" :id :heading)
+      (scroll (:id :lines :height 100)
+        (column (:gap 0)
+          (dotimes (i 40) (label (format nil "Line ~d" i) :id i)))))))
+
+(define-test inspection-picks-a-widget-instead-of-pressing-it-and-draws-its-outline ()
+  (let* ((screen (show 'counter:make-counter))
+         (inspection (attach-inspection screen))
+         (ring (theme-setting (window-theme :dark) :ring)))
+    (click screen :count-button)
+    (pointer screen :leave 0 0)
+    ;; Picked, and not pressed.
+    (assert-equal "0" (text-in screen :count))
+    (assert-true (plusp (almighty-bolt/ui/ui:inspection-picked inspection)))
+    (assert-false (almighty-bolt/ui/ui:inspection-picking inspection))
+    (multiple-value-bind (x y width height) (core:lookup-target (screen-app screen) :count-button)
+      (assert-eql ring (color-at screen (+ x (/ width 2)) (+ y 1)))
+      (assert-eql ring (color-at screen (+ x (/ width 2)) (+ y height -1)))
+      (assert-eql ring (color-at screen (+ x 1) (+ y (/ height 2))))
+      (assert-eql ring (color-at screen (+ x width -1) (+ y (/ height 2)))))
+    ;; Not in the semantic tree.
+    (let ((tree (core:accessibility-tree (screen-app screen))))
+      (assert-true (s:find-nodes tree :id :count-button))
+      (assert-false (s:find-nodes tree :id :inspector-picked)))
+    ;; The next press goes to the app.
+    (click screen :count-button)
+    (assert-equal "1" (text-in screen :count))))
+
+(define-test inspection-pick-counts-as-input-and-moves-ask-for-frames ()
+  (let* ((screen (show 'make-two-labels))
+         (instance (screen-app screen)))
     (flet ((move-to (id)
              (multiple-value-bind (x y w h) (core:lookup-target instance id)
                (core:handle-event instance (core:make-pointer-event
@@ -7062,252 +6922,76 @@ the others."
                                                                  :y 0d0 :button nil :buttons 0
                                                                  :click-count 0))))
       (move-to :upper)
-      (draw app)
+      (draw screen)
       (assert-false (move-to :lower))
-      (draw app)
-      (in-panel both #'click :inspector-pick)
+      (draw screen)
+      (attach-inspection screen)
       (move-to :upper)
-      (draw app)
+      (draw screen)
       (assert-true (move-to :lower))
-      (draw app)
+      (draw screen)
       (multiple-value-bind (x y) (core:lookup-target instance :lower)
-        (assert-eql (theme-setting (window-theme :dark) :ring) (color-at app (+ x 1) (+ y 1))))
+        (assert-eql (theme-setting (window-theme :dark) :ring) (color-at screen (+ x 1) (+ y 1))))
       (assert-true (leave))
-      (draw app)
-      ;; Gone with the pointer.
+      (draw screen)
       (multiple-value-bind (x y) (core:lookup-target instance :lower)
-        (assert-false (eql (theme-setting (window-theme :dark) :ring) (color-at app (+ x 1) (+ y 1))))))))
+        (assert-false (eql (theme-setting (window-theme :dark) :ring) (color-at screen (+ x 1) (+ y 1)))))))
+  ;; A pick press builds the frame again.
+  (let* ((screen (show 'counter:make-counter)))
+    (attach-inspection screen)
+    (multiple-value-bind (x y w h) (core:lookup-target (screen-app screen) :count-button)
+      (pointer screen :move (+ x (/ w 2)) (+ y (/ h 2)))
+      (core:handle-event (screen-app screen)
+                         (core:make-pointer-event :timestamp 0 :kind :down :x (float (+ x (/ w 2)) 1d0)
+                                                  :y (float (+ y (/ h 2)) 1d0) :button 0 :buttons 1
+                                                  :click-count 1))
+      (assert-true (> (core:settle-frame (screen-app screen) (screen-context screen) (screen-list screen))
+                      1)))))
 
-(define-test escape-stops-the-inspector-picking-in-either-window ()
-  (let ((*asked* '())
-        (both (inspecting 'counter:make-counter)))
-    (in-panel both #'click :inspector-pick)
-    (in-app both #'key #\Escape)
-    (assert-true (search "Press Pick" (inspector-says both)))
-    (in-app both #'click :count-button)
-    (assert-equal "1" (text-in (app-of both) :count))
-    (in-panel both #'click :inspector-pick)
-    (in-panel both #'key #\Escape)
-    (assert-true (search "Press Pick" (inspector-says both)))
-    (in-app both #'click :count-button)
-    (assert-equal "2" (text-in (app-of both) :count))))
-
-(define-test the-inspector-picks-in-a-dialog ()
-  (let ((*asked* '())
-        (both (inspecting 'make-confirm)))
-    (draw (app-of both))
-    (pick both :delete)
-    (assert-equal "none, 0 behind" (text-in (app-of both) :answer))
-    (assert-true (search "Name: Delete" (inspector-says both)))))
-
-(define-test what-the-inspector-picked-is-picked-still-when-the-app-is-made-again ()
-  (let ((*asked* '())
-        (both (inspecting 'counter:make-counter)))
-    (pick both :count-button)
-    (let* ((app (app-of both))
-           (new (core:with-kept-state ((screen-state app))
-                  (app:make-app-instance 'counter:make-counter))))
-      (core:inherit-state new (screen-app app))
-      (setf (screen-app app) new)
-      (draw app)
-      (draw (panel-of both))
-      (assert-true (search "Id: :count-button" (inspector-says both)) (inspector-says both)))))
-
-(defun make-twins ()
-  "Two buttons the same size, one under the other."
-  (lambda ()
-    (column (:gap 20)
-      (button "One" :id :one)
-      (button "Two" :id :two))))
-
-(define-test picked-again-the-outline-goes-to-the-new-one ()
-  (let* ((*asked* '())
-         (both (inspecting 'make-twins))
-         (app (app-of both))
+(define-test inspection-escape-cancels-and-respects-dialogs-scroll-and-reload ()
+  ;; Escape stops picking.
+  (let* ((screen (show 'counter:make-counter))
+         (inspection (attach-inspection screen)))
+    (key screen #\Escape)
+    (assert-false (almighty-bolt/ui/ui:inspection-picking inspection))
+    (click screen :count-button)
+    (assert-equal "1" (text-in screen :count)))
+  ;; Picks inside a dialog without pressing behind.
+  (let* ((screen (show 'make-confirm))
+         (inspection (attach-inspection screen)))
+    (click screen :delete)
+    (assert-equal "none, 0 behind" (text-in screen :answer))
+    (let* ((ui (almighty-bolt/ui/immediate:immediate-app-ui (screen-app screen)))
+           (box (almighty-bolt/ui/inspection:box-by-key ui (almighty-bolt/ui/ui:inspection-picked inspection))))
+      (assert-eq :delete (almighty-bolt/ui/box:box-id box))))
+  ;; Picks what shows, not scrolled-out content behind it.
+  (let* ((screen (show 'make-heading-over-lines))
+         (inspection (attach-inspection screen)))
+    (m:scroll (screen-session screen) :id :lines :dy -5)
+    (assert-true (plusp (offset-of screen :lines)))
+    (click screen :heading)
+    (let* ((ui (almighty-bolt/ui/immediate:immediate-app-ui (screen-app screen)))
+           (box (almighty-bolt/ui/inspection:box-by-key ui (almighty-bolt/ui/ui:inspection-picked inspection))))
+      (assert-eq :heading (almighty-bolt/ui/box:box-id box))))
+  ;; Pick persists across reload (inherit-state), and outline follows a new pick.
+  (let* ((screen (show 'make-twins))
+         (inspection (attach-inspection screen))
          (ring (theme-setting (window-theme :dark) :ring)))
-    (in-panel both #'click :inspector-pick)
-    ;; While it picks, the outline is on what the pointer is over, and goes with it.
-    (flet ((over (id)
-             (multiple-value-bind (x y w h) (core:lookup-target (screen-app app) id)
-               (pointer app :move (+ x (/ w 2)) (+ y (/ h 2)))
-               (values x y)))
-           (outlined-p (x y) (eql ring (color-at app (+ x 1) (+ y 1)))))
-      (multiple-value-bind (x y) (over :one)
-        (assert-true (outlined-p x y)))
-      (multiple-value-bind (x y) (over :two)
-        (assert-true (outlined-p x y)))
-      (multiple-value-bind (x y) (core:lookup-target (screen-app app) :one)
-        (assert-false (outlined-p x y))))
-    (in-app both #'click :one)
-    (pick both :two)
-    (assert-true (search "Id: :two" (inspector-says both)))
-    (multiple-value-bind (x y) (core:lookup-target (screen-app app) :two)
-      (assert-eql ring (color-at app (+ x 1) (+ y 1))))
-    (multiple-value-bind (x y) (core:lookup-target (screen-app app) :one)
-      (assert-false (eql ring (color-at app (+ x 1) (+ y 1)))))))
-
-(defun make-heading-over-lines ()
-  "A heading over a scroll container of many lines."
-  (lambda ()
-    (column (:gap 0)
-      (label "Heading" :id :heading)
-      (scroll (:id :lines :height 100)
-        (column (:gap 0)
-          (dotimes (i 40) (label (format nil "Line ~d" i) :id i)))))))
-
-(define-test the-inspector-picks-what-shows-not-what-is-scrolled-out-of-sight-under-it ()
-  (let* ((*asked* '())
-         (both (inspecting 'make-heading-over-lines)))
-    ;; Scrolled down, the first lines are above the container's window, where the heading is.
-    (m:scroll (screen-session (app-of both)) :id :lines :dy -5)
-    (assert-true (plusp (offset-of (app-of both) :lines)))
-    (pick both :heading)
-    (assert-true (search "Name: Heading" (inspector-says both)) (inspector-says both))))
-
-(define-test the-inspector-presses-a-button-as-a-hand-does-after-the-frame ()
-  (let ((*asked* '())
-        (both (inspecting 'counter:make-counter)))
-    (pick both :count-button)
-    (in-panel both #'click :inspector-press)
-    ;; Asked for, by its id, once (another frame does not ask again), and not done in the frame.
-    (draw (panel-of both))
-    (assert-equal '((:op :click :id :count-button)) (mapcar #'car *asked*))
-    (assert-equal "0" (text-in (app-of both) :count))
-    (do-asked both)
-    (assert-equal "1" (text-in (app-of both) :count))))
-
-(define-test the-inspector-types-what-it-is-given-into-a-field ()
-  (let ((*asked* '())
-        (both (inspecting 'todo:make-todo)))
-    (pick both :draft)
-    (in-panel both #'click :inspector-draft)
-    (in-panel both #'type-text "Milk")
-    ;; Typed into the inspector's field, not the app's.
-    (assert-equal "" (s:node-value (node-of (app-of both) :draft)))
-    (in-panel both #'click :inspector-set)
-    (do-asked both)
-    (assert-equal "Milk" (s:node-value (node-of (app-of both) :draft)))))
-
-(define-test the-inspector-sets-a-slider-and-says-when-what-it-was-given-is-not-a-number ()
-  (let ((*asked* '())
-        (both (inspecting 'make-whole-slider)))
-    (pick both :whole)
-    ;; The field has the slider's value to start with.
-    (assert-equal "5.0" (draft-of both))
-    (in-panel both #'click :inspector-draft)
-    (in-panel both #'key #\a :shortcut)
-    (in-panel both #'type-text "lots")
-    (in-panel both #'click :inspector-set)
-    (assert-true (search "\"lots\" is not a number." (inspector-says both)))
-    (assert-eq '() *asked*)
-    (in-panel both #'click :inspector-draft)
-    (in-panel both #'key #\a :shortcut)
-    (in-panel both #'type-text "3")
-    (in-panel both #'click :inspector-set)
-    (do-asked both)
-    (assert-equal "3" (text-in (app-of both) :whole-value))))
-
-(define-test the-inspector-says-why-what-it-asked-for-could-not-be-done ()
-  (let ((*asked* '())
-        (both (inspecting 'make-locked)))
-    (pick both :volume)
-    (in-panel both #'click :inspector-draft)
-    (in-panel both #'key #\a :shortcut)
-    (in-panel both #'type-text "50")
-    (in-panel both #'click :inspector-set)
-    (do-asked both)
-    (assert-true (search "is disabled" (inspector-says both)) (inspector-says both))
-    (assert-eql 10d0 (s:node-value (node-of (app-of both) :volume)))))
-
-(define-test the-inspector-chooses-an-option-of-a-choice ()
-  (let ((*asked* '())
-        (both (inspecting 'make-settings)))
-    (pick both :delivery)
-    (in-panel both #'click '(:inspector-option 2))
-    (do-asked both)
-    (assert-equal "Collect" (s:node-value (node-of (app-of both) :delivery)))))
-
-(define-test the-inspector-chooses-a-row-of-a-dropdown-by-its-words ()
-  (let ((*asked* '())
-        (both (inspecting 'make-picker)))
-    (pick both :size)
-    (in-panel both #'click '(:inspector-option 2))
-    (assert-equal '((:op :set-value :value "Large" :id :size)) (mapcar #'car *asked*))
-    (do-asked both)
-    (assert-equal "Large" (s:node-value (node-of (app-of both) :size)))))
-
-(defun make-inked ()
-  "A button in the window's theme, one in the theme :test-ink, and one in a theme with no name."
-  (lambda ()
-    (column (:gap 10)
-      (button "Plain" :id :plain-ink)
-      (with-theme (:test-ink)
-        (button "Inked" :id :inked))
-      (with-theme ((make-theme :base :almighty-dark :accent "#808020"))
-        (button "Nameless" :id :nameless)))))
-
-(defun type-into (inspecting id text)
-  (in-panel inspecting #'click id)
-  (in-panel inspecting #'key #\a :shortcut)
-  (in-panel inspecting #'type-text text))
-
-(defun change-theme (inspecting setting value)
-  (type-into inspecting :inspector-setting setting)
-  (type-into inspecting :inspector-setting-value value)
-  (in-panel inspecting #'click :inspector-change-theme))
-
-(define-test the-inspector-changes-a-setting-of-the-theme-a-widget-is-drawn-in ()
-  (define-theme :test-ink (:base :almighty) :accent "#20a090")
-  (let* ((*asked* '())
-         (both (inspecting 'make-inked))
-         (plain (middle-ground (show 'make-inked) :plain-ink)))
-    (pick both :inked)
-    (type-into both :inspector-setting "accent")
-    (assert-true (search ":accent is #20a090 now." (inspector-says both)) (inspector-says both))
-    (type-into both :inspector-setting-value "#c06030")
-    (in-panel both #'click :inspector-change-theme)
-    ;; The theme is defined again, and what is drawn in it is drawn so; the rest is not.
-    (assert-eql (parse-color "#c06030") (middle-ground (app-of both) :inked))
-    (assert-eql plain (middle-ground (app-of both) :plain-ink))
-    ;; On its own base, with what it was given otherwise, written down as so.
-    (let ((form (theme-form (find-theme :test-ink))))
-      (assert-equal '(:base :almighty) (third form))
-      (assert-equal "#c06030" (getf (cdddr form) :accent)))
-    (assert-true (search "\"#c06030\"" (text-in (panel-of both) :inspector-theme-form)))))
-
-(define-test the-inspector-says-what-is-wrong-with-a-change-to-a-theme ()
-  (define-theme :test-ink (:base :almighty) :accent "#20a090")
-  (let ((*asked* '())
-        (both (inspecting 'make-inked)))
-    (pick both :inked)
-    (change-theme both "acent" "#c06030")
-    (assert-true (search "no setting called \"acent\"" (inspector-says both)))
-    (change-theme both "accent" "nope")
-    (assert-true (search "is not a colour" (inspector-says both)))
-    (change-theme both "row-height" "tall")
-    (assert-true (search "takes a number" (inspector-says both)))
-    (assert-eql (parse-color "#20a090") (theme-setting (find-theme :test-ink) :accent))))
-
-(define-test a-theme-with-no-name-cannot-be-changed-in-the-inspector ()
-  (define-theme :test-ink (:base :almighty) :accent "#20a090")
-  (let ((*asked* '())
-        (both (inspecting 'make-inked)))
-    (pick both :nameless)
-    (assert-true (search "a theme with no name" (inspector-says both)))
-    (assert-false (core:lookup-target (screen-app (panel-of both)) :inspector-change-theme))))
-
-(define-test the-inspector-is-drawn-in-the-theme-it-was-opened-in-when-that-theme-changes ()
-  (let ((dark (window-theme :dark)))
-    (unwind-protect
-         (let* ((*asked* '())
-                (both (inspecting 'make-inked))
-                (before (color-at (panel-of both) 2 2)))
-           (pick both :plain-ink)
-           (change-theme both "background" "#ff0000")
-           ;; The app is in the window's theme, which changes; the inspector is as it was.
-           (assert-eql (parse-color "#ff0000") (color-at (app-of both) 350 310))
-           (assert-eql before (color-at (panel-of both) 2 2)))
-      (setf (gethash :almighty-dark theme::*themes*) dark))))
+    (click screen :one)
+    (pointer screen :leave 0 0)
+    (let* ((new (core:with-kept-state ((screen-state screen))
+                  (app:make-app-instance 'make-twins))))
+      (core:inherit-state new (screen-app screen))
+      (setf (screen-app screen) new)
+      (draw screen)
+      (assert-eq inspection (almighty-bolt/ui/ui:ui-inspection (almighty-bolt/ui/immediate:immediate-app-ui new))))
+    (setf (almighty-bolt/ui/ui:inspection-picking inspection) t)
+    (click screen :two)
+    (pointer screen :leave 0 0)
+    (multiple-value-bind (x y) (core:lookup-target (screen-app screen) :two)
+      (assert-eql ring (color-at screen (+ x 1) (+ y 1))))
+    (multiple-value-bind (x y) (core:lookup-target (screen-app screen) :one)
+      (assert-false (eql ring (color-at screen (+ x 1) (+ y 1)))))))
 
 ;;; --- what Narrator reads, through UI Automation's providers ---
 ;;;

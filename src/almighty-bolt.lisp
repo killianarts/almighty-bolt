@@ -174,8 +174,6 @@
                 #:app-pane-frame-number
                 #:set-app-pane-variable
                 #:pin-app-pane-variable)
-  (:import-from #:almighty-bolt/machine/inspector-pane
-                #:inspector-pane)
   (:import-from #:almighty-bolt/ui/semantics
                 #:semantic-tree
                 #:node-id
@@ -310,7 +308,6 @@
            #:split #:tree #:dock #:dock-panes #:remove-pane #:show-pane #:place-pane #:pane-group
            #:app-pane #:app-pane-frames #:app-pane-variables #:app-pane-last-press #:app-pane-events
            #:app-pane-changes #:app-pane-frame-number #:set-app-pane-variable #:pin-app-pane-variable
-           #:inspector-pane
            #:semantic-tree #:node-id #:node-role #:node-name #:node-value #:node-state #:node-bounds
            #:node-children #:node-help #:node-property #:find-nodes #:walk-nodes
            #:define-view #:view #:define-widget-entry

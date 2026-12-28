@@ -38,9 +38,9 @@ The library draws nothing by itself: visual style comes from a [design system](#
 - **Rich widget & container library.** Text, paragraphs, buttons, text fields, combo boxes, text areas, code views, sliders, segmented choices, tabs, trees, dropdowns, menu buttons, checkboxes, switches, spinners, list boxes, progress bars, images, dividers, spacers, scrims, and canvases — plus flexible layout containers (`row`, `column`, `grid`, `stack`, `scroll`, `lazy-list`, `split`, `dock`, `pressable`, `app-pane`), floating overlays (menus, popovers, dialogs, tooltips, toasts), and native Open/Save dialogs.
 - **Native rendering, text, IME & accessibility.** Direct GPU rendering via Metal or Direct3D 11, native text shaping with full CJK/dead-key IME composition, Undo/Redo in text controls, native clipboard and file panels, and real screen-reader trees for VoiceOver (macOS) and Narrator (Windows).
 - **Swappable design systems & live themes.** Choose from standalone design systems (Almighty, Aqua, Genera) or define your own. Recompiling `define-theme` updates open windows immediately, following system dark/light mode automatically.
-- **Visual Views, Designers & Emacs integration.** Lay out interfaces visually as `define-view` files and wire them with `bolt:view` with compile-time verification. Includes standalone GUI and Theme designers, an optional [`almighty-bolt-studio`](https://github.com/killianarts/almighty-bolt-studio) workspace, and a two-way [Emacs/Sly bridge](emacs/almighty-bolt.el).
+- **Visual Views & Studio.** Lay out interfaces visually as `define-view` files and wire them with `bolt:view` with compile-time verification. The GUI designer, Theme designer, live inspector, and Emacs/Sly bridge live in the separate [`almighty-bolt-studio`](https://github.com/killianarts/almighty-bolt-studio) repository.
 - **Custom 2D Canvas.** GPU-accelerated drawing (rects, rounded gradients, procedural fill patterns, soft shadows, dashed borders, text, images, 9-slice) with direct pointer/keyboard events, cached when unchanged.
-- **Live Inspector, multi-window & resilient errors.** Press `Command-Option-I` (`Control-Shift-I` on Windows) in development to inspect and tweak any widget or theme live. Open multiple coordinated windows (`open-window`), embed zoomed live apps inside panes (`app-pane`), and keep the last good frame with an error bar if a frame signals an error.
+- **Multi-window & resilient errors.** Open multiple coordinated windows (`open-window`), embed zoomed live apps inside panes (`app-pane`), and keep the last good frame with an error bar if a frame signals an error.
 - **Automation & MCP Server.** Programmatically drive live apps by semantic role/name/id (no sleeps or fragile pixel clicking) using the built-in `almighty-bolt/machine` package, or expose an opt-in `almighty-bolt/mcp` server so AI agents can inspect, interact with, and screenshot your app.
 
 ## Getting started
@@ -161,7 +161,7 @@ Stateful widgets take your current value and return the updated value plus wheth
 | **Text & display** | `label`, `paragraph`, `code-view`, `image`, `progress`, `spinner`, `divider`, `spacer` |
 | **Input & selection** | `button`, `text-field`, `combo-box`, `text-area`, `slider`, `choice`, `tabs`, `tree`, `menu-button`, `dropdown`, `checkbox`, `switch`, `list-box` |
 | **Layout** | `column`, `row`, `grid`, `stack`, `padding`, `sized`, `panel`, `center`, `stage`, `pressable` |
-| **Scrolling & workspaces** | `scroll`, `lazy-list`, `split`, `dock`, `app-pane`, `inspector-pane`, `design-surface` |
+| **Scrolling & workspaces** | `scroll`, `lazy-list`, `split`, `dock`, `app-pane`, `design-surface` |
 | **Overlays & system** | `context-menu`, `popover`, `dialog`, `scrim`, `toast`, `open-file-dialog`, `save-file-dialog` |
 | **Custom drawing** | `canvas` |
 
@@ -188,10 +188,7 @@ The first design system loaded sets the default look; override it with `(bolt:se
   (bolt:button "Dive" :id :dive))
 ```
 
-Explore colours, typography, spacing, and WCAG contrast live in the Theme designer (`apps/theme-designer/`), or see [Themes](docs/reference.md#themes) and [Styles](docs/reference.md#styles).
-
-![Theme designer showing HSL seed controls, typography settings, and live preview](docs/images/theme-designer.png)
-*The standalone Theme designer (`almighty-bolt-theme-designer:open-designer`).*
+Explore colours, typography, spacing, and WCAG contrast live in the Theme designer inside [`almighty-bolt-studio`](https://github.com/killianarts/almighty-bolt-studio) (`(almighty-bolt-studio/theme-designer:open-designer)`), or see [Themes](docs/reference.md#themes) and [Styles](docs/reference.md#styles).
 
 ### Views & the GUI designer
 
@@ -207,10 +204,7 @@ A **view** is a visual layout saved as a Lisp file (`(bolt:define-view login (:c
               :on-press (sign-in name password)))))
 ```
 
-Mismatched IDs, widget kinds, or options are caught at compile time, and saving a view in the GUI designer updates open windows immediately without recompiling your app code. See [Views](docs/reference.md#views) and [`examples/sign-in/`](examples/sign-in/).
-
-![GUI designer showing widget palette, sign-in canvas with selected button, property inspector, and wiring snippet](docs/images/gui-designer.png)
-*The standalone GUI designer (`almighty-bolt-gui-designer:open-designer`).*
+Mismatched IDs, widget kinds, or options are caught at compile time, and saving a view in the GUI designer (in [`almighty-bolt-studio`](https://github.com/killianarts/almighty-bolt-studio)) updates open windows immediately without recompiling your app code. See [Views](docs/reference.md#views) and [`examples/sign-in/`](examples/sign-in/).
 
 ### Canvas
 
@@ -250,10 +244,7 @@ Anything on your machine that can reach that port can operate the app, so leave 
 | Visual views (`define-view`) & custom theme (`:flight-manual`) | [`examples/sign-in/`](examples/sign-in/) | `(asdf:load-system "almighty-bolt-examples/sign-in")` then `(bolt:open-app 'almighty-bolt-examples/sign-in:make-login)` |
 | Classic 7GUIs tasks (incl. `canvas` Cells & Circles) | [`examples/7guis/`](examples/7guis/) | `make 7guis TASK=cells` (or `counter`, `temperature`, `flight`, `timer`, `crud`, `circles`) |
 | Stress apps (dashboard, 1M-row list, IME editor) | [`bench/stress/`](bench/stress/) | `make 7guis TASK=rows` (or `dashboard`, `editor`) |
-| Theme designer | [`apps/theme-designer/`](apps/theme-designer/) | Load `almighty-bolt-theme-designer` + a design system, then `(almighty-bolt-theme-designer:open-designer)` |
-| GUI designer | [`apps/gui-designer/`](apps/gui-designer/) | Load `almighty-bolt-gui-designer` + a design system, then `(almighty-bolt-gui-designer:open-designer)` |
-| Combined Studio workspace (Design / Wire / Debug / Theme) | [`almighty-bolt-studio`](https://github.com/killianarts/almighty-bolt-studio) | Separate repository; see its README |
-| Live Emacs / Sly bridge | [`emacs/almighty-bolt.el`](emacs/almighty-bolt.el) | Load `almighty-bolt/emacs` in Lisp and enable `almighty-bolt-bridge-mode` in Emacs |
+| Studio workspace (Designers, Inspector, Emacs bridge) | [`almighty-bolt-studio`](https://github.com/killianarts/almighty-bolt-studio) | Separate repository; see its README |
 
 ## Documentation, testing & roadmap
 
@@ -267,7 +258,7 @@ Anything on your machine that can reach that port can operate the app, so leave 
 
 ```sh
 make test    # compiles cleanly with no warnings and runs headless integration/E2E tests
-make smoke   # opens live windows: REPL, hot reload, run-app, multi-window, accessibility, Emacs bridge
+make smoke   # opens live windows: REPL, hot reload, run-app, multi-window, accessibility
 ```
 
 almighty-bolt is released under the [MIT license](LICENSE).

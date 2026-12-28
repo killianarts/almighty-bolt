@@ -6,11 +6,6 @@
                     (#:style #:almighty-bolt/ui/style)
                     (#:views #:almighty-bolt/ui/views)
                     (#:immediate #:almighty-bolt/ui/immediate)
-                    (#:ui #:almighty-bolt/ui/ui)
-                    (#:inspection #:almighty-bolt/ui/inspection)
-                    (#:inspector #:almighty-bolt/ui/inspector)
-                    (#:m #:almighty-bolt/machine)
-                    (#:host-session #:almighty-bolt/machine/host-session)
                     (#:sources #:almighty-bolt/sources))
   (:export #:make-app-instance
            #:run-app
@@ -38,18 +33,16 @@
 
 (defvar *development* nil
   "True while the app is being developed: opened by OPEN-APP, or by RUN-APP with :HOT or
-:WATCH-SYSTEMS. Then the windows it opens are made again when code is compiled, as its own is, and
-the tools for developing it can be opened. Never true in an app that is delivered (RUN-APP alone).")
+:WATCH-SYSTEMS. Then the windows it opens are made again when code is compiled, as its own is.
+Never true in an app that is delivered (RUN-APP alone).")
 
 (defun make-app-instance (constructor)
   "Call CONSTRUCTOR, a function or the name of one, and make what the host runs from the function
 that describes the screen that it returns. It is an error if there is no theme for a window to be in
-(THEME:NO-WINDOW-THEME). While the app is developed (*DEVELOPMENT*), its window can
-open the inspector."
+(THEME:NO-WINDOW-THEME)."
   (let ((instance (immediate:make-immediate-app (funcall constructor))))
     ;; With no design system loaded, say so here, and not in every frame of an empty window.
     (theme:window-theme :light)
-    (setf (immediate:immediate-app-tools instance) *development*)
     instance))
 
 (defun placement (top left bottom right beside side gap)
@@ -181,56 +174,3 @@ was opened with hot reload, rebuild its app from its initial values."
             (host:reload-host host rebuild)
             (host:request-host-frame host))))
     nil))
-
-;;; --- the inspector ---
-;;;
-;;; Command-Option-I in the window of an app that is developed opens the inspector (inspector.lisp)
-;;; in a window of its own, which belongs to the app's window and closes with it; the keys again, in
-;;; the app's window, close it. What it asks to be done to the app is done on a thread of its own,
-;;; through a session on the app's window, as an agent's would be. When it closes, what it asked of
-;;; the app's window (a pick, an outline) goes with it.
-
-(defvar *inspectors* '()
-  "The inspectors' hosts that are open, each with the host of the window it looks at: (app . inspector).")
-
-(defun act-on (host)
-  "What the inspector of HOST's window does with an action it asks for: do it after the frame, on a
-thread of its own, through a session on the window, and report what went wrong on the windows'
-thread."
-  (lambda (action report)
-    (sb-thread:make-thread
-     (lambda ()
-       (let ((message (handler-case (m:perform-actions (host-session:host-session host) (list action))
-                        (error (condition) (princ-to-string condition)))))
-         (when message
-           (host:run-on-ui-thread host:*platform* (lambda () (funcall report message))))))
-     :name "inspector action")))
-
-(defun toggle-inspector (instance)
-  "Open the inspector of the window whose app is INSTANCE, or close it if it is open. Called on the
-main thread, in that window's frame."
-  (setf *inspectors* (remove-if-not (lambda (pair) (host:host-open-p (cdr pair))) *inspectors*))
-  (let ((host (find instance (host:open-hosts) :key #'host:host-app)))
-    (when host
-      (let ((open (cdr (assoc host *inspectors*))))
-        (if open
-            (host:close-host-window open)
-            (let* ((closed nil)
-                   (inspector
-                    (host:open-host (immediate:make-immediate-app
-                                        ;; A frame of the inspector's window may come after it has
-                                        ;; closed; it must not put its pick in the app's ui again.
-                                        (inspector:make-inspector (lambda () (and (not closed) (host:host-open-p host)
-                                                                                  (host:host-app host)))
-                                                                  (act-on host)))
-                                  :title "Inspector" :width 360 :height 600 :main nil :owner host
-                                  :placement (list :beside host :side :right))))
-              (setf (host:host-on-close inspector)
-                    (lambda ()
-                      (setf closed t)
-                      (when (host:host-open-p host)
-                        (setf (ui:ui-inspection (immediate:immediate-app-ui (host:host-app host))) nil)
-                        (host:request-host-frame host))))
-              (push (cons host inspector) *inspectors*)))))))
-
-(setf inspection:*inspector-opener* #'toggle-inspector)

@@ -186,15 +186,13 @@
                  (:file "paint")
                  (:file "immediate")
                  (:file "app-pane")
-                 (:file "semantics")
-                 (:file "inspector")))
+                 (:file "semantics")))
                ;; How a program or an agent looks at an app and works it.
                (:module "machine"
                 :serial t
                 :components
                 ((:file "png")
                  (:file "protocol")
-                 (:file "inspector-pane")
                  (:file "host-session")))
                ;; How an app is started, and the face of the library.
                (:file "app")
@@ -206,12 +204,6 @@
   :depends-on ("almighty-bolt" "com.inuoe.jzon" "sb-bsd-sockets")
   :pathname "src/machine"
   :components ((:file "mcp")))
-
-(defsystem "almighty-bolt/emacs"
-  :description "The image's side of the bridge to Emacs (emacs/almighty-bolt.el): the studio and a buffer kept in step through the running Lisp, over Sly. Opt-in; nothing happens until Emacs asks."
-  :depends-on ("almighty-bolt" "sb-introspect")
-  :pathname "src/emacs"
-  :components ((:file "bridge")))
 
 (defsystem "almighty-bolt/test-support"
   :description "What the tests of apps and design systems share: a context with text that is easy to count, an app shown in it and worked, and what every style has to do"
@@ -228,12 +220,11 @@
   ;; cl-unicode) generates its source files with it on first load, and vend
   ;; only finds it if some system names it.
   :depends-on ("almighty-bolt" "almighty-bolt/test-support" "almighty-bolt-almighty" "almighty-bolt-examples"
-               "almighty-bolt/emacs" "lisp-unit2" "flexi-streams" "sb-introspect")
+               "lisp-unit2" "flexi-streams" "sb-introspect")
   :components ((:module "t"
                 :serial t
                 :components
                 ((:file "app")
-                 (:file "emacs")
                  (:module "ui"
                   :serial t
                   :components
@@ -267,7 +258,6 @@
                     (let* ((results
                              (loop :for package :in '(:almighty-bolt/t/app
                                                       :almighty-bolt/t/ui/widgets
-                                                      :almighty-bolt/t/emacs
                                                       #+darwin :almighty-bolt/t/platform/macos/objc
                                                       #+darwin :almighty-bolt/t/platform/macos/image
                                                       #+darwin :almighty-bolt/t/platform/macos/text-input

@@ -16,7 +16,6 @@
   (:export #:immediate-app
            #:make-immediate-app
            #:immediate-app-ui
-           #:immediate-app-tools
            #:immediate-app-failure
            #:immediate-app-tree
            #:immediate-app-tree-frame
@@ -42,8 +41,6 @@
    (app :initarg :app :reader app)
    ;; True if events were left in the queue by the last frame.
    (more-input :initform nil :accessor more-input)
-   ;; True if the tools for developing the app (the inspector) can be opened from its window.
-   (tools :initform nil :accessor immediate-app-tools)
    ;; What the last frame's error said, while frames fail, so that it is reported once.
    (failure :initform nil :accessor immediate-app-failure)
    ;; The semantic tree last asked for in a frame that did not fail, and what that frame was (its
@@ -627,7 +624,7 @@ error over it (SHOW-FAILURE), and the window goes on: the next frame is made as 
     (when (<= (core:context-build-number context) 1)
       (setf (more-input instance) (ui:begin-frame-input ui))
       (move-focus ui)
-      (setf inspected (inspection:inspection-take-input ui (and (immediate-app-tools instance) instance))))
+      (setf inspected (inspection:inspection-take-input ui)))
     (core:with-phase (context core:+phase-update+)
       (ui:begin-build ui context)
       ;; What the inspector took before the build is input this frame took (BEGIN-BUILD forgets it).

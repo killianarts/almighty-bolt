@@ -1,7 +1,7 @@
 ;;;; The headless tests, as make test runs them, on any system SBCL runs on (macOS, and Windows,
 ;;;; which has no make): the project compiled from nothing without a warning
-;;;; (scripts/compile-clean.lisp), the library with no design system (scripts/alone.lisp), each test
-;;;; system in a Lisp of its own, and the Emacs side of the bridge if there is an emacs. Run it from the project's directory:
+;;;; (scripts/compile-clean.lisp), the library with no design system (scripts/alone.lisp), and each
+;;;; test system in a Lisp of its own. Run it from the project's directory:
 ;;;;
 ;;;;   sbcl --noinform --non-interactive --no-sysinit --no-userinit --load scripts/test.lisp
 ;;;;
@@ -18,9 +18,7 @@
 (defparameter *systems*
   '("almighty-bolt"
     "almighty-bolt-7guis/acceptance"
-    "almighty-bolt-stress/acceptance"
-    "almighty-bolt-theme-designer"
-    "almighty-bolt-gui-designer")
+    "almighty-bolt-stress/acceptance")
   "The systems whose tests are run, in order, each in a Lisp of its own.")
 
 (defun lisp (&rest arguments)
@@ -59,13 +57,7 @@ skipped."
   (append (list (list "compile-clean" (lisp "--load" "scripts/compile-clean.lisp"))
                 (list "the library alone" (lisp "--load" "scripts/alone.lisp")))
           (loop :for system :in *systems*
-                :collect (list system (test-system-command system)))
-          (list (list "emacs"
-                      (let ((emacs (on-path "emacs")))
-                        (if emacs
-                            (list (namestring emacs) "--batch" "-Q" "-L" "emacs"
-                                  "-l" "emacs/almighty-bolt-tests.el" "-f" "ert-run-tests-batch-and-exit")
-                            "there is no emacs on the PATH"))))))
+                :collect (list system (test-system-command system)))))
 
 (defun main ()
   (let ((results

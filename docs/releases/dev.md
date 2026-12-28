@@ -75,3 +75,14 @@ What to do, and why the change was made.
 
 These features have reached the end of their deprecation cycle. See the
 [X.(Y-2) release notes](X.(Y-2).md) for how to migrate.
+
+### Studio tooling moved to almighty-bolt-studio
+
+The GUI designer (`apps/gui-designer`), the theme designer (`apps/theme-designer`), the Emacs bridge
+(`src/emacs`, `emacs/`, renamed to `almighty-bolt-studio`), and the live inspector (`inspector-pane`
+and its UI) have moved into the `almighty-bolt-studio` repository and are folded directly into the
+`almighty-bolt-studio` ASDF system. Open either designer from the studio with
+`(almighty-bolt-studio/gui-designer/designer:open-designer)` or
+`(almighty-bolt-studio/theme-designer:open-designer)`. `make emacs-test` and `make emacs-smoke` are
+targets there. The standalone Command-Option-I / Control-Shift-I inspector window has been dropped,
+while the core picking and outline hooks (`src/ui/inspection.lisp`) stay in the library.
