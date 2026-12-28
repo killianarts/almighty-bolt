@@ -42,47 +42,14 @@ Links to reference documentation: [`symbol`](../reference/page.md#symbol).
 
 #### Rendering
 
-- Themes support a new `:style` setting (`+widget-styles+`: `:default`, `:aqua`, `:system-6`,
-  `:genera`, `:almighty`, or `:studio`, read with `theme-style`), including built-in `:aqua`, `:system-6`,
-  `:genera`, `:almighty`, `:studio`, and `:studio-paper` themes. `:aqua` renders every built-in widget in a
-  classic Mac OS X Aqua look (pinstripes, glossy gel capsules, pearl buttons, blue-capped pop-up buttons, sunken wells with blue focus
-  halos, diagonal-band progress bars, zebra-striped list boxes, and Aqua scrollbars). `:system-6`
-  renders them in classic Macintosh System 6 1-bit QuickDraw style (checkerboard stipples, hard
-  offset shadows, double-ringed default buttons, X checkboxes, inverted selections, folder tabs,
-  double-bordered modal dialogs, arrow-capped scrollbars, and Geneva/Monaco typography).
-  `:genera` renders them in Symbolics Genera Dynamic Windows style (square corners
-  on everything, light and shaded faces on whatever can be pressed or dragged, which stand over a
-  shadow and sink when pressed, double-hairline frames round menus and dialogs, corner L-bracket focus indicators, diamond radio buttons,
-  inset-square checkboxes, hollow block cursors, wide scrollbars with a gripped thumb, shade at an
-  edge that what scrolls goes on past, and Times/Courier typography).
-  `:almighty` is `:genera` with light, glossy, square faces on whatever can be pressed or dragged: a button looks raised or pressed by its light and shade alone, with no shadow
-  on the page, and its words go down with it; menus and the chosen row of a menu are glossy too, and
-  text fields are flat, with a shade inside their top and left edges, and a plain bar for a caret;
-  what has the keyboard has one thin line round it. It takes a color:
-  `(define-theme :my-almighty (:base :almighty) :accent "#1f6fd0")` has blue primary buttons, chosen
-  rows, ticks and switches. `:almighty-lisp` is the same style in the colors of almighty-lisp: a blue page,
-  navy fields, pale blue faces with navy words, yellow for what is primary or chosen, and cyan for what is
-  under the pointer, held or has the keyboard. It has colors that cannot be worked out from a theme's
-  `:text` and `:panel`, and names them in its `:extra`; your own themes in this style
-  [can too](../reference.md#the-extra-colors-of-almighty). They are not worked out from the seeds, so a theme
-  based on `:almighty-lisp` that changes `:accent` must also change the face colors. `:almighty-dark` is the
-  style in the dark: a page that is nearly black, glossy gray faces with light words, and pale faces with dark
-  words for what is primary or chosen. It is a theme to choose, not what the system's dark appearance
-  gives, which is still `:dark`. A theme of your own can do the same with a light `:face-text`: its faces then
-  have less light on them, and the words on primary and chosen faces are its `:button-text`. New `:face-small`
-  colors are for handles a few points wide. `:studio` draws them as the studio drew its own up to 0.3
-  (hairline edges, small corners, inverted selections, line sliders, underlined tabs, and
-  red-edged invalid fields), dark in the `:studio` theme and light in `:studio-paper`.
-  [`push-rounded-gradient`](../reference.md#canvas) draws vertical rounded-rectangle gradients on
+- What the widgets look like is now a **style**, a CLOS object with a method for each thing there is to
+  draw, and a theme says which with `:style`. `(define-style my-look-style (some-style))` makes one from
+  another, and a plain `defmethod` of a `paint-` function shows in the open windows at once. The library
+  has the functions and no style; [design systems](#design-systems-are-projects-of-their-own) have the
+  styles. See [Styles](../reference.md#styles).
+- [`push-rounded-gradient`](../reference.md#canvas) draws vertical rounded-rectangle gradients on
   both Metal and Direct3D 11.
-- A pure-CLOS Look-and-Feel Styling Protocol (`define-style`, `register-style`, `find-style`,
-  `style-names`, `invalidate-styles`, `style-metric`, `with-alpha`, built-in classes
-  `default-style` / `aqua-style` / `system-6-style` / `genera-style` / `almighty-style` /
-  `studio-style`, and the
-  `paint-*` chrome generic functions taking `canvas`) separates invariant widget mechanics in
-  `paint.lisp` from visual chrome methods. `:default`, `:aqua`, `:system-6`, `:genera`,
-  `:almighty`, and `:studio` all run on it, and every hook uses `style-generic-function`, so plain `defmethod`
-  edits invalidate cached frames and repaint open windows automatically.
+- [`app-pane`](../reference.md#containers) takes `:theme`, what the app in it is drawn in.
 - The scrollbar of a [`scroll`, a `lazy-list`](../reference.md#containers) and a `list-box` can be
   dragged by its thumb, in every style, and a press on its track moves by a windowful. The bar of a
   long menu is still only a mark of the place. A style that draws its own bar says where the thumb can
@@ -108,8 +75,8 @@ Links to reference documentation: [`symbol`](../reference/page.md#symbol).
 - Unified procedural fill pattern primitive `push-pattern` (`+fill-patterns+`: `:pinstripe`,
   `:diagonal-stripe`, `:checkerboard`, `:dots`, and `:crosshatch`) on both Metal and Direct3D 11,
   9-slice scalable image chrome (`make-nine-slice`, `nine-slice-p`, `push-nine-slice`,
-  `context-push-nine-slice`), and declarative chrome tokens in `define-theme` (`:border-width`,
-  `:shadow-style`, `:focus-style`, `:caret-style`, `:surface-pattern`) editable in Theme Designer.
+  `context-push-nine-slice`), and theme settings that a style may draw by (`:border-width`,
+  `:shadow-style`, `:focus-style`, `:caret-style`, `:surface-pattern`), editable in the theme designer.
 - The words of a [`tree`](../reference.md#widgets)'s selected row are in the theme's button text
   colour, as a list box's are, so they can be read where the row is as dark (or as light) as the
   text. A tree with `:row` still draws its own. So are the words given no `:color` in a
@@ -125,8 +92,8 @@ Links to reference documentation: [`symbol`](../reference/page.md#symbol).
 #### Layout
 
 - What is stretched across a [`scroll`](../reference.md#containers) or a `lazy-list` no longer
-  goes under its bar: while not all of it shows, it is laid out 12 points narrower, and the bar is
-  beside it. Turning a scroll lays it out once, and does not break its text into lines again.
+  goes under its bar: while not all of it shows, it is laid out narrower by the room the bar
+  needs, and the bar is beside it. Turning a scroll lays it out once, and does not break its text into lines again.
 
 #### Input
 
@@ -138,6 +105,47 @@ Links to reference documentation: [`symbol`](../reference/page.md#symbol).
 
 ## Backwards incompatible changes in X.Y
 
+### Design systems are projects of their own
+
+The themes `:dark` and `:light` are gone, and the flat look with them: the library now has the
+machinery of themes and styles and no look of its own. Load a design system with it, or a window has
+nothing to be drawn in, and opening one is an error that says so.
+
+| System | Themes |
+|---|---|
+| [`almighty-bolt-almighty`](https://github.com/killianarts/almighty-bolt-almighty) | `:almighty`, `:almighty-lisp`, `:almighty-dark` |
+| [`almighty-bolt-aqua`](https://github.com/killianarts/almighty-bolt-aqua) | `:aqua` |
+| [`almighty-bolt-system-6`](https://github.com/killianarts/almighty-bolt-system-6) | `:system-6` |
+| [`almighty-bolt-genera`](https://github.com/killianarts/almighty-bolt-genera) | `:genera` |
+| [`almighty-bolt-prototype`](https://github.com/killianarts/almighty-bolt-prototype) | `:prototype`, `:prototype-paper` |
+
+Before:
+
+```lisp
+(asdf:defsystem "my-app" :depends-on ("almighty-bolt") ...)
+
+(bolt:define-theme :sea () :accent "#20a090")
+(bolt:with-theme (:dark) ...)
+```
+
+After:
+
+```lisp
+(asdf:defsystem "my-app" :depends-on ("almighty-bolt" "almighty-bolt-almighty") ...)
+
+(bolt:define-theme :sea (:base :almighty) :accent "#20a090")
+(bolt:with-theme (:almighty-dark) ...)
+```
+
+- The first design system loaded gives windows their themes, light and dark as the system is.
+  [`set-window-themes`](../reference.md#themes) says otherwise, and `window-theme` says which they are.
+- `define-theme` and `make-theme` start from nothing unless they are given a `:base`. Such a theme has
+  to give `:background`, `:text`, `:accent` and `:style`.
+- `app-pane`'s `:appearance` is `:light` or `:dark` only. To draw the app in it in a theme, give
+  `:theme`.
+- Widgets have the sizes of the design system's theme: a list box's rows are 21 points tall in
+  `:almighty`, where they were 24.
+
 ### The studio is a tool of its own
 
 The studio is no longer in `apps/studio`: it has a repository of its own, `almighty-bolt-studio`, with
@@ -145,7 +153,7 @@ its tests, its screenshots and its plan. The system is still `almighty-bolt-stud
 `(almighty-bolt-studio:open-studio)`; load that repository's `load.lisp`. `make studio-shots` and
 `make studio-smoke` are `make shots` and `make smoke` there. The GUI designer, the theme designer and
 the [bridge to Emacs](../reference.md#the-studio-and-emacs) are still here. The studio is now drawn in
-the `:almighty` theme; its look up to 0.3 is the `:studio` and `:studio-paper` themes.
+the `:almighty` theme; its look up to 0.3 is the design system `almighty-bolt-prototype`.
 
 A tool that shows the GUI designer's parts can give the color of the dot that says the code fits the
 view: `almighty-bolt-gui-designer:*ok-color*`.

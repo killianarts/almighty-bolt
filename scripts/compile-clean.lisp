@@ -23,6 +23,10 @@
      ,@(loop :for directory :in '("src" "t" "examples" "bench" "apps")
              :collect `((,(format nil "~a~a/" root directory) :**/ :*.*.*)
                         (,(format nil "~a~a/" *cache* directory) :**/ :*.*.*)))
+     ;; The design system that the tests and the examples are drawn in is compiled on the library as it is
+     ;; now, so it goes where the library goes.
+     ((,(namestring (truename "vendored/almighty-bolt-almighty/")) :**/ :*.*.*)
+      (,(format nil "~aalmighty/" *cache*) :**/ :*.*.*))
      :inherit-configuration)))
 
 (defvar *complaints* '())

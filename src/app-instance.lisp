@@ -72,6 +72,7 @@
            #:context-choose-file
            #:context-file-chooser
            #:context-appearance
+           #:context-theme
            #:context-cursor
            #:context-window
            #:+cursors+))
@@ -247,6 +248,9 @@ within the frame. REQUESTER is what REQUEST-FRAME calls; the host replaces it."
   ;; the app draws in a theme of its own. The host of a window keeps it as the system's; a context
   ;; with no window is :dark unless a test sets it.
   (appearance :dark :type (member :dark :light))
+  ;; The theme, or the name of one, that an app with none of its own is drawn in, in place of the one
+  ;; windows have for the appearance; or NIL. An app in a pane is given one.
+  (theme nil)
   ;; The shape the pointer has over the window, one of +CURSORS+, as the last frame said; the host of
   ;; a window shows it.
   (cursor :arrow :type keyword)

@@ -264,7 +264,7 @@
     (assert-eql 34 g)
     (assert-eql 56 b)
     (assert-eql 78 a))
-  (let* ((base (bolt:make-theme :base :dark :extra '(:warning "#f5a623")))
+  (let* ((base (bolt:make-theme :base :almighty :extra '(:warning "#f5a623")))
          (child (bolt:make-theme :base base :extra '(:success "#22cc88"))))
     (assert-eql (bolt:parse-color "#f5a623") (bolt:theme-color :warning base))
     (assert-eql (bolt:parse-color "#f5a623") (bolt:theme-color :warning child))

@@ -1,7 +1,7 @@
 ;;;; The headless tests, as make test runs them, on any system SBCL runs on (macOS, and Windows,
 ;;;; which has no make): the project compiled from nothing without a warning
-;;;; (scripts/compile-clean.lisp), each test system in a Lisp of its own, and the Emacs side of the
-;;;; bridge if there is an emacs. Run it from the project's directory:
+;;;; (scripts/compile-clean.lisp), the library with no design system (scripts/alone.lisp), each test
+;;;; system in a Lisp of its own, and the Emacs side of the bridge if there is an emacs. Run it from the project's directory:
 ;;;;
 ;;;;   sbcl --noinform --non-interactive --no-sysinit --no-userinit --load scripts/test.lisp
 ;;;;
@@ -56,7 +56,8 @@ return its exit code."
 (defun steps ()
   "The steps, each a list of its name and either the command it runs or a string saying why it is
 skipped."
-  (append (list (list "compile-clean" (lisp "--load" "scripts/compile-clean.lisp")))
+  (append (list (list "compile-clean" (lisp "--load" "scripts/compile-clean.lisp"))
+                (list "the library alone" (lisp "--load" "scripts/alone.lisp")))
           (loop :for system :in *systems*
                 :collect (list system (test-system-command system)))
           (list (list "emacs"

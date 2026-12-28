@@ -6,8 +6,8 @@ memory efficiency. Building and understanding interfaces is far easier than in
 other frameworks like McClim, Flutter, GPUI, React, etc.
 
 **Status:** 0.3. macOS (Apple silicon is what it is tested on) and Windows 11
-on ARM64 and x64; SBCL only. Dark and light
-themes that follow the system, and themes of your own. Has an MCP interface.
+on ARM64 and x64; SBCL only. Design systems to choose from, dark and light
+as the system is, and themes of your own. Has an MCP interface.
 Linux support is planned.
 
 ```lisp
@@ -31,6 +31,10 @@ Linux support is planned.
 `open-app` opens the window and gives you the REPL back. Change a label, press
 C-c C-c on `make-counter`, and the window changes in about half a second with
 the count where it was.
+
+The library draws nothing by itself: what the window looks like is a
+[design system](#design-systems) that is loaded with it, such as
+`almighty-bolt-almighty`.
 
 `bolt` is a local nickname, so none of the library's names are imported into
 your package. In code they take the prefix (`bolt:row`); the table of widgets
@@ -59,6 +63,9 @@ below lists them bare.
   Menus, popovers, dialogs, tooltips and toasts float above the screen, and the
   system's Open and Save panels choose files.
 
+- **Design systems.** What the widgets look like is a project of its own, loaded
+  with your app: Almighty, Aqua, System 6, Genera, Prototype, or yours.
+
 - **Canvas.** For drawing non-widget elements.
 
 - **Inspector.** While you develop an app, Command-Option-I (Control-Shift-I on Windows) in its window opens
@@ -76,7 +83,7 @@ on) and `vend`, the tool that fetches the Lisp dependencies into `vendored/`.
 ```sh
 git clone git@github.com:killianarts/almighty-bolt.git
 cd almighty-bolt
-make deps       # vend get
+make deps       # the Almighty design system beside it, and vend get
 make test       # compile without warnings, then the integration and end-to-end tests
 make smoke      # opens windows: the REPL check, the hot reload check, run-app, more than one window
 ```
@@ -84,7 +91,8 @@ make smoke      # opens windows: the REPL check, the hot reload check, run-app, 
 On Windows you need Windows 11 (ARM64 or x64), SBCL from sbcl.org (2.6.4 for
 ARM64 and 2.6.11 for x64 are what it is tested with) and the same `vendored/`:
 `vend` has not been tried on Windows, so fetch it with `make deps` on a Mac or
-Linux and copy the tree over. There is no `make`; from the repository:
+Linux and copy the tree over; `vendored/almighty-bolt-almighty` can be a link to
+the checkout beside this one, and then put a copy of that in its place. There is no `make`; from the repository:
 
 ```sh
 sbcl --non-interactive --no-sysinit --no-userinit --load scripts/test.lisp
@@ -102,8 +110,11 @@ To use it from a Lisp, point ASDF at the repository (so that it finds
 (require :asdf)
 (asdf:initialize-source-registry
  '(:source-registry (:tree "/path/to/almighty-bolt/") :ignore-inherited-configuration))
-(asdf:load-system "almighty-bolt-examples")   ; or "almighty-bolt" alone
+(asdf:load-system "almighty-bolt-examples")
 ```
+
+In your own app's system, depend on the library and on a design system:
+`:depends-on ("almighty-bolt" "almighty-bolt-almighty")`.
 
 [docs/getting-started.md](docs/getting-started.md) takes you from here to a
 to-do list, with Emacs and Sly.
@@ -205,14 +216,36 @@ CPU; an animation asks for its next frame with `(bolt:ask-for-frame)`, and
 options of each, `:flex` and `:labelled-by` are in
 [docs/reference.md](docs/reference.md#widgets).
 
+## Design systems
+
+A design system has a style, which draws every widget, and themes in it. Each is
+a project of its own; put it where ASDF finds it, and load it with your app:
+
+- [`almighty-bolt-almighty`](https://github.com/killianarts/almighty-bolt-almighty): glossy, square faces
+  on whatever can be pressed, in a light theme, a dark one, and Almighty Lisp's
+  blue and yellow. It is the one the library's own examples and tools use, and
+  `make deps` puts it in `vendored/`.
+- [`almighty-bolt-aqua`](https://github.com/killianarts/almighty-bolt-aqua): Mac OS X's first look,
+  pinstripes and gel.
+- [`almighty-bolt-system-6`](https://github.com/killianarts/almighty-bolt-system-6): the Macintosh in
+  one bit to a pixel.
+- [`almighty-bolt-genera`](https://github.com/killianarts/almighty-bolt-genera): the windows of a
+  Symbolics Lisp Machine.
+- [`almighty-bolt-prototype`](https://github.com/killianarts/almighty-bolt-prototype): flat black and
+  white, dark or light, with hairline edges.
+
+The first one loaded is what windows are drawn in, and
+`(bolt:set-window-themes :light :aqua :dark :almighty-dark)` says otherwise. To
+make one, see [Styles](docs/reference.md#styles).
+
 ## Themes
 
-A window is dark or light as the system is. A theme of your own is a few
-colours, the rest worked out from them; it can be the whole window's or one
+A theme of your own is a design system's with some of it changed: a few
+colours, the rest worked out from them. It can be the whole window's or one
 part's:
 
 ```lisp
-(bolt:define-theme :sea () :accent "#20a090")
+(bolt:define-theme :sea (:base :almighty) :accent "#20a090")
 
 (bolt:with-theme (:sea)
   (bolt:button "Dive" :id :dive))
@@ -306,15 +339,16 @@ windows, the theme designer and the GUI designer are already implemented.)
   colour worked out from them, see every kind of widget in it as you do,
   check that its text is readable, undo and redo, and save it as a
   `define-theme` form:
-  `(almighty-bolt-theme-designer:open-designer)` after loading the system
-  `almighty-bolt-theme-designer`.
+  `(almighty-bolt-theme-designer:open-designer)` after loading the systems
+  `almighty-bolt-theme-designer` and `almighty-bolt-almighty` (or another design
+  system).
 - [`apps/gui-designer/`](apps/gui-designer): the start of a GUI designer. A
   view made of labels, buttons, text fields, columns and rows is drawn as it
   will look; add widgets to it, select one in it or in its outline to change
   its id and options, undo and redo, and save it as a `define-view` file for an
   app to load and wire, which an open window shows at once:
-  `(almighty-bolt-gui-designer:open-designer)` after loading the system
-  `almighty-bolt-gui-designer`.
+  `(almighty-bolt-gui-designer:open-designer)` after loading the systems
+  `almighty-bolt-gui-designer` and `almighty-bolt-almighty` (or another).
 - `almighty-bolt-studio`, a repository of its own: the studio, the parts of the
   GUI designer and of the theme designer as panes of one window, with the app
   being made running in it.

@@ -1,4 +1,4 @@
-.PHONY: deps test compile-clean bench-null image bench-run bench-overhead bench-app bench-compile bench-report snapshots replay 7guis 7guis-smoke 7guis-repl-smoke 7guis-hot-smoke examples-smoke windows-smoke accessibility-smoke smoke clean
+.PHONY: deps third-party test compile-clean bench-null image bench-run bench-overhead bench-app bench-compile bench-report snapshots replay 7guis 7guis-smoke 7guis-repl-smoke 7guis-hot-smoke examples-smoke windows-smoke accessibility-smoke smoke clean
 
 # ASDF looks only in this tree (project and vendored/), never in ~/common-lisp/.
 SBCL = sbcl --noinform --non-interactive --no-sysinit --no-userinit
@@ -9,9 +9,21 @@ REGISTRY = --eval '(require :asdf)' \
 HEAP =
 SBCL_APP = sbcl $(HEAP) --noinform --disable-debugger --no-sysinit --no-userinit
 
+# What the library needs, and the design system that its examples, its designers and its tests are drawn
+# in, almighty-bolt-almighty: the checkout beside this one, if there is one, so that a change to it is
+# seen here at once, or else a clone. The design system comes first, as vend looks for every system that
+# is named here.
+deps:
+	mkdir -p vendored
+	@[ -e vendored/almighty-bolt-almighty ] || if [ -d ../almighty-bolt-almighty ]; \
+	then ln -s ../../almighty-bolt-almighty vendored/almighty-bolt-almighty; \
+	else git clone https://github.com/killianarts/almighty-bolt-almighty.git vendored/almighty-bolt-almighty; fi
+	$(MAKE) third-party
+
+# Only what others wrote. A design system's own make deps runs this, in the library it has fetched.
 # vend stops on float-features naming a system only DotCL needs (dotcl-float).
 # The converter guide's remedy is to take it out of the vendored .asd and go on.
-deps:
+third-party:
 	vend get || { sed -i '' 's/ (:feature :dotcl (:require :dotcl-float))//' vendored/float-features/float-features.asd && vend get; }
 
 # Integration and end-to-end tests, the only kind for now: the

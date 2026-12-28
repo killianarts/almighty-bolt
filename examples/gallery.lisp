@@ -1,14 +1,7 @@
 (defpackage #:almighty-bolt-examples/gallery
   (:use #:cl)
   (:local-nicknames (#:bolt #:almighty-bolt))
-  (:export #:make-gallery
-           #:make-aqua-gallery
-           #:make-system-6-gallery
-           #:make-genera-gallery
-           #:make-studio-gallery
-           #:make-almighty-gallery
-           #:make-almighty-lisp-gallery
-           #:make-almighty-dark-gallery))
+  (:export #:make-gallery))
 
 (in-package #:almighty-bolt-examples/gallery)
 
@@ -19,6 +12,9 @@
 ;;; that each call it shows is the one the library has.
 ;;;
 ;;;   (bolt:open-app 'make-gallery :title "Gallery" :width 960 :height 760)
+;;;
+;;; It can be shown in any theme that is loaded: load a design system, and its themes are in the dropdown at
+;;; the top.
 
 (defstruct (task (:constructor make-task (id text)))
   (id 0 :read-only t)
@@ -81,8 +77,9 @@ given by PIXEL, a function of its x and y from 0 to 1."
        (bolt:label ,title :id :title :size 18)
        ,@body)))
 
-(defparameter +gallery-themes+ '("System" "Dark" "Light" "Aqua" "System 6" "Genera" "Studio" "Studio paper"
-                                   "Almighty" "Almighty Lisp" "Almighty Dark"))
+(defun theme-words (name)
+  "The NAME of a theme as the gallery's dropdown says it: Almighty dark for :almighty-dark."
+  (substitute #\Space #\- (string-capitalize (string-downcase name) :end 1)))
 
 (defun note (text id &key live)
   "A line in a dimmer colour, for what a widget returned. LIVE is as for a label."
@@ -101,8 +98,10 @@ given by PIXEL, a function of its x and y from 0 to 1."
   (format nil "(defun greet (name)~%  \"Say hello to NAME.\"~%  (format t \"Hello, ~~a!~~%\" nam))~%~%(greet \"Ada\")")
   "The code the gallery's code view starts with, whose third line has a mistake in it.")
 
-(defun %make-gallery (initial-theme)
-  (bolt:session-let ((theme-choice initial-theme)
+(defun make-gallery (&optional theme)
+  "The widget gallery, in THEME, the name of one, or in the window's own if none is given. A dropdown at the
+top has every theme that is loaded."
+  (bolt:session-let ((theme-choice theme)
                    (presses 0)
                    (name "Ada")
                    (fruit-search "")
@@ -127,19 +126,9 @@ given by PIXEL, a function of its x and y from 0 to 1."
                    (asking nil)
                    (answer "Not asked yet."))
     (lambda ()
-      (let ((active-theme (case theme-choice
-                            (1 :dark)
-                            (2 :light)
-                            (3 :aqua)
-                            (4 :system-6)
-                            (5 :genera)
-                            (6 :studio)
-                            (7 :studio-paper)
-                            (8 :almighty)
-                            (9 :almighty-lisp)
-                            (10 :almighty-dark)
-                            (t (bolt:appearance)))))
-        (bolt:with-theme (active-theme)
+      ;; A theme that is defined while the gallery is open is in the list too.
+      (let ((themes (cons nil (bolt:theme-names))))
+        (bolt:with-theme ((or theme-choice (bolt:window-theme (bolt:appearance))))
           (bolt:stack (:id :gallery)
             (bolt:scroll (:id :page)
               (bolt:padding (:all 24)
@@ -149,9 +138,10 @@ given by PIXEL, a function of its x and y from 0 to 1."
                     (bolt:label "Theme" :id :gallery-theme-label)
                     ;; A dropdown, for there are more of them than there is room for side by side.
                     (multiple-value-bind (index changed)
-                        (bolt:dropdown +gallery-themes+ theme-choice :id :gallery-theme
-                                                                     :labelled-by :gallery-theme-label)
-                      (when changed (setf theme-choice index))))
+                        (bolt:dropdown (mapcar (lambda (name) (if name (theme-words name) "System")) themes)
+                                       (or (position theme-choice themes) 0)
+                                       :id :gallery-theme :labelled-by :gallery-theme-label)
+                      (when changed (setf theme-choice (nth index themes)))))
                   (bolt:paragraph "Every widget and container of almighty-bolt, each with what it gives back under it, and how it is called: its arguments and options, with their defaults. Every widget needs its :id. The calls can be selected and copied. The page is a scroll container; turn the wheel to see the rest."
                                   :id :intro :color :dim-text)
 
@@ -485,35 +475,3 @@ given by PIXEL, a function of its x and y from 0 to 1."
                 (bolt:paragraph "Press Close, or anywhere outside this panel." :id :dialog-text)
                 (when (bolt:button "Close" :id :close)
                   (setf overlay nil))))))))))))
-
-(defun make-gallery ()
-  "The widget gallery, following the system's appearance (with a switcher at the top)."
-  (%make-gallery 0))
-
-(defun make-aqua-gallery ()
-  "The widget gallery starting in the classic Mac OS X Aqua theme."
-  (%make-gallery 3))
-
-(defun make-system-6-gallery ()
-  "The widget gallery starting in the classic Macintosh System 6 theme."
-  (%make-gallery 4))
-
-(defun make-genera-gallery ()
-  "The widget gallery starting in the Symbolics Genera theme."
-  (%make-gallery 5))
-
-(defun make-studio-gallery ()
-  "The widget gallery starting in the studio's own look."
-  (%make-gallery 6))
-
-(defun make-almighty-gallery ()
-  "The widget gallery starting in the glossy Almighty theme."
-  (%make-gallery 8))
-
-(defun make-almighty-lisp-gallery ()
-  "The widget gallery starting in the glossy Almighty theme in the colors of almighty-lisp."
-  (%make-gallery 9))
-
-(defun make-almighty-dark-gallery ()
-  "The widget gallery starting in the glossy Almighty theme in the dark."
-  (%make-gallery 10))

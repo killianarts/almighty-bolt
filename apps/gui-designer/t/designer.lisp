@@ -130,7 +130,7 @@ event changed shows in it."
 
 (define-test the-pointer-and-the-selection-are-outlined ()
   (multiple-value-bind (screen session) (open-designer)
-    (let ((dark (bolt:find-theme :dark)))
+    (let ((dark (bolt:window-theme :dark)))
       (multiple-value-bind (x y w h) (core:lookup-target (screen-app screen) :forgot)
         (declare (ignore w))
         (flet ((edge () (color-at screen (+ x 1) (+ y (/ h 2))))
@@ -308,7 +308,7 @@ event changed shows in it."
   ;; One key and one frame: a window draws no more until something happens, so the outline must be
   ;; round the button as that frame lays it out, not as the frame before did.
   (multiple-value-bind (screen session) (open-designer)
-    (let ((ring (bolt:theme-setting (bolt:find-theme :dark) :ring)))
+    (let ((ring (bolt:theme-setting (bolt:window-theme :dark) :ring)))
       (m:click session :id :forgot :within :canvas)
       (m:click session :id :option-text :within :selection)
       (multiple-value-bind (x0 y0 w0) (core:lookup-target (screen-app screen) :forgot)

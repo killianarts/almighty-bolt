@@ -555,8 +555,19 @@ menu), turned to the other side or moved in where it would go out of the window.
                (ui:ui-last-scale ui) scale))))))
 
 (defun window-theme (context)
-  "The theme of a window whose app gives none: dark or light, as the system is."
-  (theme:find-theme (core:context-appearance context)))
+  "The theme of an app that gives none: the one its context was given, or windows' for how the system shows
+them (see THEME:SET-WINDOW-THEMES)."
+  (if (core:context-theme context)
+      (theme:find-theme (core:context-theme context))
+      (theme:window-theme (core:context-appearance context))))
+
+(defun plain-background (context)
+  "The color of the window's background: its theme's, or, if it has none, which can be what went wrong, a
+dark or a light gray."
+  (handler-case (theme:theme-background (window-theme context))
+    (error () (if (eq (core:context-appearance context) :dark)
+                  (core:pack-color 32 32 32)
+                  (core:pack-color 240 240 240)))))
 
 (defun one-line (condition)
   "What CONDITION says, on one line."
@@ -592,7 +603,7 @@ of things stay those of that frame, so the pointer finds what is shown."
     (core:replace-display-list list (ui:ui-last-list ui))
     ;; Before any frame has been drawn there is nothing to show but the window's background.
     (when (zerop (core:display-list-count list))
-      (core:push-rect list 0 0 width height (theme:theme-background (window-theme context))))
+      (core:push-rect list 0 0 width height (plain-background context)))
     ;; As much of the words as fits, on a dark red band.
     (loop :while (and (> (length text) 1)
                       (> (core:context-measure context font text) (- width 24)))

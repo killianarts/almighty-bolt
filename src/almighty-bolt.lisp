@@ -212,6 +212,9 @@
                 #:define-theme
                 #:find-theme
                 #:current-theme
+                #:no-window-theme
+                #:set-window-themes
+                #:window-theme
                 #:change-theme-setting
                 #:theme-names
                 #:theme-name
@@ -241,9 +244,9 @@
   (:import-from #:almighty-bolt/ui/style
                 #:widget-style
                 #:style-name
-                #:default-style
                 #:define-style
                 #:register-style
+                #:unregister-style
                 #:find-style
                 #:style-names
                 #:invalidate-styles
@@ -255,6 +258,7 @@
                 #:style-pressable-text
                 #:style-divider-color
                 #:scrollbar-thumb
+                #:+thumb-size+
                 #:paint-box-shadows
                 #:paint-box-border
                 #:paint-background
@@ -288,16 +292,6 @@
                 #:paint-divider
                 #:paint-tree-focus
                 #:paint-tree-row)
-  (:import-from #:almighty-bolt/ui/aqua
-                #:aqua-style)
-  (:import-from #:almighty-bolt/ui/system-6
-                #:system-6-style)
-  (:import-from #:almighty-bolt/ui/genera
-                #:genera-style)
-  (:import-from #:almighty-bolt/ui/almighty
-                #:almighty-style)
-  (:import-from #:almighty-bolt/ui/studio
-                #:studio-style)
   (:import-from #:almighty-bolt/ui/immediate
                 #:now
                 #:ask-for-frame
@@ -327,14 +321,14 @@
            #:nine-slice #:nine-slice-p #:make-nine-slice #:push-nine-slice #:context-push-nine-slice
            #:image-too-large #:image-too-large-width #:image-too-large-height #:image-too-large-size
            #:theme #:make-theme #:define-theme #:find-theme #:current-theme #:change-theme-setting
-           #:with-theme #:theme-names #:theme-name #:theme-setting #:theme-style #:theme-color #:theme-extra
+           #:no-window-theme #:set-window-themes #:window-theme #:with-theme #:theme-names #:theme-name #:theme-setting #:theme-style #:theme-color #:theme-extra
            #:theme-form #:spaced #:+theme-settings+ #:+theme-seeds+ #:+theme-colors+ #:+theme-sizes+ #:+widget-styles+
            #:+shadow-styles+ #:+focus-styles+ #:+caret-styles+ #:+surface-patterns+
            #:parse-color #:unpack-color #:color-hex #:mix-colors #:with-alpha #:contrast-ratio
-           #:widget-style #:style-name #:default-style #:aqua-style #:system-6-style #:genera-style #:almighty-style #:studio-style
-           #:define-style #:register-style
+           #:widget-style #:style-name
+           #:define-style #:register-style #:unregister-style
            #:find-style #:style-names #:invalidate-styles #:style-metric #:style-text-shift #:style-scrollbar-inset
-           #:style-scrollbar-track #:scrollbar-thumb #:style-button-text
+           #:style-scrollbar-track #:scrollbar-thumb #:+thumb-size+ #:style-button-text
            #:style-pressable-text #:style-divider-color
            #:paint-box-shadows #:paint-box-border
            #:paint-background #:paint-focus #:paint-caret

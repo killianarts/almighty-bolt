@@ -43,9 +43,12 @@ the tools for developing it can be opened. Never true in an app that is delivere
 
 (defun make-app-instance (constructor)
   "Call CONSTRUCTOR, a function or the name of one, and make what the host runs from the function
-that describes the screen that it returns. While the app is developed (*DEVELOPMENT*), its window can
+that describes the screen that it returns. It is an error if there is no theme for a window to be in
+(THEME:NO-WINDOW-THEME). While the app is developed (*DEVELOPMENT*), its window can
 open the inspector."
   (let ((instance (immediate:make-immediate-app (funcall constructor))))
+    ;; With no design system loaded, say so here, and not in every frame of an empty window.
+    (theme:window-theme :light)
     (setf (immediate:immediate-app-tools instance) *development*)
     instance))
 

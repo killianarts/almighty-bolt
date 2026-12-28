@@ -154,11 +154,6 @@
                  (:file "catalogue")
                  (:file "views")
                  (:file "layout")
-                 (:file "aqua")
-                 (:file "system-6")
-                 (:file "genera")
-                 (:file "almighty")
-                 (:file "studio")
                  (:file "paint")
                  (:file "immediate")
                  (:file "app-pane")
@@ -190,17 +185,20 @@
   :components ((:file "bridge")))
 
 (defsystem "almighty-bolt/test-support"
-  :description "What the tests of the apps share: a context with text that is easy to count"
-  :depends-on ("almighty-bolt")
+  :description "What the tests of apps and design systems share: a context with text that is easy to count, an app shown in it and worked, and what every style has to do"
+  :depends-on ("almighty-bolt" "lisp-unit2")
   :pathname "t/support"
-  :components ((:file "fake-context")))
+  :serial t
+  :components ((:file "fake-context")
+               (:file "screen")
+               (:file "style-checks")))
 
 (defsystem "almighty-bolt/tests"
   ;; Integration tests, against the real operating system, text engine and GPU.
   ;; flexi-streams is not used here. cl-unicode (lisp-unit2 -> cl-interpol ->
   ;; cl-unicode) generates its source files with it on first load, and vend
   ;; only finds it if some system names it.
-  :depends-on ("almighty-bolt" "almighty-bolt/test-support" "almighty-bolt-examples"
+  :depends-on ("almighty-bolt" "almighty-bolt/test-support" "almighty-bolt-almighty" "almighty-bolt-examples"
                "almighty-bolt/emacs" "lisp-unit2" "flexi-streams" "sb-introspect")
   :components ((:module "t"
                 :serial t

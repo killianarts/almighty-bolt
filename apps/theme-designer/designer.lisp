@@ -15,7 +15,7 @@
 (in-package #:almighty-bolt-theme-designer)
 
 ;;; A theme designer: the settings of a theme, and some of every kind of widget drawn in it, as they
-;;; are changed. A theme starts as one there is (the dark one, the light one, or one defined), picked
+;;; are changed. A theme starts as one there is (one of a design system that is loaded, or one defined), picked
 ;;; from the bar of themes; its three seeds (the background, the text and the accent) are picked by
 ;;; hue, saturation and lightness or typed as #rrggbb; its font, size, corners and spacing are typed;
 ;;; and any colour worked out from the seeds can be given instead. It says how readable the text is,
@@ -58,8 +58,21 @@
 
 ;;; --- the design ---
 
-(defparameter +bases+ '(:dark :light)
-  "The themes a design is made on: every other theme is one of them with some settings given.")
+(defun base-of (theme-name)
+  "The name of the theme that the one called THEME-NAME was made from, or NIL if from none."
+  (getf (third (bolt:theme-form (bolt:find-theme theme-name))) :base))
+
+(defun bases ()
+  "The names of the themes to start a design on, which is then a theme of its own: those that windows are
+drawn in, light first, and those that are made from no other, as a design system's are. Any other theme is
+one of these with some settings given, and picked, is what is designed."
+  (let ((names (bolt:theme-names)))
+    (remove-if-not (lambda (name) (member name names))
+                   (remove-duplicates
+                    (list* (bolt:theme-name (bolt:window-theme :light))
+                           (bolt:theme-name (bolt:window-theme :dark))
+                           (remove-if #'base-of names))
+                    :from-end t))))
 
 (defparameter +derived-settings+
   (remove-if (lambda (setting) (member setting bolt:+theme-seeds+)) bolt:+theme-colors+)
@@ -142,14 +155,16 @@ property list of settings given)."
         style spacing (copy-list overrides)))
 
 (defun design-of (theme-name)
-  "The design of the theme THEME-NAME, as DESIGN-COPY makes one, with the name NIL: its base (the
-dark or the light theme), its seeds, its type, style and size, and the other settings it gives."
+  "The design of the theme THEME-NAME, as DESIGN-COPY makes one, with the name NIL: its base (itself, if
+it is one of BASES), its seeds, its type, style and size, and the other settings it gives."
   (let* ((theme (bolt:find-theme theme-name))
          (form (bolt:theme-form theme))
-         (base (if (member theme-name +bases+)
+         (itself (member theme-name (bases)))
+         (base (if itself
                    theme-name
-                   (let ((given (getf (third form) :base)))
-                     (if (member given +bases+) given :dark))))
+                   (let ((given (base-of theme-name)))
+                     ;; Made from one that has no name, or that is not defined any more.
+                     (if (member given (bolt:theme-names)) given (first (bases))))))
          (base-theme (bolt:find-theme base)))
     (list nil base (editors-of theme)
           (remove-if (lambda (seed) (= (bolt:theme-setting theme seed)
@@ -158,7 +173,7 @@ dark or the light theme), its seeds, its type, style and size, and the other set
           (bolt:theme-setting theme :font-name) (bolt:theme-setting theme :font-size)
           (bolt:theme-setting theme :radius) (bolt:theme-setting theme :style)
           (spacing-percent theme)
-          (unless (member theme-name +bases+)
+          (unless itself
             (loop :for (key value) :on (cdddr form) :by #'cddr
                   :unless (or (member key bolt:+theme-seeds+) (member key +typed-settings+))
                     :collect key
@@ -188,11 +203,9 @@ package: its base under its name, and a setting to a line."
     (and number (<= low number high) number)))
 
 (defun shown-themes (hide)
-  "The names of the themes to pick from: the dark and the light first, then the others in order,
-leaving out those HIDE is true of."
-  (let ((names (remove-if hide (bolt:theme-names))))
-    (append (remove-if-not (lambda (base) (member base names)) +bases+)
-            (remove-if (lambda (name) (member name +bases+)) names))))
+  "The names of the themes to pick from: BASES first, then the others in order, leaving out those HIDE is
+true of."
+  (remove-if hide (remove-duplicates (append (bases) (bolt:theme-names)) :from-end t)))
 
 ;;; --- what a tool that shows the parts can change ---
 
@@ -344,16 +357,17 @@ that each draw one:
   keyboard, so that a text field undoes its own typing first;
 - :THEME, which draws nothing and returns the theme being made.
 MAKE-DESIGNER puts them in a window; the studio puts them in panes."
-  (let ((dark (bolt:find-theme :dark)))
+  (let* ((start (first (bases)))
+         (theme (bolt:find-theme start)))
     (bolt:session-let ((name "my-theme")
-                       (base :dark)
-                       (editors (editors-of :dark))
+                       (base start)
+                       (editors (editors-of start))
                        (changed '())
-                       (font-name (bolt:theme-setting dark :font-name))
-                       (font-size (bolt:theme-setting dark :font-size))
-                       (radius (bolt:theme-setting dark :radius))
-                       (style (bolt:theme-setting dark :style))
-                       (spacing (spacing-percent dark))
+                       (font-name (bolt:theme-setting theme :font-name))
+                       (font-size (bolt:theme-setting theme :font-size))
+                       (radius (bolt:theme-setting theme :radius))
+                       (style (bolt:theme-setting theme :style))
+                       (spacing (spacing-percent theme))
                        (overrides '())
                        ;; What is typed in a row's field, by its setting, while it is not a value.
                        (drafts (make-hash-table))
@@ -412,7 +426,7 @@ MAKE-DESIGNER puts them in a window; the studio puts them in panes."
                  (start-from (theme-name)
                    ;; The design of THEME-NAME; one of the bases keeps the name the design has.
                    (destructuring-bind (n b e c fn fs r st sp o) (design-of theme-name)
-                     (setf name (or n (if (member theme-name +bases+)
+                     (setf name (or n (if (member theme-name (bases))
                                           name
                                           (string-downcase (symbol-name theme-name))))
                            base b editors e changed c font-name fn font-size fs radius r style st

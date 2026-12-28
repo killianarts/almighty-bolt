@@ -1029,7 +1029,7 @@ longer has: then ask first (Save Anyway does it)."
                   (bolt:column (:gap 20)
                     (catalogue)
                     (outline-part))))))
-        (lambda (&key app (zoom 1) (mode :design) appearance title (sizes t) (back :background)
+        (lambda (&key app (zoom 1) (mode :design) theme title (sizes t) (back :background)
                       (margin 24) (top margin) caption shadow)
           (let ((running nil))
             ;; On BACK (NIL: on what is under it, the studio's backdrop), MARGIN in from its edges
@@ -1047,7 +1047,7 @@ longer has: then ask first (Save Anyway does it)."
                          ;; the view it is on, as in the view drawn alone.
                          (multiple-value-bind (instance picked widget drop)
                              (bolt:app-pane app :id :running :zoom zoom :flex 1 :mode mode
-                                                :appearance appearance
+                                                :theme theme
                                                 :selected (and live selected (list live selected))
                                                 :tag (selected-tag))
                            (setf running instance)

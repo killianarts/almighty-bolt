@@ -3,9 +3,9 @@
 ;;; The code that wires the views: what each widget shows and what a press does. What a view has
 ;;; that is not wired here (the heading, Remember me, Forgot?) is drawn as the view has it.
 
-;;; The app's theme, as the theme designer writes one: the dark theme on black, white text and a white
+;;; The app's theme, as the theme designer writes Almighty's dark theme on black, white text and a white
 ;;; accent, a grey panel, and smaller corners.
-(bolt:define-theme :flight-manual (:base :dark)
+(bolt:define-theme :flight-manual (:base :almighty-dark)
   :background "#000000"
   :text "#ffffff"
   :accent "#ffffff"

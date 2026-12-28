@@ -48,9 +48,9 @@
   (assert-true (d:frame-requested-p driver)))
 
 (defun fill-width (driver tile)
-  "The width of the second shape in the bar of TILE, which is what is filled."
-  (let ((shapes (d:shapes-in driver (m:tile-bar-id tile))))
-    (and (second shapes) (fourth (second shapes)))))
+  "The width of what is filled in the bar of TILE, the rectangle in it that is taller than the marks along
+its foot, or NIL if nothing is."
+  (fourth (find-if (lambda (shape) (> (fifth shape) 4)) (d:shapes-in driver (m:tile-bar-id tile)))))
 
 (d:define-acceptance a-bar-is-as-full-as-its-value :dashboard
   (let ((rows (sort (loop :for tile :below m:+tiles+

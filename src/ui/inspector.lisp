@@ -200,7 +200,7 @@ number. Signals an error that says what is wrong."
                                       (let ((*read-eval* nil)) (read-from-string words)))
                         (error () (error "~a takes a font, such as \"Mohave\" or (\"Mohave\" :weight ~
                                           500), and ~s does not read as one." (shown key) words)))))
-           (theme:resolve-face value :body (theme:find-theme :dark))
+           (theme:resolve-face value :body (theme:current-theme))
            value))
         (t (let ((number (number-in words)))
              (unless number

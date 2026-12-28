@@ -12,6 +12,7 @@
 ;;;; editor's forms do. It says "The windows check passed" when every check holds.
 
 (asdf:load-system "almighty-bolt")
+(asdf:load-system "almighty-bolt-almighty")
 
 (defpackage #:almighty-bolt-examples/windows-smoke
   (:use #:cl)

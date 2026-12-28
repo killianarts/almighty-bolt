@@ -11,7 +11,8 @@
 
 (defsystem "almighty-bolt-theme-designer/tests"
   :description "The designer worked as a person would, in a context with no window"
-  :depends-on ("almighty-bolt-theme-designer" "almighty-bolt/test-support" "lisp-unit2")
+  :depends-on ("almighty-bolt-theme-designer" "almighty-bolt/test-support" "almighty-bolt-almighty"
+               "lisp-unit2")
   :pathname "t"
   :components ((:file "designer"))
   :perform (test-op (o s)

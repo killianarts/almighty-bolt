@@ -1,12 +1,15 @@
 (defpackage #:almighty-bolt/t/app
   ;; This package uses the public one, whole: a symbol that the public package exports and that
   ;; Common Lisp or the test framework also has would be a conflict, and fail here.
-  (:use #:cl #:lisp-unit2 #:almighty-bolt)
+  ;; What shows an app with no window and works it (t/support/screen.lisp) is used whole too.
+  (:use #:cl #:lisp-unit2 #:almighty-bolt #:almighty-bolt/test-support/screen)
   (:local-nicknames (#:core #:almighty-bolt/internals)
                     (#:app #:almighty-bolt/app)
                     (#:s #:almighty-bolt/ui/semantics)
                     (#:m #:almighty-bolt/machine)
                     (#:fake #:almighty-bolt/test-support/fake-context)
+                    (#:checks #:almighty-bolt/test-support/style-checks)
+                    (#:almighty #:almighty-bolt-almighty)
                     (#:counter #:almighty-bolt-examples/counter)
                     (#:todo #:almighty-bolt-examples/todo)
                     (#:gallery #:almighty-bolt-examples/gallery)
@@ -35,61 +38,6 @@
 ;;; made as the host makes them, shown, clicked, typed into and made again. Events in, what is shown
 ;;; out (the text is read back from the display list, in which the fake context draws a character as
 ;;; a command whose parameter is its code).
-
-(defstruct (screen (:constructor %make-screen (app context list state)))
-  app context list state
-  ;; What the host does after it has presented a frame (tell a screen reader), if anything.
-  (after-draw nil))
-
-(defun show (constructor)
-  "Make the app of CONSTRUCTOR with a store for its state, as OPEN-APP does, and draw its first
-frame."
-  (let* ((state (core:make-kept-state))
-         (instance (core:with-kept-state (state) (app:make-app-instance constructor)))
-         (screen (%make-screen instance (fake:make-fake-context :width 360f0 :height 320f0)
-                               (core:make-display-list :capacity 8192) state)))
-    (draw screen)
-    screen))
-
-(defun draw (screen)
-  (core:settle-frame (screen-app screen) (screen-context screen) (screen-list screen))
-  (when (screen-after-draw screen)
-    (funcall (screen-after-draw screen))))
-
-(defun pointer (screen kind x y &key button (buttons 0) (clicks 1))
-  "An event of the pointer at X, Y; CLICKS is which press in a row a press is (2 for the second of a
-double-click)."
-  (core:handle-event (screen-app screen)
-                     (core:make-pointer-event :timestamp 0 :kind kind :x (float x 1d0)
-                                              :y (float y 1d0) :button button :buttons buttons
-                                              :click-count (if (eq kind :move) 0 clicks)))
-  (draw screen))
-
-(defun click (screen id)
-  (multiple-value-bind (x y width height) (core:lookup-target (screen-app screen) id)
-    (assert-true x id)
-    (let ((px (+ x (/ width 2))) (py (+ y (/ height 2))))
-      (pointer screen :move px py)
-      (pointer screen :down px py :button 0 :buttons 1)
-      (pointer screen :up px py :button 0))))
-
-(defun type-text (screen string)
-  (loop :for character :across string
-        :do (core:handle-event (screen-app screen)
-                               (core:make-key-event :timestamp 0 :kind :down
-                                                    :logical-key character :modifiers 0))
-            (draw screen)))
-
-(defun text-in (screen id)
-  "The characters drawn inside the rectangle of the control ID."
-  (multiple-value-bind (left top width height) (core:lookup-target (screen-app screen) id)
-    (let ((list (screen-list screen)))
-      (coerce (loop :for index :below (core:display-list-count list)
-                    :when (and (= (core:display-list-kind list index) core:+command-glyph+)
-                               (<= left (core:display-list-x list index) (+ left width -1))
-                               (<= top (core:display-list-y list index) (+ top height -1)))
-                      :collect (code-char (round (core:display-list-parameter list index))))
-              'string))))
 
 (define-test the-counter-shows-its-count-and-counts-clicks ()
   (let ((screen (show 'counter:make-counter)))
@@ -134,15 +82,6 @@ double-click)."
     (assert-equal "1 left" (text-in screen :left))
     (click screen 1)
     (assert-equal "2 left" (text-in screen :left))))
-
-(defun screen-session (screen)
-  "The machine interface's session on SCREEN, a stand-in for a window."
-  (m:make-session :app (lambda () (screen-app screen))
-                  :deliver (lambda (event)
-                             (core:handle-event (screen-app screen) event)
-                             (draw screen))
-                  :settle (lambda () (dotimes (i 4) (draw screen)))
-                  :on-main #'funcall))
 
 (define-test an-agent-checks-things-off-and-adds-one-with-the-keyboard ()
   (let* ((screen (show 'todo:make-todo))
@@ -420,6 +359,7 @@ its presses, a label outside the area, and what was chosen last."
     (assert-equal "Copy" (s:node-name (node-of screen :last)))))
 
 #+darwin                                ; elsewhere a press with Control down is a press
+
 (define-test a-control-press-on-a-button-in-the-area-opens-the-menu-and-does-not-press-it ()
   (let ((screen (show 'make-actions)))
     (destructuring-bind (x y w h) (s:node-bounds (node-of screen :press))
@@ -449,79 +389,8 @@ its presses, a label outside the area, and what was chosen last."
         (button "No tip" :id :no-tip)
         (label (format nil "~d saves" saves) :id :saves)))))
 
-(defun tooltip-of (screen)
-  (first (s:find-nodes (core:accessibility-tree (screen-app screen)) :role :tooltip)))
-
-(defun rest-on (screen id)
-  "Move the pointer to the middle of ID."
-  (destructuring-bind (x y w h) (s:node-bounds (node-of screen id))
-    (pointer screen :move (+ x (/ w 2)) (+ y (/ h 2)))))
-
-(defmacro with-clock ((clock) &body body)
-  `(let ((,clock (core:make-virtual-clock 1000000000)))
-     (core:with-time-source ((core:virtual-clock-source ,clock))
-       ,@body)))
-
-;;; The caret's blink. It shows for 530 ms and then not for as long.
-
-(defun make-typing-in (kind &optional (theme :light))
-  (lambda ()
-    (session-let ((text "Ada"))
-      (lambda ()
-        (with-theme (theme)
-          (column (:id :page)
-            (button "Go" :id :go)
-            (setf text (values (ecase kind
-                                 (:field (text-field text :id :typed))
-                                 (:combo (combo-box text '() :id :typed))
-                                 (:area (text-area text :id :typed :width 200 :rows 3)))))))))))
-
 (define-test a-caret-blinks-and-shows-while-its-text-changes ()
-  (dolist (theme '(:light :aqua :system-6 :genera :almighty :almighty-lisp :almighty-dark :studio))
-    (dolist (kind '(:field :combo :area))
-      (with-clock (clock)
-        (let* ((screen (show (make-typing-in kind theme)))
-               (context (screen-context screen))
-               (hidden nil))
-          (labels ((pass (ms)
-                     ;; MS later, the frame a window would make then if one was asked for by then.
-                     (core:advance-virtual-clock clock (* ms 1000000))
-                     (let ((at (core:context-frame-at context)))
-                       (when (and at (<= at (core:now-ns)))
-                         (draw screen))))
-                   (count-drawn () (length (commands-of screen)))
-                   (shown-p () (> (count-drawn) hidden)))
-            (assert-eq nil (core:context-frame-at context) theme kind)
-            (key screen #\Tab)
-            (key screen #\Tab)
-            (let ((showing (count-drawn)))
-              (core:take-frame-request context)
-              (pass 500)
-              (assert-eql showing (count-drawn) theme kind)
-              (pass 31)
-              (setf hidden (count-drawn))
-              (assert-true (< hidden showing) theme kind)
-              (pass 530)
-              (assert-eql showing (count-drawn) theme kind))
-            ;; It rests between: it asks for a frame then, not for the next one.
-            (assert-false (core:take-frame-request context) theme kind)
-            (pass 530)
-            (assert-false (shown-p) theme kind)
-            ;; It shows at once when it moves, and when something is typed, and for the whole time.
-            (key screen core:+key-left+)
-            (assert-true (shown-p) theme kind)
-            (pass 531)
-            (assert-false (shown-p) theme kind)
-            (type-text screen "b")
-            (incf hidden)
-            (assert-true (shown-p) theme kind)
-            (pass 500)
-            (assert-true (shown-p) theme kind)
-            (pass 31)
-            (assert-false (shown-p) theme kind)
-            ;; Without the keyboard, nothing is asked for.
-            (key screen #\Tab core:+modifier-shift+)
-            (assert-eq nil (core:context-frame-at context) theme kind)))))))
+  (checks:check-caret :almighty))
 
 (define-test a-tooltip-comes-when-the-pointer-has-rested-on-its-widget ()
   (with-clock (clock)
@@ -911,16 +780,17 @@ at the start, and a button under where the popovers' catchers are that counts it
         (note-roles)
         (m:click session :id :keep)
         (assert-equal "Kept." (s:node-name (node-of screen :dialog-answer)))
-        (m:click session :id :show-toast)
-        (note-roles)
         (m:click session :id :show-overlay)
+        (note-roles)
+        (m:click session :id :close)
+        (assert-false (member :overlay (roles-in screen)))
+        ;; Last, for it is over the buttons.
+        (m:click session :id :show-toast)
         (note-roles))
       (loop :for (widget . role) :in +every-widget+
             :do (assert-true (member role roles) widget role)))
     (assert-eql 10000 (s:node-property (node-of screen :tasks) :row-count))
-    (assert-eq :scroll-area (s:node-role (node-of screen :inner)))
-    (m:click session :id :close)
-    (assert-false (member :overlay (roles-in screen)))))
+    (assert-eq :scroll-area (s:node-role (node-of screen :inner)))))
 
 (defparameter +every-call+
   ;; Each widget, container and function of the library whose call the gallery shows, under it.
@@ -948,6 +818,38 @@ mean nothing was given (the id that is required, and a pressable that is not a t
            (*package* (symbol-package (if (eq operator 'image) 'label operator)))
            (*print-pretty* nil))
       (format nil "~(bolt:~a~{ ~s~}~)" operator list))))
+
+(define-test the-gallery-can-be-in-every-theme-that-is-loaded ()
+  (let* ((theme::*themes* (loop :with themes := (make-hash-table)
+                                ;; Not those of other tests, which make a menu too long to be shown whole.
+                                :for name :in '(:almighty :almighty-dark :almighty-lisp)
+                                :do (setf (gethash name themes) (find-theme name))
+                                :finally (return themes)))
+         (screen (show 'gallery:make-gallery))
+         (session (screen-session screen)))
+    (flet ((choose (row)
+             (m:click session :id :gallery-theme)
+             (m:click session :role :menu-item :name row)
+             (assert-equal row (s:node-value (node-of screen :gallery-theme)))
+             (color-at screen 1 1)))
+      (assert-equal "System" (s:node-value (node-of screen :gallery-theme)))
+      ;; One that an app defines while the gallery is open is in the list with the others.
+      (define-theme :test-in-gallery (:base :almighty) :background "#205060")
+      (draw screen)
+      (m:click session :id :gallery-theme)
+      (let ((rows (menu-rows screen)))
+        (assert-eql (1+ (length (theme-names))) (length rows))
+        (assert-equal "System" (first rows))
+        (dolist (row '("Almighty" "Almighty dark" "Almighty lisp" "Test in gallery"))
+          (assert-true (member row rows :test #'string=) row)))
+      (key screen #\Escape)
+      (assert-eql #x205060FF (choose "Test in gallery"))
+      (assert-eql (theme-setting (find-theme :almighty-lisp) :background) (choose "Almighty lisp"))
+      (assert-eql (theme-setting (window-theme :dark) :background) (choose "System"))
+      ;; It can be opened in one.
+      (assert-equal "Almighty lisp"
+                    (s:node-value (node-of (show (lambda () (gallery:make-gallery :almighty-lisp)))
+                                           :gallery-theme))))))
 
 (define-test the-gallery-shows-how-each-widget-is-called ()
   (let ((screen (show 'gallery:make-gallery))
@@ -1072,12 +974,6 @@ that leaves two of them. Each button counts its presses."
         (when (button "Fewer" :id :fewer)
           (setf count 2))))))
 
-(defun node-of (screen id)
-  (first (s:find-nodes (core:accessibility-tree (screen-app screen)) :id id)))
-
-(defun offset-of (screen id)
-  (s:node-property (node-of screen id) :offset))
-
 (define-test the-wheel-moves-a-scroll-container-and-what-is-out-of-its-window-is-hidden ()
   (let* ((screen (show 'make-shelf))
          (session (screen-session screen)))
@@ -1087,15 +983,15 @@ that leaves two of them. Each button counts its presses."
     (assert-eql 0f0 (offset-of screen :shelf))
     (assert-true (s:node-property (node-of screen 5) :hidden))
     (assert-eq nil (core:lookup-target (screen-app screen) 5))
-    ;; Three lines down, 24 points each: the sixth button, 140 points into the shelf, now shows.
+    ;; Three lines down, 24 points each: the sixth button, 130 points into the shelf, now shows.
     (m:scroll session :id :shelf :dy -3)
     (assert-eql 72f0 (offset-of screen :shelf))
     (assert-false (s:node-property (node-of screen 5) :hidden))
     (click screen 5)
     (assert-equal "B5 1" (text-in screen 5))
-    ;; No further than the end: ten buttons of 28 in a window of 100.
+    ;; No further than the end: ten buttons of 26 in a window of 100.
     (m:scroll session :id :shelf :dy -100)
-    (assert-eql 180f0 (offset-of screen :shelf))
+    (assert-eql 160f0 (offset-of screen :shelf))
     (m:scroll session :id :shelf :dy 100)
     (assert-eql 0f0 (offset-of screen :shelf))))
 
@@ -1121,13 +1017,13 @@ that leaves two of them. Each button counts its presses."
     ;; The button above, then the first six in the shelf. (A press does not give a button the keyboard.)
     (dotimes (i 7) (m:press-key session :tab))
     (assert-true (s:node-property (node-of screen 5) :focused))
-    ;; As little as shows all of it and its ring: its bottom, 168 points in, 2 points above the
+    ;; As little as shows all of it and its ring: its bottom, 156 points in, 2 points above the
     ;; bottom of the window.
-    (assert-eql 70f0 (offset-of screen :shelf))
+    (assert-eql 58f0 (offset-of screen :shelf))
     (assert-false (s:node-property (node-of screen 5) :hidden))
-    ;; Back up to the second: its top, 28 points in, 2 points below the top of the window.
+    ;; Back up to the second: its top, 26 points in, 2 points below the top of the window.
     (dotimes (i 4) (m:press-key session :tab :modifiers '(:shift)))
-    (assert-eql 26f0 (offset-of screen :shelf))
+    (assert-eql 24f0 (offset-of screen :shelf))
     ;; And the first: the top of the window, as there is nothing above it.
     (m:press-key session :tab :modifiers '(:shift))
     (assert-eql 0f0 (offset-of screen :shelf))))
@@ -1136,7 +1032,7 @@ that leaves two of them. Each button counts its presses."
   (let* ((screen (show 'make-shelf))
          (session (screen-session screen)))
     (m:scroll session :id :shelf :dy -100)
-    (assert-eql 180f0 (offset-of screen :shelf))
+    (assert-eql 160f0 (offset-of screen :shelf))
     ;; In the frame of the press itself, not one after: what is left shows at once.
     (click screen :fewer)
     (assert-eql 0f0 (offset-of screen :shelf))
@@ -1308,6 +1204,7 @@ and says its entry's number, and a field for a note; Return in a note puts a new
 
 (defun make-framed (kind)
   "Twenty points in from the window's edges, a lazy list (KIND :lazy-list) or a scroll container
+
 (:scroll) 140 points tall of fifty buttons 28 points tall, the first called :press."
   (let ((items (loop :for i :below 50 :collect i)))
     (lambda ()
@@ -1321,46 +1218,29 @@ and says its entry's number, and a field for a note; Return in a note puts a new
              (dolist (i items)
                (button (format nil "Task ~d" i) :id (if (zerop i) :press i))))))))))
 
-(defun color-at (screen x y)
-  "The colour of the last rectangle on SCREEN's display list that covers the point X, Y and is drawn
-inside every clip it is in. (A point away from the corners of a rounded one.)"
-  (let ((list (screen-list screen)) (clips '()) (color nil))
-    (flet ((over (index)
-             (let ((left (core:display-list-x list index)) (top (core:display-list-y list index)))
-               (and (<= left x) (< x (+ left (core:display-list-width list index)))
-                    (<= top y) (< y (+ top (core:display-list-height list index)))))))
-      (dotimes (index (core:display-list-count list) color)
-        (let ((kind (core:display-list-kind list index)))
-          (cond ((= kind core:+command-clip+) (push index clips))
-                ((= kind core:+command-unclip+) (pop clips))
-                ((and (or (= kind core:+command-rect+) (= kind core:+command-rounded-rect+))
-                      (over index) (every #'over clips))
-                 (setf color (core:display-list-color list index)))))))))
-
 (define-test the-ring-of-what-has-the-keyboard-shows-past-the-edge-of-a-scroll-or-a-lazy-list ()
-  ;; The ring is drawn 2 points outside what has the keyboard, and the container clips what is in
+  ;; The ring is a line 2 points outside what has the keyboard, and the container clips what is in
   ;; it to its edges; the first button is at its top left, with nothing between.
   (dolist (kind '(:lazy-list :scroll))
     (let* ((screen (show (lambda () (make-framed kind))))
-           (session (screen-session screen))
-           (accent (theme:theme-ring (theme:find-theme :dark))))
-      (m:press-key session :tab)
-      (assert-true (s:node-property (node-of screen :press) :focused) kind)
+           (session (screen-session screen)))
       (destructuring-bind (fx fy fw fh) (s:node-bounds (node-of screen :frame))
         (declare (ignore fw fh))
+        (assert-false (edge-at screen (- fx 1.5) (+ fy 8)) kind)
+        (m:press-key session :tab)
+        (assert-true (s:node-property (node-of screen :press) :focused) kind)
         (destructuring-bind (x y w h) (s:node-bounds (node-of screen :press))
           (assert-equal (list fx fy) (list x y) kind)
-          ;; Its ring, 1 point to the left of the container and 1 above it.
-          (assert-eql accent (color-at screen (- fx 1) (+ y (/ h 2))) kind)
-          (assert-eql accent (color-at screen (+ x (/ w 2)) (- fy 1)) kind)
+          ;; To the left of the container, and above it.
+          (assert-true (edge-at screen (- fx 1.5) (+ y (/ h 2))) kind)
+          (assert-true (edge-at screen (+ x (/ w 2)) (- fy 1.5)) kind)
           ;; Half a line (12 points) further down, it is partly out of the window: nothing of it is
-          ;; above the container (what is there is the window's background, as at its corner), and
-          ;; the ring is at the left of what shows.
+          ;; above the container, and the ring is at the left of what shows.
           (m:scroll session :id :frame :dy -0.5)
           (assert-eql 12f0 (offset-of screen :frame) kind)
           (assert-true (s:node-property (node-of screen :press) :focused) kind)
-          (assert-eql (color-at screen 5 5) (color-at screen (+ x (/ w 2)) (- fy 1)) kind)
-          (assert-eql accent (color-at screen (- fx 1) (+ fy 8)) kind))))))
+          (assert-false (edge-at screen (+ x (/ w 2)) (- fy 1.5)) kind)
+          (assert-true (edge-at screen (- fx 1.5) (+ fy 8)) kind))))))
 
 (define-test what-is-kept-for-a-row-stays-with-its-item-when-the-items-move ()
   (let* ((screen (show 'make-long-list))
@@ -1585,10 +1465,10 @@ says the line its caret is on, and Mark marks its third line as an error, which 
     ;; Twenty of the thirty go on the second row and ten on the third, which has no number.
     (assert-equal (format nil "1bcd2~a3xy" long) (text-in screen :code))
     (multiple-value-bind (left top) (core:lookup-target (screen-app screen) :code)
-      ;; The lines start past the padding of 8, the numbers and their gap; the numbers end at the
+      ;; The lines start past the padding of 6, the numbers and their gap; the numbers end at the
       ;; gap, and each is on its line's first row.
-      (assert-eql (+ left 32f0) (place-of-character screen :code #\b))
-      (assert-eql (+ left 16f0) (place-of-character screen :code #\1))
+      (assert-eql (+ left 28f0) (place-of-character screen :code #\b))
+      (assert-eql (+ left 14f0) (place-of-character screen :code #\1))
       (assert-eql (nth-value 1 (place-of-character screen :code #\x))
                   (nth-value 1 (place-of-character screen :code #\3)))
       ;; The fourth row: its top is three rows of 14 down from the padding of 6.
@@ -1597,11 +1477,11 @@ says the line its caret is on, and Mark marks its third line as an error, which 
 (define-test the-numbers-of-a-code-view-take-the-room-their-widest-needs ()
   (flet ((lines (count) (format nil "~{~a~^~%~}" (make-list count :initial-element "q"))))
     (let ((screen (show (lambda () (make-code (lines 99))))))
-      (assert-eql (+ (core:lookup-target (screen-app screen) :code) 32f0)
+      (assert-eql (+ (core:lookup-target (screen-app screen) :code) 28f0)
                   (place-of-character screen :code #\q)))
     ;; The hundredth line takes a third digit, and its lines are as much narrower.
     (let ((screen (show (lambda () (make-code (lines 100))))))
-      (assert-eql (+ (core:lookup-target (screen-app screen) :code) 40f0)
+      (assert-eql (+ (core:lookup-target (screen-app screen) :code) 36f0)
                   (place-of-character screen :code #\q)))
     ;; Twenty characters fit on a row with two digits; with three, nineteen do, and the twentieth
     ;; goes on in the next row.
@@ -1624,7 +1504,7 @@ says the line its caret is on, and Mark marks its third line as an error, which 
          (session (screen-session screen)))
     (multiple-value-bind (x y) (core:lookup-target (screen-app screen) :code)
       ;; Two characters into the first line, past its numbers.
-      (let ((px (+ x 32 16 1)) (py (+ y 6 7)))
+      (let ((px (+ x 28 16 1)) (py (+ y 6 7)))
         (pointer screen :move px py)
         (pointer screen :down px py :button 0 :buttons 1)
         (pointer screen :up px py :button 0)))
@@ -1633,7 +1513,7 @@ says the line its caret is on, and Mark marks its third line as an error, which 
     (multiple-value-bind (left) (core:lookup-target (screen-app screen) :code)
       (multiple-value-bind (on x) (text-input-rect screen)
         (assert-true on)
-        (assert-eql (+ left 32f0 24f0) x)))
+        (assert-eql (+ left 28f0 24f0) x)))
     ;; It says the line its caret is on.
     (assert-equal "Line 1" (text-in screen :line))
     (m:press-key session :down)
@@ -1674,9 +1554,9 @@ says the line its caret is on, and Mark marks its third line as an error, which 
                                (when (button "Code" :id :as-code)
                                  (setf code t))))))))
          (left (core:lookup-target (screen-app screen) :area)))
-    (assert-eql (+ left 8f0) (place-of-character screen :area #\b))
+    (assert-eql (+ left 6f0) (place-of-character screen :area #\b))
     (click screen :as-code)
-    (assert-eql (+ left 32f0) (place-of-character screen :area #\b))
+    (assert-eql (+ left 28f0) (place-of-character screen :area #\b))
     (assert-equal "1bcd" (text-in screen :area))))
 
 (define-test a-mark-of-a-code-view-must-be-a-line-and-a-colour ()
@@ -1700,6 +1580,7 @@ says the line its caret is on, and Mark marks its third line as an error, which 
   (spoken '()))
 
 #+darwin
+
 (defun call-with-reader (screen function)
   "Call FUNCTION with a reader of SCREEN, whose bridge says that a screen reader is running and
 notes what it is asked to post. After each frame the reader's bridge is told, as the host does."
@@ -1752,10 +1633,12 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
           (screen-reader:release-bridge bridge))))))
 
 #+darwin
+
 (defmacro with-reader ((reader screen) &body body)
   `(call-with-reader ,screen (lambda (,reader) ,@body)))
 
 #+darwin
+
 (defun ns-list (array)
   (if (zerop array)
       '()
@@ -1763,6 +1646,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
             :collect (objc:msg-send :id array "objectAtIndex:" (:ulong index)))))
 
 #+darwin
+
 (defun ns-value (object)
   "What an NSString (a Lisp string) or an NSNumber (a double) holds, or NIL for nothing."
   (cond ((zerop object) nil)
@@ -1773,11 +1657,13 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
         (t :something-else)))
 
 #+darwin
+
 (defun elements (reader)
   "What the view says its accessibility children are."
   (ns-list (objc:msg-send :id (reader-view reader) "accessibilityChildren")))
 
 #+darwin
+
 (defun element-named (reader id)
   "The child of the view with the accessibility identifier of ID (an id of the app)."
   (let ((name (string-downcase (princ-to-string id))))
@@ -1787,6 +1673,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
           :test #'equal)))
 
 #+darwin
+
 (defun says (element what)
   (ns-value (objc:msg-send :id element (ecase what
                                          (:role "accessibilityRole")
@@ -1795,10 +1682,12 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
                                          (:help "accessibilityHelp")))))
 
 #+darwin
+
 (defun enabled-p (element)
   (objc:msg-send :bool element "isAccessibilityEnabled"))
 
 #+darwin
+
 (defun press (element)
   (objc:msg-send :bool element "accessibilityPerformPress"))
 
@@ -1811,6 +1700,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
   (reverse (prog1 (reader-spoken reader) (setf (reader-spoken reader) '()))))
 
 #+darwin
+
 (define-test a-screen-reader-reads-the-counter-as-a-number-and-a-button ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -1824,6 +1714,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
         (assert-true (enabled-p button))))))
 
 #+darwin
+
 (define-test the-window-reaches-the-elements-through-appkit ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -1841,6 +1732,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
         (assert-true (member "count-button" identifiers :test #'equal))))))
 
 #+darwin
+
 (define-test pressing-the-button-as-a-screen-reader-does-counts ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -1853,6 +1745,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
         (assert-equal "3" (text-in screen :count))))))
 
 #+darwin
+
 (define-test the-elements-are-where-the-widgets-are-on-the-screen ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -1879,6 +1772,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
                                    id expected (list ex ey ew eh)))))))))))))
 
 #+darwin
+
 (define-test a-point-on-the-screen-finds-the-element-under-it ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -1891,6 +1785,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
                                           (:point (- x 5) (- y 5)))))))))
 
 #+darwin
+
 (define-test a-screen-reader-keeps-the-same-elements-from-frame-to-frame-and-reload-to-reload ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -1916,6 +1811,7 @@ notes what it is asked to post. After each frame the reader's bridge is told, as
       (button "Nope" :id :nope :enabled nil))))
 
 #+darwin
+
 (define-test a-button-that-is-not-enabled-says-so-and-refuses-to-be-pressed ()
   (let ((screen (show 'make-disabled)))
     (with-reader (reader screen)
@@ -1939,6 +1835,7 @@ screen reader was given are taken away and their places are used again."
           (incf stage))))))
 
 #+darwin
+
 (define-test an-element-whose-widget-went-away-answers-with-nothing-and-cannot-be-pressed ()
   (let ((screen (show 'make-vanishing)))
     (with-reader (reader screen)
@@ -1962,6 +1859,7 @@ screen reader was given are taken away and their places are used again."
           (objc:release here))))))
 
 #+darwin
+
 (define-test the-list-is-read-as-a-field-and-check-boxes-and-what-is-typed-is-read-back ()
   (let ((screen (show 'todo:make-todo)))
     (with-reader (reader screen)
@@ -1982,6 +1880,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal "1 left" (text-in screen :left))))))
 
 #+darwin
+
 (define-test a-screen-reader-is-told-what-changed-and-nothing-else ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -2000,6 +1899,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal "2" (says (element-named reader :count) :value))))))
 
 #+darwin
+
 (define-test a-screen-reader-is-told-when-things-come-and-when-the-keyboard-moves ()
   (let ((screen (show 'todo:make-todo)))
     (with-reader (reader screen)
@@ -2019,6 +1919,7 @@ screen reader was given are taken away and their places are used again."
                                                (elements reader))))))))
 
 #+darwin
+
 (define-test with-nothing-holding-the-keyboard-the-view-names-nothing-as-focused ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -2026,6 +1927,7 @@ screen reader was given are taken away and their places are used again."
       (assert-eql 0 (objc:msg-send :id (reader-view reader) "accessibilityFocusedUIElement")))))
 
 #+darwin
+
 (define-test a-screen-reader-that-asks-for-the-focus-of-a-field-gives-it-the-keyboard ()
   (let ((screen (show 'todo:make-todo)))
     (with-reader (reader screen)
@@ -2038,6 +1940,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal "Hello" (says field :value))))))
 
 #+darwin
+
 (define-test a-screen-reader-reads-a-text-area-and-can-give-it-the-keyboard ()
   (let ((screen (show (lambda () (make-notes (format nil "one~%two"))))))
     (with-reader (reader screen)
@@ -2050,6 +1953,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal (format nil "one~%two!") (says notes :value))))))
 
 #+darwin
+
 (define-test a-screen-reader-reads-a-code-view-as-a-text-area-with-what-its-marks-say ()
   (let* ((screen (show (lambda () (make-code (format nil "a~%b~%c")))))
          (session (screen-session screen)))
@@ -2061,6 +1965,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal "Line 3: Unbound variable X." (says code :help))))))
 
 #+darwin
+
 (define-test a-screen-reader-reads-a-switch-as-a-check-box-and-a-spinner-as-busy ()
   (let ((screen (show 'make-settings)))
     (with-reader (reader screen)
@@ -2074,6 +1979,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal "AXBusyIndicator" (says working :role))))))
 
 #+darwin
+
 (define-test a-screen-reader-reads-a-dropdown-and-the-rows-of-its-menu-and-presses-one ()
   (let ((screen (show 'make-picker)))
     (with-reader (reader screen)
@@ -2089,6 +1995,7 @@ screen reader was given are taken away and their places are used again."
           (assert-equal "Large" (says (element-named reader :size) :value)))))))
 
 #+darwin
+
 (define-test a-screen-reader-reads-a-menu-button-and-presses-it-open ()
   (let ((screen (show 'make-actions)))
     (with-reader (reader screen)
@@ -2102,6 +2009,7 @@ screen reader was given are taken away and their places are used again."
                                       :key (lambda (e) (says e :role)) :test-not #'equal)))))))
 
 #+darwin
+
 (define-test a-screen-reader-gives-a-tooltip-as-the-help-of-its-widget ()
   (let ((screen (show 'make-tips)))
     (with-reader (reader screen)
@@ -2109,6 +2017,7 @@ screen reader was given are taken away and their places are used again."
                     (ns-value (objc:msg-send :id (element-named reader :save) "accessibilityHelp"))))))
 
 #+darwin
+
 (define-test a-screen-reader-reads-a-toast-out-as-it-comes ()
   (let ((screen (show 'make-saver)))
     (with-reader (reader screen)
@@ -2117,6 +2026,7 @@ screen reader was given are taken away and their places are used again."
       (assert-true (member "Saved 1" (spoken reader) :test #'equal)))))
 
 #+darwin
+
 (define-test a-screen-reader-reads-a-combo-box-and-can-give-it-the-keyboard ()
   (let ((screen (show 'make-city)))
     (with-reader (reader screen)
@@ -2127,6 +2037,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal "Ly" (says (element-named reader :city) :value))))))
 
 #+darwin
+
 (define-test a-window-that-was-closed-has-nothing-to-read ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -2144,6 +2055,7 @@ screen reader was given are taken away and their places are used again."
           (objc:release button))))))
 
 #+darwin
+
 (define-test what-goes-wrong-in-telling-a-screen-reader-does-not-stop-the-frame ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -2160,6 +2072,7 @@ screen reader was given are taken away and their places are used again."
       (assert-equal "2" (says (element-named reader :count) :value)))))
 
 #+darwin
+
 (define-test an-unchanged-frame-does-not-rebuild-the-accessibility-tree ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -2215,36 +2128,44 @@ screen reader was given are taken away and their places are used again."
       (choice '("A" "B") 0 :id :pair :enabled nil))))
 
 #+darwin
+
 (defun parts-of (element)
   (ns-list (objc:msg-send :id element "accessibilityChildren")))
 
 #+darwin
+
 (defun chosen-p (element)
   (objc:msg-send :bool element "isAccessibilitySelected"))
 
 #+darwin
+
 (defun end-of (element which)
   (ns-value (objc:msg-send :id element (ecase which
                                          (:minimum "accessibilityMinValue")
                                          (:maximum "accessibilityMaxValue")))))
 
 #+darwin
+
 (defun chosen-parts (element)
   (ns-list (objc:msg-send :id element "accessibilitySelectedChildren")))
 
 #+darwin
+
 (defun increment (element)
   (objc:msg-send :bool element "accessibilityPerformIncrement"))
 
 #+darwin
+
 (defun decrement (element)
   (objc:msg-send :bool element "accessibilityPerformDecrement"))
 
 #+darwin
+
 (defun frame-of (element)
   (multiple-value-list (objc:msg-send :rect element "accessibilityFrame")))
 
 #+darwin
+
 (define-test a-screen-reader-reads-sliders-bars-choices-lists-and-drawings ()
   (let ((screen (show 'make-gallery)))
     (with-reader (reader screen)
@@ -2283,6 +2204,7 @@ screen reader was given are taken away and their places are used again."
   (< (abs (- want got)) 1d-3))
 
 #+darwin
+
 (define-test a-screen-reader-moves-a-slider-up-and-down-a-step-at-a-time ()
   (let ((screen (show 'make-gallery)))
     (with-reader (reader screen)
@@ -2305,6 +2227,7 @@ screen reader was given are taken away and their places are used again."
         (assert-false (decrement volume))))))
 
 #+darwin
+
 (define-test a-screen-reader-picks-an-option-and-a-row-by-pressing-them ()
   (let ((screen (show 'make-gallery)))
     (with-reader (reader screen)
@@ -2322,6 +2245,7 @@ screen reader was given are taken away and their places are used again."
         (assert-equal '(nil t nil) (mapcar #'chosen-p (parts-of numbers)))))))
 
 #+darwin
+
 (define-test a-list-shows-a-screen-reader-the-rows-that-show-and-keeps-them-when-it-scrolls ()
   (let ((screen (show 'make-gallery)))
     (with-reader (reader screen)
@@ -2353,6 +2277,7 @@ screen reader was given are taken away and their places are used again."
           (objc:release one))))))
 
 #+darwin
+
 (define-test a-screen-reader-is-told-when-a-slider-moves-and-when-a-choice-is-made ()
   (let ((screen (show 'make-gallery)))
     (with-reader (reader screen)
@@ -2374,6 +2299,7 @@ screen reader was given are taken away and their places are used again."
           (assert-eql 1 (count-if (lambda (each) (eq (second each) :selection-changed)) told)))))))
 
 #+darwin
+
 (define-test the-parts-are-inside-what-they-are-parts-of-and-a-point-finds-the-part ()
   (let ((screen (show 'make-gallery)))
     (with-reader (reader screen)
@@ -2397,6 +2323,7 @@ screen reader was given are taken away and their places are used again."
                                        (:point (+ x (/ width 2)) (+ y (/ height 2)))))))))))
 
 #+darwin
+
 (define-test a-slider-and-a-choice-that-are-not-enabled-say-so-and-refuse ()
   (let ((screen (show 'make-locked)))
     (with-reader (reader screen)
@@ -2458,6 +2385,7 @@ screen reader was given are taken away and their places are used again."
         (assert-false warned)))))
 
 #+darwin
+
 (define-test the-system-is-told-once-something-has-asked-for-the-screen-and-not-before ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -2491,6 +2419,7 @@ and another live label that comes with the first press."
           (incf presses))))))
 
 #+darwin
+
 (define-test a-live-text-is-read-out-when-it-changes-and-nothing-else-is ()
   (let ((screen (show 'make-notices)))
     (with-reader (reader screen)
@@ -2513,6 +2442,7 @@ and another live label that comes with the first press."
       (assert-equal '("Saved 2" "Message 2") (spoken reader)))))
 
 #+darwin
+
 (define-test the-count-is-read-out-when-a-screen-reader-presses-the-button ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -2523,6 +2453,7 @@ and another live label that comes with the first press."
         (assert-equal '("1" "2") (spoken reader))))))
 
 #+darwin
+
 (define-test the-system-takes-every-kind-of-notification-for-an-element ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -2539,6 +2470,7 @@ and another live label that comes with the first press."
         (assert-equal "1" (says count :value))))))
 
 #+darwin
+
 (define-test the-system-takes-an-announcement-through-the-window ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -2553,6 +2485,7 @@ and another live label that comes with the first press."
         (assert-equal "1" (says (element-named reader :count) :value))))))
 
 #+darwin
+
 (define-test a-screen-reader-is-told-where-things-went-when-the-layout-shifts ()
   (let ((screen (show 'counter:make-counter)))
     (with-reader (reader screen)
@@ -2586,6 +2519,7 @@ and another live label that comes with the first press."
             (assert-true (member count (third layout)))))))))
 
 #+darwin
+
 (define-test a-thing-that-comes-is-not-told-to-have-moved-and-the-ones-it-pushes-are ()
   (let ((screen (show 'make-notices)))
     (with-reader (reader screen)
@@ -2601,24 +2535,73 @@ and another live label that comes with the first press."
 
 ;;; --- themes ---
 
-(defun middle-color (screen id)
-  "The colour drawn at the middle of the control ID (the colour of a button, under its words)."
-  (multiple-value-bind (x y width height) (core:lookup-target (screen-app screen) id)
-    (color-at screen (+ x (/ width 2)) (+ y (/ height 2)))))
-
-(defun same-theme-p (a b)
-  (every (lambda (setting) (equal (theme-setting a setting) (theme-setting b setting)))
-         +theme-settings+))
-
 (define-test the-window-is-dark-or-light-as-the-system-is ()
-  (let ((screen (show 'counter:make-counter)))
-    (assert-eql (theme-setting (find-theme :dark) :background) (color-at screen 1 1))
-    (assert-eql (theme-setting (find-theme :dark) :button) (middle-color screen :count-button))
-    ;; The system goes light, and nothing else changes: the next frame is drawn light.
-    (setf (core:context-appearance (screen-context screen)) :light)
-    (draw screen)
-    (assert-eql (theme-setting (find-theme :light) :background) (color-at screen 1 1))
-    (assert-eql (theme-setting (find-theme :light) :button) (middle-color screen :count-button))))
+  (let* ((screen (show 'counter:make-counter))
+         (dark-face (middle-ground screen :count-button)))
+    (flet ((check (appearance)
+             (assert-eql (theme-setting (window-theme appearance) :background) (color-at screen 1 1))
+             (assert-equal (list (theme-setting (window-theme appearance) :text))
+                           (glyph-colors-in screen :count))))
+      (check :dark)
+      ;; The system goes light, and nothing else changes: the next frame is drawn light.
+      (setf (core:context-appearance (screen-context screen)) :light)
+      (draw screen)
+      (check :light)
+      (assert-false (eql dark-face (middle-ground screen :count-button))))))
+
+;;; The library has no theme of its own: a design system that is loaded gives its windows theirs, or the app
+;;; says which. (scripts/alone.lisp checks the library with none loaded.)
+
+(define-test a-window-is-in-the-themes-the-app-says-and-a-design-system-loaded-later-changes-nothing ()
+  (let* ((asked 0)
+         (theme::*window-themes* theme::*window-themes*)
+         ;; What has every window drawn again.
+         (theme:*theme-defined-hook* (lambda () (incf asked)))
+         (screen (show 'counter:make-counter)))
+    (define-theme :test-window (:base :almighty) :background "#113355")
+    (flet ((background ()
+             (draw screen)
+             (color-at screen 1 1)))
+      (assert-eql (theme-setting (find-theme :almighty-dark) :background) (background))
+      ;; What a design system does when it is loaded: there are themes already.
+      (setf asked 0)
+      (set-window-themes :light :test-window :if-set :keep)
+      (assert-eql 0 asked)
+      (assert-eql (theme-setting (find-theme :almighty-dark) :background) (background))
+      ;; What an app does. One theme is that of light windows and of dark ones.
+      (set-window-themes :light :test-window)
+      (assert-eql 1 asked)
+      (assert-eql (parse-color "#113355") (background))
+      (setf (core:context-appearance (screen-context screen)) :light)
+      (assert-eql (parse-color "#113355") (background))
+      (set-window-themes :light :almighty-lisp :dark :test-window)
+      (assert-eql (theme-setting (find-theme :almighty-lisp) :background) (background))
+      (setf (core:context-appearance (screen-context screen)) :dark)
+      (assert-eql (parse-color "#113355") (background))
+      (setf (core:context-appearance (screen-context screen)) :light)
+      ;; A theme that is not one is an error where it is said, and changes nothing.
+      (assert-error 'error (set-window-themes :light :no-such-theme))
+      (assert-error 'error (set-window-themes))
+      (assert-eql (theme-setting (find-theme :almighty-lisp) :background) (background)))))
+
+(define-test with-no-themes-a-window-is-not-opened-and-the-error-says-what-to-load ()
+  (let ((theme::*window-themes* '()))
+    (dolist (open (list (lambda () (run-app 'counter:make-counter))
+                        (lambda () (open-app 'counter:make-counter))
+                        (lambda () (open-window 'counter:make-counter))))
+      (let ((condition (handler-case (progn (funcall open) nil)
+                         (no-window-theme (condition) condition))))
+        (assert-true condition)
+        (assert-true (search "almighty-bolt-almighty" (princ-to-string condition)))))))
+
+(define-test a-theme-made-from-none-needs-its-seeds-and-its-style-and-says-which ()
+  (let ((given '(:background "#ffffff" :text "#101010" :accent "#2060c0" :style :almighty)))
+    (assert-eql (parse-color "#2060c0") (theme-setting (apply #'make-theme given) :button))
+    (loop :for (key) :on given :by #'cddr
+          :do (let* ((rest (loop :for (k v) :on given :by #'cddr :unless (eq k key) :append (list k v)))
+                     (condition (handler-case (progn (apply #'make-theme rest) nil)
+                                  (error (condition) condition))))
+                (assert-true (search (format nil "~s" key) (princ-to-string condition)) key condition)))))
 
 (define-test an-app-is-told-whether-the-window-is-dark-or-light ()
   (let ((screen (show (lambda ()
@@ -2638,17 +2621,17 @@ and another live label that comes with the first press."
         (button "Sea" :id :sea)))))
 
 (define-test a-part-of-the-screen-is-drawn-in-the-theme-it-is-described-in ()
-  (define-theme :test-sea () :accent "#20a090")
-  (let ((screen (show 'make-themed))
-        (dark (theme-setting (find-theme :dark) :button)))
-    (assert-eql dark (middle-color screen :plain))
-    (assert-eql (parse-color "#20a090") (middle-color screen :sea))
+  (define-theme :test-sea (:base :almighty) :accent "#20a090")
+  (let* ((screen (show 'make-themed))
+         (dark (middle-ground screen :plain)))
+    (assert-eql (parse-color "#20a090") (middle-ground screen :sea))
+    (assert-false (eql (parse-color "#20a090") dark))
     ;; Defined again (as an edit in the editor does), it is drawn in the new colour, though the app
     ;; described nothing new.
-    (define-theme :test-sea () :accent "#c06030")
+    (define-theme :test-sea (:base :almighty) :accent "#c06030")
     (draw screen)
-    (assert-eql (parse-color "#c06030") (middle-color screen :sea))
-    (assert-eql dark (middle-color screen :plain))))
+    (assert-eql (parse-color "#c06030") (middle-ground screen :sea))
+    (assert-eql dark (middle-ground screen :plain))))
 
 ;;; The colours the words in the control ID are drawn in, top to bottom, each run of one colour once.
 (defun word-colors (screen id)
@@ -2677,7 +2660,7 @@ and another live label that comes with the first press."
     (dolist (appearance '(:dark :light))
       (setf (core:context-appearance (screen-context screen)) appearance)
       (draw screen)
-      (let ((theme (find-theme appearance))
+      (let ((theme (window-theme appearance))
             (colors (word-colors screen :fruit)))
         ;; Apple in the text's colour, Banana on the highlight in the button's words' colour, and
         ;; Cherry and Damson in the text's again.
@@ -2688,8 +2671,8 @@ and another live label that comes with the first press."
                      appearance)))))
 
 (define-test a-theme-given-an-accent-works-out-what-comes-from-it-and-keeps-the-rest ()
-  (let ((dark (find-theme :dark))
-        (sea (make-theme :accent "#20a090")))
+  (let ((dark (window-theme :dark))
+        (sea (make-theme :base :almighty-dark :accent "#20a090")))
     (assert-eql (parse-color "#20a090") (theme-setting sea :button))
     (assert-eql (parse-color "#20a090") (theme-setting sea :row-selected))
     ;; Worked out from the accent: not dark's, and not the accent itself.
@@ -2701,26 +2684,27 @@ and another live label that comes with the first press."
       (assert-eql (theme-setting dark setting) (theme-setting sea setting) setting))
     ;; Given as well as the accent, it is what was given.
     (assert-eql (parse-color "#ff0000")
-                (theme-setting (make-theme :accent "#20a090" :button-hover "#ff0000")
+                (theme-setting (make-theme :base :almighty-dark :accent "#20a090" :button-hover "#ff0000")
                                :button-hover))))
 
 (define-test a-theme-written-down-defines-the-same-theme-again ()
-  (let* ((theme (make-theme :name :test-written :base :light :accent "#20a090" :ring "#ffeedd"
+  (let* ((theme (make-theme :name :test-written :base :almighty :accent "#20a090" :ring "#ffeedd"
                             :font-size 17 :radius 9))
          (form (theme-form theme)))
     (assert-eq 'define-theme (first form))
     (eval form)
     (assert-true (same-theme-p theme (find-theme :test-written)))
     ;; And not merely any theme: the light one is not it.
-    (assert-false (same-theme-p theme (find-theme :light)))))
+    (assert-false (same-theme-p theme (window-theme :light)))))
 
-(defparameter *label-theme* :dark)
+(defparameter *label-theme* :almighty-dark)
 
 #+darwin
+
 (define-test a-theme-with-another-font-lays-its-text-out-again ()
   ;; With the real text engine (the fake one measures every font alike): only the font's name
   ;; changes, so nothing but the theme says that the label is not as wide as it was.
-  (define-theme :test-courier () :font-name "Courier")
+  (define-theme :test-courier (:base :almighty-dark) :font-name "Courier")
   (objc:with-masked-float-traps
     (objc:with-autorelease-pool
       (let* ((host (macos-host:make-host (make-instance 'core:app-instance) (device:default-device)
@@ -2738,281 +2722,17 @@ and another live label that comes with the first press."
         (flet ((width ()
                  (core:settle-frame instance context list)
                  (nth-value 2 (core:lookup-target instance :word))))
-          (let* ((*label-theme* :dark) (narrow (width))
+          (let* ((*label-theme* :almighty-dark) (narrow (width))
                  (*label-theme* :test-courier) (wide (width)))
             (assert-true (> wide (* 1.5 narrow)) narrow wide)))))))
 
-;;; --- Aqua widget style ---
+;;; --- styles ---
 
-(defun has-command-kind-p (list kind)
-  (loop :for i :below (core:display-list-count list)
-        :thereis (= (core:display-list-kind list i) kind)))
-
-(defun command-color-in (list kind x y w h)
-  (loop :for i :below (core:display-list-count list)
-        :when (and (= (core:display-list-kind list i) kind)
-                   (<= x (core:display-list-x list i))
-                   (< (core:display-list-x list i) (+ x w))
-                   (<= y (core:display-list-y list i))
-                   (< (core:display-list-y list i) (+ y h)))
-          :return (core:display-list-color list i)))
-
-(defun make-aqua-showcase (&optional (theme :aqua))
-  (lambda ()
-    (with-theme (theme)
-      (stack (:id :root)
-        (scroll (:id :page :height 1400 :width 800)
-          (padding (:all 16)
-            (column (:gap 10 :cross-align :stretch)
-              (label "Aqua" :id :title :font :heading)
-              (paragraph "All built-in widgets drawn in the Aqua style." :id :intro)
-              (divider :id :rule)
-              (row (:gap 8)
-                (button "Primary" :id :btn-primary :style :primary)
-                (button "Secondary" :id :btn-secondary :style :secondary)
-                (button "Plain" :id :btn-plain :style :plain)
-                (button "Disabled" :id :btn-disabled :enabled nil))
-              (text-field "Hello" :id :field :width 200)
-              (text-area (format nil "Line 1~%Line 2") :id :area :width 240 :rows 2)
-              (row (:gap 12)
-                (checkbox "Box" t :id :chk-box :style :box)
-                (checkbox "Tick" nil :id :chk-tick :style :tick)
-                (switch "On" t :id :sw))
-              (choice '("One" "Two" "Three") 1 :id :radio)
-              (choice '("List" "Icons" "Columns") 0 :id :seg :style :segmented)
-              (tabs '("General" "Display" "Sound") 1 :id :tabs)
-              (row (:gap 10)
-                (dropdown '("Apple" "Banana") 0 :id :dd-btn :style :button)
-                (dropdown '("One" "Two") 1 :id :dd-field :style :field)
-                (dropdown '("Small" "Large") 0 :id :dd-plain :style :plain)
-                (menu-button "Actions" '("New" "Open") :id :mb))
-              (slider 50 0 100 :id :sl)
-              (slider 40 0 100 :id :sl-line :style :line)
-              (progress 0.65 :id :prog)
-              (spinner :id :spin)
-              (list-box '("Alpha" "Beta" "Gamma" "Delta") 1 :id :lb :rows 3)
-              (tree '("Root" "Child") :id :tr :selected "Root"
-                    :children (lambda (n) (if (equal n "Root") '("Sub") nil)))
-              (split (:id :sp :height 40)
-                (label "Left" :id :left)
-                (label "Right" :id :right))
-              (panel (:id :card :all 8)
-                (label "Card" :id :card-text))
-              (pressable (:id :tog :all 6 :selected t)
-                (label "Selected" :id :tog-text))
-              (dialog (:id :dlg :open t :title "Confirm")
-                (label "Are you sure?" :id :dlg-body))
-              (toast "Saved changes"))))))))
-
-(defun show-sized (constructor width height)
-  (let* ((state (core:make-kept-state))
-         (instance (core:with-kept-state (state) (app:make-app-instance constructor)))
-         (screen (%make-screen instance (fake:make-fake-context :width width :height height)
-                               (core:make-display-list :capacity 8192) state)))
-    (draw screen)
-    screen))
-
-(define-test aqua-theme-draws-pinstripes-gradients-and-shadows-for-built-in-widgets ()
-  (let* ((aqua (find-theme :aqua))
-         (light (find-theme :light))
-         (aqua-light (make-theme :base :light :style :aqua))
-         (graphite (make-theme :name :test-graphite-aqua :base :aqua :accent "#6c7d8e")))
-    ;; Theme schema and round-trip.
-    (assert-eq :aqua (theme-style aqua))
-    (assert-eq :default (theme-style light))
-    (let ((form (theme-form aqua)))
-      (assert-eq 'define-theme (first form))
-      (assert-true (same-theme-p aqua (find-theme (eval form)))))
-    ;; Readability: every pair meets WCAG AA.
-    (dolist (pair '((:text :background 4.5)
-                    (:text :panel 4.5)
-                    (:dim-text :panel 3.0)
-                    (:button-text :button 4.5)
-                    (:button-text :row-selected 4.5)
-                    (:text :field-fill 4.5)
-                    (:tooltip-text :tooltip 4.5)))
-      (destructuring-bind (fg bg min-ratio) pair
-        (assert-true (>= (contrast-ratio (theme-setting aqua fg) (theme-setting aqua bg)) min-ratio)
-                     pair (contrast-ratio (theme-setting aqua fg) (theme-setting aqua bg)))))
-    ;; Display-list commands emitted for the Aqua showcase.
-    (let ((screen (show-sized (lambda () (make-aqua-showcase :aqua)) 800f0 1400f0)))
-      (let ((list (screen-list screen)))
-        (assert-true (has-command-kind-p list core:+command-pinstripe+))
-        (assert-true (has-command-kind-p list core:+command-rounded-gradient+))
-        (assert-true (has-command-kind-p list core:+command-diagonal-stripe+))
-        (assert-true (has-command-kind-p list core:+command-shadow+))
-        ;; Style change alters display list even with identical colours.
-        (let ((plain-hash (core:display-list-hash
-                           (screen-list (show-sized (lambda () (make-aqua-showcase :light))
-                                                    800f0 1400f0))))
-              (aqua-hash (core:display-list-hash
-                          (screen-list (show-sized (lambda () (make-aqua-showcase aqua-light))
-                                                   800f0 1400f0)))))
-          (assert-false (eql plain-hash aqua-hash)))
-        ;; Derived Graphite Aqua uses its own accent for primary buttons.
-        (let ((blue-screen (show-sized (lambda () (make-aqua-showcase :aqua)) 800f0 1400f0))
-              (graph-screen (show-sized (lambda () (make-aqua-showcase graphite)) 800f0 1400f0)))
-          (multiple-value-bind (bx by bw bh) (core:lookup-target (screen-app blue-screen) :btn-primary)
-            (let ((blue-top (command-color-in (screen-list blue-screen)
-                                              core:+command-rounded-gradient+ bx by bw bh))
-                  (graph-top (command-color-in (screen-list graph-screen)
-                                               core:+command-rounded-gradient+ bx by bw bh)))
-              (assert-true blue-top)
-              (assert-true graph-top)
-              (assert-false (eql blue-top graph-top)))))))
-    ;; Gallery Aqua entry point builds and interacts.
-    (let* ((screen (show 'gallery:make-aqua-gallery))
-           (session (screen-session screen)))
-      (assert-true (has-command-kind-p (screen-list screen) core:+command-pinstripe+))
-      (m:click session :id :press)
-      (assert-equal "Pressed 1 time." (s:node-name (node-of screen :presses))))))
-
-(define-test system-6-theme-draws-checkerboards-hard-shadows-and-crisp-frames-for-built-in-widgets ()
-  (let* ((sys6 (find-theme :system-6))
-         (light (find-theme :light))
-         (aqua (find-theme :aqua)))
-    (assert-eq :system-6 (theme-style sys6))
-    (let ((form (theme-form sys6)))
-      (assert-eq 'define-theme (first form))
-      (assert-true (same-theme-p sys6 (find-theme (eval form)))))
-    (dolist (pair '((:text :background 4.5)
-                    (:text :panel 4.5)
-                    (:dim-text :panel 3.0)
-                    (:button-text :button 4.5)
-                    (:button-text :row-selected 4.5)
-                    (:text :field-fill 4.5)
-                    (:tooltip-text :tooltip 4.5)))
-      (destructuring-bind (fg bg min-ratio) pair
-        (assert-true (>= (contrast-ratio (theme-setting sys6 fg) (theme-setting sys6 bg)) min-ratio)
-                     pair (contrast-ratio (theme-setting sys6 fg) (theme-setting sys6 bg)))))
-    (let* ((screen (show-sized (lambda () (make-aqua-showcase :system-6)) 800f0 1400f0))
-           (list (screen-list screen)))
-      (assert-true (has-command-kind-p list core:+command-checkerboard+))
-      (assert-true (loop :for i :below (core:display-list-count list)
-                         :thereis (> (core:display-list-kind list i) core:+command-rounded-stroke+)))
-      ;; Pure 1-bit QuickDraw style emits no blurred GPU shadows.
-      (assert-false (has-command-kind-p list core:+command-shadow+))
-      (let ((sys6-hash (core:display-list-hash list))
-            (light-hash (core:display-list-hash
-                         (screen-list (show-sized (lambda () (make-aqua-showcase light))
-                                                  800f0 1400f0))))
-            (aqua-hash (core:display-list-hash
-                        (screen-list (show-sized (lambda () (make-aqua-showcase aqua))
-                                                 800f0 1400f0)))))
-        (assert-false (eql sys6-hash light-hash))
-        (assert-false (eql sys6-hash aqua-hash))))
-    (let* ((screen (show 'gallery:make-system-6-gallery))
-           (session (screen-session screen)))
-      (assert-true (has-command-kind-p (screen-list screen) core:+command-checkerboard+))
-      (m:click session :id :press)
-      (assert-equal "Pressed 1 time." (s:node-name (node-of screen :presses))))))
-
-(define-test genera-theme-draws-checkerboard-shadows-crisp-frames-and-no-blur-for-built-in-widgets ()
-  (let* ((genera (find-theme :genera))
-         (light (find-theme :light))
-         (aqua (find-theme :aqua))
-         (sys6 (find-theme :system-6)))
-    (assert-eq :genera (theme-style genera))
-    (assert-eql 0 (theme-setting genera :radius))
-    (let ((form (theme-form genera)))
-      (assert-eq 'define-theme (first form))
-      (assert-true (same-theme-p genera (find-theme (eval form)))))
-    (dolist (pair '((:text :background 4.5)
-                    (:text :panel 4.5)
-                    (:dim-text :panel 3.0)
-                    (:button-text :button 4.5)
-                    (:button-text :row-selected 4.5)
-                    (:text :field-fill 4.5)
-                    (:tooltip-text :tooltip 4.5)))
-      (destructuring-bind (fg bg min-ratio) pair
-        (assert-true (>= (contrast-ratio (theme-setting genera fg) (theme-setting genera bg)) min-ratio)
-                     pair (contrast-ratio (theme-setting genera fg) (theme-setting genera bg)))))
-    (let* ((screen (show-sized (lambda () (make-aqua-showcase :genera)) 800f0 1400f0))
-           (list (screen-list screen)))
-      (assert-true (has-command-kind-p list core:+command-checkerboard+))
-      (assert-true (loop :for i :below (core:display-list-count list)
-                         :thereis (> (core:display-list-kind list i) core:+command-rounded-stroke+)))
-      ;; Monochrome Lisp Machine style emits no blurred GPU shadows.
-      (assert-false (has-command-kind-p list core:+command-shadow+))
-      (let ((genera-hash (core:display-list-hash list))
-            (light-hash (core:display-list-hash
-                         (screen-list (show-sized (lambda () (make-aqua-showcase light))
-                                                  800f0 1400f0))))
-            (aqua-hash (core:display-list-hash
-                        (screen-list (show-sized (lambda () (make-aqua-showcase aqua))
-                                                 800f0 1400f0))))
-            (sys6-hash (core:display-list-hash
-                        (screen-list (show-sized (lambda () (make-aqua-showcase sys6))
-                                                 800f0 1400f0)))))
-        (assert-false (eql genera-hash light-hash))
-        (assert-false (eql genera-hash aqua-hash))
-        (assert-false (eql genera-hash sys6-hash))))
-    (let* ((screen (show 'gallery:make-genera-gallery))
-           (session (screen-session screen)))
-      (assert-true (has-command-kind-p (screen-list screen) core:+command-checkerboard+))
-      (m:click session :id :press)
-      (assert-equal "Pressed 1 time." (s:node-name (node-of screen :presses))))))
-
-;;; --- the bar of what scrolls, and what says that there is more ---
-
-(defun make-barred (theme)
-  "Drawn in THEME: a scroll container, a lazy list and a list box, each with more than it shows, whose
-right edges are at 220 points; the list box says what is picked in it."
-  (session-let ((picked 1))
-    (lambda ()
-      (with-theme (theme)
-        (padding (:all 20)
-          (column (:gap 20)
-            (scroll (:id :scroll :height 140 :width 200 :cross-align :stretch)
-              (dotimes (i 40)
-                (panel (:id i :all 0 :color :row-hover :height 20) (label "In" :id :words))))
-            (lazy-list (i (loop :for i :below 500 :collect i) :id :lazy :height 140 :width 200)
-              (panel (:id :cell :all 0 :color :row-hover :height 20) (label "Row" :id :words)))
-            (multiple-value-bind (index changed)
-                (list-box (loop :for i :below 40 :collect (format nil "Item ~d" i)) picked
-                          :id :list :rows 6 :width 200)
-              (when changed (setf picked index)))
-            (label (format nil "Picked ~d" picked) :id :picked)))))))
-
-(defun drag-in (screen id x from to)
-  "Press at X in the window, FROM points below the top of ID, move to TO points below it, and leave the
-button down. Returns where it is, for the release."
-  (let ((top (nth-value 1 (core:lookup-target (screen-app screen) id))))
-    (pointer screen :move x (+ top from))
-    (pointer screen :down x (+ top from) :button 0 :buttons 1)
-    (unless (= from to)
-      (pointer screen :move x (+ top to) :buttons 1))
-    (+ top to)))
-
-(defun first-shown (screen id)
-  (s:node-property (node-of screen id) :first-visible))
-
-(define-test the-bar-of-what-scrolls-is-dragged-by-its-thumb-in-every-style ()
-  (dolist (theme '(:light :aqua :system-6 :genera :almighty :almighty-lisp :almighty-dark :studio))
-    (let ((screen (show-sized (lambda () (make-barred theme)) 400f0 640f0)))
-      (dolist (id '(:scroll :lazy))
-        ;; Taken by the thumb, at the top (under the arrow of a style that has one), to the bottom.
-        (let ((y (drag-in screen id 216 14 300)))
-          (assert-eql (- (s:node-property (node-of screen id) :content-height) 140f0)
-                      (offset-of screen id) theme id)
-          ;; The pointer out of the window (nowhere) does not move it, and back at where it took hold,
-          ;; the thumb is where it was.
-          (pointer screen :leave 0 0)
-          (assert-true (plusp (offset-of screen id)) theme id)
-          (pointer screen :move 500 (- y 286) :buttons 1)
-          (assert-true (< (abs (offset-of screen id)) 0.01) theme id)
-          ;; Let go, it stays.
-          (pointer screen :up 500 (- y 286) :button 0)
-          (pointer screen :move 216 y)
-          (assert-true (< (abs (offset-of screen id)) 0.01) theme id)))
-      (let ((y (drag-in screen :list 216 14 300)))
-        (pointer screen :up 216 y :button 0)
-        (assert-eql 34 (first-shown screen :list) theme)
-        ;; A press on the bar is not one on a row.
-        (assert-equal "Picked 1" (s:node-name (node-of screen :picked)) theme)))))
+(define-test the-bar-of-what-scrolls-is-dragged-by-its-thumb ()
+  (checks:check-scrollbars :almighty))
 
 (define-test a-press-on-the-track-of-a-bar-moves-by-a-windowful ()
-  (let ((screen (show-sized (lambda () (make-barred :genera)) 400f0 640f0)))
+  (let ((screen (show-sized (lambda () (make-barred :almighty)) 400f0 640f0)))
     (flet ((tap (id at)
              (pointer screen :up 216 (drag-in screen id 216 at at) :button 0)))
       ;; A line of what showed stays.
@@ -3027,1168 +2747,25 @@ button down. Returns where it is, for the release."
       (pointer screen :up 100 (drag-in screen :list 100 5 5) :button 0)
       (assert-equal "Picked 5" (s:node-name (node-of screen :picked))))))
 
-(defun commands-of (screen)
-  "What SCREEN draws, each a list of its kind, x, y, width, height, corner radius and colour."
-  (let ((list (screen-list screen)))
-    (loop :for i :below (core:display-list-count list)
-          :collect (list (core:display-list-kind list i)
-                         (core:display-list-x list i) (core:display-list-y list i)
-                         (core:display-list-width list i) (core:display-list-height list i)
-                         (core:display-list-parameter list i) (core:display-list-color list i)))))
-
-(define-test genera-is-square-has-a-wide-bar-and-shade-where-there-is-more ()
-  (let* ((screen (show-sized (lambda () (make-barred :genera)) 400f0 640f0))
-         (ink (theme-setting (find-theme :genera) :text)))
-    (labels ((gradients (id wide)
-               ;; The gradients in ID that are as wide as what shows (WIDE) or as the bar, as how far
-               ;; down each begins and its colour there.
-               (multiple-value-bind (x y w h) (core:lookup-target (screen-app screen) id)
-                 (loop :for (kind cx cy cw nil nil color) :in (commands-of screen)
-                       :when (and (= kind core:+command-rounded-gradient+)
-                                  (<= x cx (+ x w)) (<= y cy (+ y h))
-                                  (if wide (>= cw 180) (= cw 16)))
-                         :collect (cons (- cy y) color))))
-             (shaded (id)
-               ;; Which edges are in shade: :above, :below.
-               (loop :for (from) :in (gradients id t)
-                     :collect (if (< from 20) :above :below)))
-             (thumb (id) (cdr (first (gradients id nil)))))
-      ;; What is inside is kept out of the wide bar.
-      (assert-eql 180f0 (third (s:node-bounds (node-of screen 0))))
-      (dolist (id '(:scroll :lazy :list))
-        (let ((resting (thumb id)))
-          (assert-true (> (contrast-ratio resting ink) 15) id)
-          ;; At the top: more below only. In the middle: both. At the end: above only.
-          (assert-equal '(:below) (shaded id) id)
-          (let ((y (drag-in screen id 216 10 50)))
-            (assert-equal '(:above :below) (shaded id) id)
-            ;; Held, the thumb is darker, and not black.
-            (assert-true (> (contrast-ratio resting (thumb id)) 1.2) id)
-            (assert-true (> (contrast-ratio (thumb id) ink) 10) id)
-            (pointer screen :move 216 (+ y 200) :buttons 1)
-            (assert-equal '(:above) (shaded id) id)
-            (pointer screen :up 216 (+ y 200) :button 0)
-            (assert-eql resting (thumb id) id)))))
-    ;; Nothing has round corners, though a panel's :radius is 8 if not given.
-    (let ((square (show-sized
-                   (lambda ()
-                     (lambda ()
-                       (with-theme (:genera)
-                         (column ()
-                           (panel (:id :cell :all 8 :color :row-hover :border-color :text)
-                             (label "a" :id :words))
-                           (pressable (:id :key :all 8 :color :row-hover :border-color :text)
-                             (label "b" :id :words))
-                           (pressable (:id :glass :all 8 :color "#00000020")
-                             (label "c" :id :words))))))
-                   200f0 200f0)))
-      (loop :for (kind nil nil nil nil radius) :in (commands-of square)
-            :when (or (= kind core:+command-rounded-rect+) (= kind core:+command-rounded-gradient+)
-                      (> kind core:+command-rounded-stroke+))
-              :do (assert-true (zerop radius) kind)))))
-
-(define-test genera-buttons-are-light-stand-over-a-shadow-and-sink-when-pressed ()
-  (let ((ink (theme-setting (find-theme :genera) :text)))
-    (dolist (look '(:primary :secondary :pressable :coloured :toggle))
-      (let ((screen (show-sized
-                     (lambda ()
-                       (lambda ()
-                         (with-theme (:genera)
-                           (padding (:all 20)
-                             (ecase look
-                               ((:primary :secondary) (button "Go" :id :go :style look))
-                               (:pressable (pressable (:id :go :all 6 :look :button) (label "Go" :id :words)))
-                               (:coloured (pressable (:id :go :all 6 :color :row-hover) (label "Go" :id :words)))
-                               (:toggle (pressable (:id :go :all 6 :selected t) (label "Go" :id :words))))))))
-                     200f0 100f0)))
-        (multiple-value-bind (x y w h) (core:lookup-target (screen-app screen) :go)
-          (flet ((faces ()
-                   (loop :for (kind nil nil nil nil nil color) :in (commands-of screen)
-                         :when (= kind core:+command-rounded-gradient+) :collect color))
-                 (edges ()
-                   (loop :for (kind cx cy cw ch) :in (commands-of screen)
-                         :when (> kind core:+command-rounded-stroke+) :collect (list cx cy cw ch)))
-                 (words ()
-                   (remove-duplicates (loop :for (kind nil nil nil nil nil color) :in (commands-of screen)
-                                            :when (= kind core:+command-glyph+) :collect color)))
-                 (cast-shadow ()
-                   ;; What reaches past the face, down and to the right.
-                   (loop :for (kind cx cy cw ch nil color) :in (commands-of screen)
-                         :when (and (= kind core:+command-rect+) (< x cx (+ x 10)) (< y cy (+ y 10))
-                                    (> (+ cx cw) (+ x w)) (> (+ cy ch) (+ y h)))
-                           :collect color)))
-            (flet ((check-face ()
-                     ;; One light face, its words in ink that reads on it, and one edge, its own.
-                     (assert-eql 1 (length (faces)) look)
-                     (assert-true (> (contrast-ratio (first (faces)) ink) 7) look (faces))
-                     (assert-equal (list ink) (words) look)
-                     (assert-equal (list (list x y w h)) (edges) look)))
-              (check-face)
-              (unless (eq look :toggle)
-                (assert-true (cast-shadow) look)
-                ;; You can see the page through it.
-                (assert-true (every (lambda (color) (< (logand color #xFF) 128)) (cast-shadow)) look)
-                (let ((raised (first (faces))))
-                  (pointer screen :move (+ x 5) (+ y 5))
-                  (check-face)
-                  (assert-true (cast-shadow) look)
-                  (pointer screen :down (+ x 5) (+ y 5) :button 0 :buttons 1)
-                  (check-face)
-                  (assert-false (cast-shadow) look)
-                  (assert-true (> (contrast-ratio raised (first (faces))) 1.2) look))))))))))
-
-;;; --- Almighty widget style ---
-
-(defmacro show-one ((theme &key (width 300f0) (height 200f0)) &body body)
-  "A screen that shows the widget BODY describes in THEME, 20 points from the top left."
-  `(show-sized (lambda () (lambda () (with-theme (,theme) (padding (:all 20) ,@body)))) ,width ,height))
-
-(defparameter +square-icon+
-  (make-image 16 16 (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 255) :scale 2))
-
-(defun show-pressable (theme look)
-  "A screen that shows what is pressed as LOOK, with the id :go and the words Go, in THEME."
-  (show-one (theme)
-    (ecase look
-      ((:primary :secondary :plain) (button "Go" :id :go :style look))
-      (:icon (button "Go" :id :go :icon +square-icon+))
-      (:off (button "Go" :id :go :enabled nil))
-      (:pressable (pressable (:id :go :all 6) (label "Go" :id :words)))
-      (:look-button (pressable (:id :go :all 6 :look :button) (label "Go" :id :words)))
-      (:colored (pressable (:id :go :all 6 :color "#ddeeff") (label "Go" :id :words)))
-      (:glass (pressable (:id :go :all 6 :color "#00000020") (label "Go" :id :words)))
-      (:toggle (pressable (:id :go :all 6 :selected t) (label "Go" :id :words)))
-      (:menu (menu-button "Go" '("New" "Open") :id :go))
-      (:dropdown (dropdown '("Go" "Come") 0 :id :go))
-      (:field (dropdown '("Go" "Come") 0 :id :go :style :field))
-      (:plain-dropdown (dropdown '("Go" "Come") 0 :id :go :style :plain))
-      (:tabs (tabs '("Go" "Come") 0 :id :go))
-      (:bare-tabs (tabs '("Go" "Come") 0 :id :go :rule nil))
-      (:segments (choice '("Go" "Come") 0 :id :go :style :segmented))
-      (:dark (pressable (:id :go :all 6 :color "#203050") (label "Go" :id :words)))
-      (:dark-toggle (pressable (:id :go :all 6 :selected t :selected-color "#203050") (label "Go" :id :words)))
-      (:toggle-off (pressable (:id :go :all 6 :selected nil) (label "Go" :id :words)))
-      (:checkbox (checkbox "Go" t :id :go))
-      (:switch (switch "Go" t :id :go))
-      (:radio (choice '("Go" "Come") 0 :id :go)))))
-
-(defun box-of (screen id)
-  (multiple-value-list (core:lookup-target (screen-app screen) id)))
-
-(defun hold-at (screen id state)
-  "Put the pointer on ID for STATE: :normal (not on it), :hover, or :pressed."
-  (destructuring-bind (x y w h) (box-of screen id)
-    (declare (ignore w h))
-    (ecase state
-      (:normal (pointer screen :move 1 1))
-      (:hover (pointer screen :move (+ x 4) (+ y 4)))
-      (:pressed (pointer screen :move (+ x 4) (+ y 4))
-       (pointer screen :down (+ x 4) (+ y 4) :button 0 :buttons 1)))))
-
-(defun commands-over (screen id)
-  "What SCREEN draws that starts in the box of ID, as COMMANDS-OF has it."
-  (destructuring-bind (x y w h) (box-of screen id)
-    (loop :for command :in (commands-of screen)
-          :when (and (<= x (second command)) (< (second command) (+ x w))
-                     (<= y (third command)) (< (third command) (+ y h)))
-            :collect command)))
-
-(defun of-kind (kind commands)
-  (remove kind commands :key #'first :test #'/=))
-
-(defun edge-strokes (commands)
-  (remove-if-not (lambda (command) (> (first command) core:+command-rounded-stroke+)) commands))
-
-(defun near-gray-p (color level)
-  "True if each channel of COLOR is within 2 of LEVEL."
-  (multiple-value-bind (r g b) (theme:unpack-color color)
-    (every (lambda (channel) (<= (abs (- channel level)) 2)) (list r g b))))
-
-(define-test almighty-theme-is-square-with-no-blur-and-can-be-read ()
-  (let ((almighty (find-theme :almighty)))
-    (assert-eq :almighty (theme-style almighty))
-    (assert-true (member :almighty (style-names)))
-    (let ((form (theme-form almighty)))
-      (assert-eq 'define-theme (first form))
-      (assert-true (same-theme-p almighty (find-theme (eval form)))))
-    (dolist (pair '((:text :background 4.5) (:text :panel 4.5) (:dim-text :panel 3.0)
-                    (:button-text :button 4.5) (:button-text :row-selected 4.5)
-                    (:text :field-fill 4.5) (:tooltip-text :tooltip 4.5)))
-      (destructuring-bind (fg bg min-ratio) pair
-        (assert-true (>= (contrast-ratio (theme-setting almighty fg) (theme-setting almighty bg)) min-ratio)
-                     pair)))
-    ;; Every widget and a dialog: no shadow with a blur, and no round corner. The toast is left out: it is
-    ;; in the window's theme, which is the system's light or dark one.
-    (let* ((screen (show-sized (lambda () (make-aqua-showcase :almighty)) 800f0 1400f0))
-           (commands (commands-of screen))
-           (toast (theme-setting (find-theme (core:context-appearance (screen-context screen))) :tooltip)))
-      (assert-true (of-kind core:+command-rounded-gradient+ commands))
-      (assert-false (of-kind core:+command-shadow+ commands))
-      (loop :for (kind nil nil nil nil radius color) :in commands
-            :when (and (or (= kind core:+command-rounded-rect+) (= kind core:+command-rounded-gradient+)
-                           (= kind core:+command-checkerboard+) (> kind core:+command-rounded-stroke+))
-                       (/= color toast))
-              :do (assert-true (zerop radius) kind)))
-    (let ((screen (show 'gallery:make-almighty-gallery)))
-      (assert-true (find-if (lambda (command) (near-gray-p (seventh command) #xD8))
-                            (of-kind core:+command-rounded-gradient+ (commands-of screen))))
-      (m:click (screen-session screen) :id :press)
-      (assert-equal "Pressed 1 time." (s:node-name (node-of screen :presses))))))
-
-(define-test almighty-pressables-are-light-cast-nothing-and-keep-their-size-in-every-state ()
-  (let ((ink (theme-setting (find-theme :almighty) :text)))
-    ;; How light the top of the face is, at rest, under the pointer and pressed.
-    (loop :for (look . levels) :in '((:primary #xD8 #xE4 #xC2) (:secondary #xEA #xF3 #xD2)
-                                     (:plain nil #xF3 #xD2) (:pressable #xEA #xF3 #xD2)
-                                     (:look-button #xD8 #xE4 #xC2) (:colored) (:toggle #xC2 #xC2 #xC2)
-                                     (:menu #xEA #xF3 nil) (:dropdown #xEA #xF3 nil)
-                                     (:plain-dropdown nil #xF3 nil))
-          :do (let* ((screen (show-pressable :almighty look))
-                     (box (box-of screen :go))
-                     (faces '()))
-                (destructuring-bind (x y w h) box
-                  (loop :for state :in '(:normal :hover :pressed)
-                        :for level := (pop levels)
-                        ;; Pressed, a dropdown and a menu button show their menu, which is not theirs.
-                        :unless (and (eq state :pressed) (member look '(:menu :dropdown :plain-dropdown)))
-                          :do (hold-at screen :go state)
-                              (assert-equal box (box-of screen :go) look state)
-                              (let ((face (seventh (first (of-kind core:+command-rounded-gradient+
-                                                                   (commands-of screen))))))
-                                (push (list face (mapcar #'cddr (commands-over screen :go))) faces)
-                                (when level
-                                  (assert-true (near-gray-p face level) look state face))
-                                (when face
-                                  (assert-true (> (contrast-ratio face ink) 10) look state)))
-                              (loop :for (kind cx cy cw ch nil color) :in (commands-of screen)
-                                    :do (when (= kind core:+command-glyph+)
-                                          (assert-eql ink color look state))
-                                        ;; Nothing is drawn past its edge (a plain dropdown's face is
-                                        ;; two points wider on each side); what is as large as the
-                                        ;; window is its background.
-                                        (unless (or (= kind core:+command-glyph+) (>= cw 300))
-                                          (let ((past (if (eq look :plain-dropdown) 2 0)))
-                                            (assert-true (and (<= (- x past) cx) (<= y cy)
-                                                              (<= (+ cx cw) (+ x w past 0.01))
-                                                              (<= (+ cy ch) (+ y h 0.01)))
-                                                         look state cx cy cw ch))))))
-                (unless (eq look :toggle)
-                  (assert-eql (length faces) (length (remove-duplicates faces :test #'equal)) look))))))
-
-(define-test almighty-words-are-balanced-in-a-face-and-go-down-with-it ()
-  ;; The same theme in Genera's style has the words where they would be with no shift.
-  (let ((unmoved (make-theme :name :test-unmoved :base :almighty :style :genera)))
-    (labels ((words-at (screen)
-               ;; Where the first letter of the words is, and the icon if there is one.
-               (let* ((commands (commands-of screen))
-                      (letter (find-if (lambda (command)
-                                         (and (= (first command) core:+command-glyph+)
-                                              (= (sixth command) (char-code #\G))))
-                                       commands))
-                      (icon (find core:+command-image-tinted+ commands :key #'first)))
-                 (append (subseq letter 1 3) (and icon (subseq icon 1 3)))))
-             (shift (look state &optional open)
-               (flet ((place (theme state)
-                        (let ((screen (show-pressable theme look)))
-                          (if open (click screen :go) (hold-at screen :go state))
-                          (list (words-at screen) (box-of screen :go)
-                                (let ((words (node-of screen :words))) (and words (s:node-bounds words)))))))
-                 (destructuring-bind (words box . bounds) (place :almighty state)
-                   ;; (Genera's own theme has a tab as tall as this one's.)
-                   (destructuring-bind (rest its-box . its-bounds)
-                       (place (if (eq look :tabs) :genera unmoved) :normal)
-                     ;; What a press finds and what a screen reader reads are where they were.
-                     (assert-equal (subseq its-box 0 2) (subseq box 0 2) look state)
-                     (assert-equal its-bounds bounds look state)
-                     (mapcar #'- words rest))))))
-      ;; Right and down; of the button with an icon, its words and then the icon, which goes up to the
-      ;; middle of the face.
-      (loop :for (look normal hover pressed)
-              :in '((:primary (0f0 0.125f0) (0f0 0.125f0) (1f0 1.125f0))
-                    (:plain (0f0 0.125f0) (0f0 0.125f0) (1f0 1.125f0))
-                    (:icon (0f0 0.125f0 0f0 -1f0) (0f0 0.125f0 0f0 -1f0) (1f0 1.125f0 1f0 0f0))
-                    (:off (0f0 0.125f0) (0f0 0.125f0) (0f0 0.125f0))
-                    (:pressable (0f0 0f0) (0f0 0f0) (1f0 1f0))
-                    (:colored (0f0 0f0) (0f0 0f0) (1f0 1f0))
-                    (:toggle (0f0 1f0) (0f0 1f0) (1f0 1f0))
-                    (:menu (0f0 0f0) (0f0 0f0) (0f0 1f0))
-                    (:dropdown (0f0 0f0) (0f0 0f0) (0f0 1f0))
-                    (:field (0f0 0f0) (0f0 0f0) (0f0 0f0))
-                    (:plain-dropdown (0f0 1f0) (0f0 1f0) (0f0 2f0))
-                    (:tabs (0f0 1f0) (0f0 1f0) (0f0 1f0))
-                    (:checkbox (0f0 1.5f0) (0f0 1.5f0) (0f0 1.5f0))
-                    (:switch (0f0 1.5f0) (0f0 1.5f0) (0f0 1.5f0))
-                    (:radio (0f0 1.5f0) (0f0 1.5f0) (0f0 1.5f0)))
-            :do (assert-equal normal (shift look :normal) look)
-                (assert-equal hover (shift look :hover) look)
-                (assert-equal pressed (shift look :pressed) look))
-      (assert-equal '(0f0 1f0) (shift :dropdown nil t))
-      (assert-equal '(0f0 2f0) (shift :plain-dropdown nil t)))
-    ;; Of two segments with the same word, the chosen one's is a point lower.
-    (let* ((screen (show-one (:almighty) (choice '("Go" "Go") 1 :id :go :style :segmented)))
-           (tops (loop :for (kind nil y nil nil code) :in (commands-of screen)
-                       :when (and (= kind core:+command-glyph+) (= code (char-code #\G))) :collect y)))
-      (assert-eql 1f0 (- (second tops) (first tops))))))
-
-(define-test almighty-tabs-and-plain-dropdowns-do-not-grow-with-the-buttons ()
-  (flet ((height (theme look)
-           (fourth (box-of (show-one (theme)
-                             (ecase look
-                               (:button (button "Go" :id :go))
-                               (:segmented (choice '("Go" "Come") 0 :id :go :style :segmented))
-                               (:tabs (tabs '("Go" "Come") 0 :id :go))
-                               (:field (text-field "Go" :id :go))
-                               (:field-dropdown (dropdown '("Go") 0 :id :go :style :field))
-                               (:plain (dropdown '("Go") 0 :id :go :style :plain))))
-                           :go))))
-    (assert-eql (+ 2 (height :genera :button)) (height :almighty :button))
-    (assert-eql (height :almighty :button) (height :almighty :segmented))
-    (assert-eql (height :genera :tabs) (height :almighty :tabs))
-    (assert-eql (height :genera :button) (height :genera :tabs))
-    (assert-eql (+ 2 (height :genera :plain)) (height :almighty :plain))
-    (assert-eql (height :almighty :field) (height :almighty :field-dropdown))))
-
-(define-test almighty-fields-are-flat-with-a-shade-inside-and-a-list-box-has-none ()
-  (flet ((chrome (look)
-           (let ((screen (show-one (:almighty)
-                           (ecase look
-                             (:field (text-field "Go" :id :go))
-                             (:off (text-field "Go" :id :go :enabled nil))
-                             (:invalid (text-field "Go" :id :go :invalid t))
-                             (:area (text-area "Go" :id :go :width 200 :rows 3))
-                             (:combo (combo-box "Go" '() :id :go))
-                             (:dropdown (dropdown '("Go") 0 :id :go :style :field))
-                             (:list (list-box '("Go" "Come") 1 :id :go :rows 3))))))
-             (values (commands-over screen :go) (box-of screen :go) screen)))
-         (hairline-p (command) (= (first command) (+ core:+command-rounded-stroke+ 4))))
-    (dolist (look '(:field :area :combo :dropdown))
-      (multiple-value-bind (commands box) (chrome look)
-        (destructuring-bind (x y w h) box
-          ;; One color as large as the field, and nothing lighter over a part of it, however tall it is.
-          ;; What is drawn over it in its left half is its shade: along the top, and down the left.
-          (assert-equal (append (list core:+command-rect+) box (list 0f0 (theme-setting (find-theme :almighty) :field-fill)))
-                        (first commands) look)
-          (let ((shades (loop :for command :in (rest (of-kind core:+command-rect+ commands))
-                              :when (< (second command) (+ x 4)) :collect command)))
-            (assert-equal (list (list (1+ x) (+ y 3) 1f0 (- h 4)) (list (1+ x) (1+ y) (- w 2) 2f0))
-                          (loop :for shade :in shades :collect (subseq shade 1 5)) look)
-            (dolist (shade shades)
-              (assert-eql #x00000033 (seventh shade) look)))
-          (assert-true (hairline-p (first (edge-strokes commands))) look))))
-    ;; Not enabled, its edge is solid and pale.
-    (let ((edge (first (edge-strokes (chrome :off)))) (list (screen-list (nth-value 2 (chrome :off)))))
-      (assert-eql (theme-setting (find-theme :almighty) :button-disabled) (seventh edge))
-      (assert-false (loop :for i :below (core:display-list-count list)
-                          :thereis (and (> (core:display-list-kind list i) core:+command-rounded-stroke+)
-                                        (plusp (core:display-list-extra list i))))))
-    (assert-true (of-kind core:+command-checkerboard+ (chrome :invalid)))
-    (multiple-value-bind (commands box) (chrome :list)
-      (assert-false (of-kind core:+command-rounded-gradient+ commands))
-      (let ((ground (first (of-kind core:+command-rect+ commands))))
-        (assert-equal box (subseq ground 1 5))
-        (assert-eql (theme-setting (find-theme :almighty) :field-fill) (seventh ground)))
-      (assert-false (find #x00000033 (of-kind core:+command-rect+ commands) :key #'seventh)))))
-
-(define-test almighty-shows-the-keyboard-with-one-thin-line-and-the-caret-with-a-plain-bar ()
-  (dolist (look '(:button :field :area :list :checkbox))
-    (let* ((screen (show-one (:almighty)
-                     (ecase look
-                       (:button (button "Go" :id :go))
-                       (:field (text-field "Go" :id :go))
-                       (:area (text-area "Go" :id :go :width 200 :rows 3))
-                       (:list (list-box '("Go" "Come") 1 :id :go :rows 3))
-                       (:checkbox (checkbox "Go" nil :id :go)))))
-           (before (commands-of screen)))
-      (key screen #\Tab)
-      ;; All that the keyboard adds to what was drawn: a line a point away from the outline, seen
-      ;; through, and in what is typed in a bar. The outline is as it was.
-      (let ((added (set-difference (commands-of screen) before :test #'equal))
-            (typed-in (member look '(:field :area))))
-        (assert-false (set-difference before (commands-of screen) :test #'equal) look)
-        (assert-eql (if typed-in 2 1) (length added) look)
-        (let ((ring (first (edge-strokes added))))
-          (assert-eql (+ core:+command-rounded-stroke+ 4) (first ring) look)
-          (destructuring-bind (x y w h) (box-of screen :go)
-            (assert-equal (if (eq look :checkbox)
-                              (list (- x 2) (+ y 1) 20f0 20f0)
-                              (list (- x 2) (- y 2) (+ w 4) (+ h 4)))
-                          (subseq ring 1 5) look))
-          (assert-true (< 100 (logand (seventh ring) #xFF) 200) look))
-        (when typed-in
-          (let ((caret (first (of-kind core:+command-rect+ added))))
-            (assert-eql 1.5f0 (fourth caret) look)
-            (assert-true (> (fifth caret) 10) look)))))))
-
-(define-test almighty-has-no-shade-where-there-is-more-to-scroll-to ()
-  (let ((screen (show-sized (lambda () (make-barred :almighty)) 400f0 640f0)))
-    (flet ((shades ()
-             ;; Gradients as wide as what scrolls; a bar's thumb is as wide as the bar.
-             (remove-if (lambda (command) (< (fourth command) 180))
-                        (of-kind core:+command-rounded-gradient+ (commands-of screen)))))
-      (dolist (id '(:scroll :lazy :list))
-        (assert-false (shades) id)
-        ;; In the middle there is more both ways.
-        (let ((y (drag-in screen id 216 10 50)))
-          (assert-false (shades) id)
-          (pointer screen :up 216 y :button 0))))))
-
-(define-test almighty-chosen-menu-row-is-dark-with-light-words-and-a-dialog-has-one-frame ()
-  (let ((screen (show-pressable :almighty :dropdown))
-        (theme (find-theme :almighty)))
-    (click screen :go)
-    ;; The faces drawn after the dropdown's own: the menu's, light and with no frame inside it, and the
-    ;; chosen row's.
-    (destructuring-bind (own menu row) (of-kind core:+command-rounded-gradient+ (commands-of screen))
-      (declare (ignore own))
-      (assert-true (near-gray-p (seventh menu) #xF6))
-      (assert-true (near-gray-p (seventh row) #x40))
-      (flet ((inside-p (command box)
-               (destructuring-bind (x y w h) (subseq box 1 5)
-                 (and (<= x (second command) (+ x w)) (<= y (third command) (+ y h))))))
-        (assert-equal (list (subseq menu 1 5) (subseq row 1 5))
-                      (loop :for stroke :in (edge-strokes (commands-of screen))
-                            :when (inside-p stroke menu) :collect (subseq stroke 1 5)))
-        (let ((words (of-kind core:+command-glyph+ (commands-of screen))))
-          ;; Its tick and its words.
-          (assert-equal (make-list 3 :initial-element (theme-setting theme :button-text))
-                        (loop :for word :in words :when (inside-p word row) :collect (seventh word)))
-          (assert-equal (make-list 4 :initial-element (theme-setting theme :text))
-                        (loop :for word :in words
-                              :when (and (inside-p word menu) (not (inside-p word row)))
-                                :collect (seventh word)))))))
-  (flet ((frames (theme)
-           (let ((screen (show-one (theme :width 400f0)
-                           (stack (:id :all :width 360 :height 160)
-                             (dialog (:id :ask :open t :title "Sure?") (label "Go" :id :words))))))
-             (length (edge-strokes (commands-over screen :ask))))))
-    (assert-eql 1 (frames :almighty))
-    (assert-eql 2 (frames :genera))))
-
-(define-test almighty-draws-the-button-color-of-a-theme-as-it-is-if-it-is-not-a-gray ()
-  (flet ((words (screen)
-           (remove-duplicates (mapcar #'seventh (of-kind core:+command-glyph+ (commands-over screen :go)))))
-         (face (screen)
-           (seventh (first (of-kind core:+command-rounded-gradient+ (commands-over screen :go)))))
-         (has-p (color screen)
-           (find color (commands-over screen :go) :key #'seventh)))
-    ;; The accent is the button color; on blue, the words are the theme's white. A yellow given alone
-    ;; keeps the theme's white too, which cannot be read on it, so the words are its ink.
-    (loop :for (theme color words)
-            :in (list (list (make-theme :name :test-blue :base :almighty :accent "#1f6fd0") #x1F6FD0FF #xFFFFFFFF)
-                      (list (make-theme :name :test-yellow :base :almighty :button "#f0b400") #xF0B400FF #x000000FF))
-          :do (dolist (look '(:primary :icon :look-button :toggle))
-                (let ((screen (show-pressable theme look)) (faces '()))
-                  (dolist (state '(:normal :hover :pressed))
-                    (hold-at screen :go state)
-                    (push (face screen) faces)
-                    (assert-equal (list words) (words screen) look state)
-                    (assert-true (> (contrast-ratio (face screen) words) 3.5) look state))
-                  (cond ((eq look :toggle)
-                         (assert-true (< (contrast-ratio (first faces) color) 1.4)))
-                        (t (assert-eql color (third faces) look)
-                           (assert-eql 3 (length (remove-duplicates faces)) look)))
-                  (when (eq look :icon)
-                    (assert-eql words (seventh (first (of-kind core:+command-image-tinted+
-                                                               (commands-over screen :go))))))))
-              ;; What is not a primary button is as light as it was.
-              (loop :for (look level) :in '((:secondary #xEA) (:pressable #xEA) (:dropdown #xEA) (:off #xF0))
-                    :do (assert-true (near-gray-p (face (show-pressable theme look)) level) look))
-              (assert-equal '(#x000000FF) (words (show-pressable theme :secondary)))
-              ;; What says that something is on is in the color, unless it is not enabled.
-              (dolist (look '(:box :tick :switch :radio :slider))
-                (dolist (enabled '(t nil))
-                  (let ((screen (show-one (theme)
-                                  (ecase look
-                                    (:box (checkbox "Go" t :id :go :enabled enabled))
-                                    (:tick (checkbox "Go" t :id :go :enabled enabled :style :tick))
-                                    (:switch (switch "Go" t :id :go :enabled enabled))
-                                    (:radio (choice '("Go" "Come") 0 :id :go :enabled enabled))
-                                    (:slider (slider 40 0 100 :id :go :style :line :width 200 :enabled enabled))))))
-                    (if enabled
-                        (assert-true (has-p color screen) look)
-                        (assert-false (has-p color screen) look)))))
-              (let ((screen (show-pressable theme :dropdown)))
-                (click screen :go)
-                (destructuring-bind (own menu row) (of-kind core:+command-rounded-gradient+ (commands-of screen))
-                  (declare (ignore own))
-                  (assert-true (near-gray-p (seventh menu) #xF6))
-                  (assert-eql color (seventh row))
-                  (assert-equal (make-list 3 :initial-element words)
-                                (loop :for (kind nil y nil nil nil ink) :in (commands-of screen)
-                                      :when (and (= kind core:+command-glyph+)
-                                                 (< (third row) y (+ (third row) (fifth row))))
-                                        :collect ink))))
-              ;; On and not enabled, a toggle can still be read.
-              (let ((screen (show-one (theme)
-                              (pressable (:id :go :all 6 :selected t :enabled nil) (label "Go" :id :words)))))
-                (assert-true (> (contrast-ratio (face screen) (first (words screen))) 3.5))))
-    ;; A gray leaves the face light and its words ink.
-    (let ((screen (show-pressable (make-theme :name :test-gray :base :almighty :button "#707478") :primary)))
-      (assert-true (> (contrast-ratio (face screen) #x000000FF) 10))
-      (assert-equal '(#x000000FF) (words screen)))))
-
-;;; --- the Almighty style in the colors of almighty-lisp ---
-
-(defun far-color (command)
-  "The other color of COMMAND, a gradient or a checkerboard, as COMMANDS-OF has it with the extra field at
-the end: six bits of each channel are kept."
-  (let ((packed (round (eighth command))))
-    (flet ((channel (at) (round (* (ldb (byte 6 at) packed) 255) 63)))
-      (core:pack-color (channel 18) (channel 12) (channel 6) (channel 0)))))
-
-(defun lit (color layers x y)
-  "COLOR under those of LAYERS, commands that let it show through, the last drawn first, that are over X, Y."
-  (dolist (layer (reverse layers) color)
-    (destructuring-bind (left top w h) (subseq layer 1 5)
-      (when (and (<= left x (+ left w)) (<= top y (+ top h)))
-        (setf color (mix-colors color (theme:with-alpha (seventh layer) 255)
-                                (/ (ldb (byte 8 0) (seventh layer)) 255)))))))
-
-(defun words-on-grounds (screen &key lit)
-  "Each letter and each icon that SCREEN draws, as its color and a list of the colors under the middle of
-it: those of the last thing drawn there that is opaque, both if it goes from one to another. Light and shade
-that let it show through are counted if LIT: for a face, four points in from its top and from its foot, past
-its lip."
-  (let* ((list (screen-list screen))
-         (commands (loop :for command :in (commands-of screen) :for i :from 0
-                         :collect (append command (list (core:display-list-extra list i)))))
-         (drawn '()) (found '()))
-    (dolist (command commands (nreverse found))
-      (destructuring-bind (kind x y w h radius color extra) command
-        (declare (ignore radius extra))
-        (cond ((or (= kind core:+command-glyph+) (= kind core:+command-image-tinted+))
-               (let* ((cx (+ x (/ w 2))) (cy (+ y (/ h 2)))
-                      (at (position-if (lambda (under)
-                                         (destructuring-bind (ux uy uw uh) (subseq under 1 5)
-                                           (and (= (ldb (byte 8 0) (seventh under)) 255)
-                                                (<= ux cx (+ ux uw)) (<= uy cy (+ uy uh)))))
-                                       drawn)))
-                 (when at
-                   (let* ((ground (nth at drawn))
-                          (face (= (first ground) core:+command-rounded-gradient+))
-                          ;; Not what is on another part of the ground, as the chosen row is of a menu.
-                          (layers (and lit
-                                       (remove-if-not
-                                        (lambda (layer)
-                                          (destructuring-bind (lx ly lw lh) (subseq layer 1 5)
-                                            (and (< (ldb (byte 8 0) (seventh layer)) 255)
-                                                 (or (and (<= lx cx (+ lx lw)) (<= ly cy (+ ly lh)))
-                                                     (and face (= lx (1+ (second ground)))
-                                                          (= lw (- (fourth ground) 2)))))))
-                                        (subseq drawn 0 at)))))
-                     (flet ((under (color y) (lit color layers cx y)))
-                       (push (list color
-                                   (if (member (first ground)
-                                               (list core:+command-rect+ core:+command-rounded-rect+))
-                                       (list (under (seventh ground) cy))
-                                       (list (under (seventh ground) (if face (+ (third ground) 4) cy))
-                                             (under (far-color ground)
-                                                    (if face (+ (third ground) (fifth ground) -4) cy)))))
-                             found))))))
-              ((and (plusp (ldb (byte 8 0) color))
-                    (or (= kind core:+command-rect+)
-                        (and (= (ldb (byte 8 0) color) 255)
-                             (member kind (list core:+command-rounded-rect+ core:+command-rounded-gradient+
-                                                core:+command-checkerboard+)))))
-               (push command drawn)))))))
-
-(defun least-contrast (word)
-  "The contrast of WORD, one of WORDS-ON-GROUNDS, with what is under it, where it is least."
-  (loop :for ground :in (second word) :minimize (contrast-ratio (first word) ground)))
-
-(defun hue-of (color)
-  "Whether COLOR is :yellow or :cyan, or NIL if it is neither."
-  (multiple-value-bind (r g b) (theme:unpack-color color)
-    (cond ((and (> r 200) (> g 170) (> (- r b) 60)) :yellow)
-          ((and (> g 200) (> b 225) (> (- b r) 40)) :cyan))))
-
-(defun face-hue (screen id)
-  "The hue of the first face drawn in the box of ID, at its top."
-  (let ((face (first (of-kind core:+command-rounded-gradient+ (commands-over screen id)))))
-    (and face (hue-of (seventh face)))))
-
-(define-test almighty-lisp-is-a-theme-of-the-almighty-style-with-colors-of-its-own ()
-  (let ((theme (find-theme :almighty-lisp)))
-    (assert-eq :almighty (theme-style theme))
-    ;; Written out and read again, it has every color it had, those that let what is under them show too.
-    (let ((again (find-theme (eval (theme-form theme)))))
-      (assert-true (same-theme-p theme again))
-      (assert-equal (theme:theme-extra theme) (theme:theme-extra again))
-      (assert-eql #xFFFFFF1A (theme:theme-color :light-disabled again)))
-    ;; The themes it is made from draw all of theirs from ink and paper.
-    (assert-false (theme:theme-extra (find-theme :almighty)))
-    (assert-false (theme:theme-extra (find-theme :genera)))
-    (let ((screen (show 'gallery:make-almighty-lisp-gallery)))
-      (assert-eq :yellow (face-hue screen :press))
-      (m:click (screen-session screen) :id :press)
-      (assert-equal "Pressed 1 time." (s:node-name (node-of screen :presses))))))
-
-(defun call-with-worded-screens (theme function)
-  "Call FUNCTION with a screen in THEME for each look and state of what has words on it, the least number of
-letters it shows, and what it is."
-  (dolist (look '(:primary :secondary :plain :icon :pressable :look-button :colored :dark :dark-toggle :glass
-                  :toggle :toggle-off :menu :dropdown :field :plain-dropdown :tabs :bare-tabs :segments
-                  :checkbox :switch :radio))
-    (let ((screen (show-pressable theme look)))
-      ;; Pressed, what has a menu shows it.
-      (dolist (state '(:normal :hover :pressed))
-        (hold-at screen :go state)
-        (funcall function screen 2 look state))))
-  (funcall function
-           (show-one (theme :height 460f0)
-             (column (:gap 10)
-               (text-field "Typed" :id :a) (text-field "" :id :b :placeholder "Empty")
-               (text-field "Wrong" :id :c :invalid t) (combo-box "Typed" '("Typed") :id :d)
-               (text-area "Typed" :id :e :rows 2) (code-view "(go)" :id :f :rows 2)
-               (checkbox "Tick" t :id :g :style :tick)
-               (label "Dim" :id :h :color :dim-text)
-               (panel (:id :i :all 4) (label "Dim" :id :j :color :dim-text))))
-           35 :fields)
-  ;; The chosen row, one with the pointer on it, and one with neither.
-  (let ((screen (show-one (theme)
-                  (column (:gap 10)
-                    (list-box '("One" "Two" "Three") 0 :id :list :rows 3)
-                    (tree '("One" "Two") :id :tree :selected "One" :children (constantly nil))))))
-    (dolist (id '(:list :tree))
-      (destructuring-bind (x y w h) (box-of screen id)
-        (declare (ignore w))
-        (dolist (down '(0.2 0.7))
-          (pointer screen :move (+ x 20) (+ y (* down h)))
-          (funcall function screen 17 id down)))))
-  (funcall function
-           (show-one (theme :width 400f0)
-             (stack (:id :all :width 360 :height 160)
-               (dialog (:id :ask :open t :title "Sure?") (button "Go" :id :go))))
-           7 :dialog)
-  ;; A tooltip and a toast are in the window's theme, the one that is called :dark, which an app can define
-  ;; again.
-  (let ((dark (find-theme :dark)))
-    (unwind-protect
-         (with-clock (clock)
-           (define-theme :dark (:base theme))
-           (let ((screen (show (lambda () (lambda () (button "Go" :id :go :tooltip "Tip") (toast "Done"))))))
-             (rest-on screen :go)
-             (core:advance-virtual-clock clock 600000000)
-             (draw screen)
-             (assert-true (tooltip-of screen))
-             ;; Its bar is two points wide.
-             (assert-true (find-if (lambda (command)
-                                     (and (= (fourth command) 2)
-                                          (eql (seventh command) (theme:theme-color :secondary (find-theme theme)))))
-                                   (of-kind core:+command-rect+ (commands-of screen))))
-             (funcall function screen 9 :tooltip)))
-      (define-theme :dark (:base dark)))))
-
-(define-test almighty-lisp-words-can-be-read-on-what-they-are-drawn-on ()
-  (let ((navy (theme:theme-color :face-text (find-theme :almighty-lisp)))
-        (least 21))
-    (call-with-worded-screens
-     :almighty-lisp
-     (lambda (screen count &rest about)
-       ;; At least COUNT letters, or it is not looking at what it is meant to.
-       (let ((words (words-on-grounds screen)))
-         (assert-true (>= (length words) count) about (length words))
-         (dolist (word words)
-           (setf least (min least (least-contrast word)))
-           (assert-true (>= (least-contrast word) (if (eql (first word) navy) 7.3 4.5))
-                        about word (least-contrast word))))))
-    ;; It looked at the ones that are the hardest to read.
-    (assert-true (< least 5))))
-
-(define-test almighty-lisp-is-yellow-where-chosen-and-cyan-where-live ()
-  (loop :for (look . hues) :in '((:primary :yellow :yellow :yellow) (:look-button :yellow :yellow :yellow)
-                                 (:toggle :yellow :yellow :yellow) (:checkbox :yellow :yellow :yellow)
-                                 (:secondary nil :cyan :cyan) (:pressable nil :cyan :cyan)
-                                 (:toggle-off nil :cyan :cyan) (:plain nil :cyan :cyan)
-                                 (:dropdown nil :cyan :cyan) (:menu nil :cyan :cyan) (:field nil :cyan :cyan)
-                                 (:switch nil :cyan :cyan) (:bare-tabs :cyan :cyan :cyan))
-        :do (let ((screen (show-pressable :almighty-lisp look)))
-              (loop :for state :in '(:normal :hover :pressed) :for hue :in hues
-                    :do (hold-at screen :go state)
-                        (assert-eq hue (face-hue screen :go) look state))))
-  (flet ((has-p (color screen id)
-           (find (theme:theme-color color (find-theme :almighty-lisp)) (commands-over screen id) :key #'seventh)))
-    ;; What is chosen.
-    (assert-true (has-p :accent (show-pressable :almighty-lisp :switch) :go))
-    (assert-true (has-p :diamond-chosen-top (show-pressable :almighty-lisp :radio) :go))
-    (let ((segments (of-kind core:+command-rounded-gradient+
-                             (commands-of (show-pressable :almighty-lisp :segments)))))
-      (assert-equal '(nil :cyan) (mapcar (lambda (face) (hue-of (seventh face))) segments)))
-    (let ((screen (show-pressable :almighty-lisp :dropdown)))
-      (click screen :go)
-      ;; The dropdown's own face, its menu's, and the chosen row's.
-      (assert-equal '(:cyan nil :yellow)
-                    (mapcar (lambda (face) (hue-of (seventh face)))
-                            (of-kind core:+command-rounded-gradient+ (commands-of screen)))))
-    ;; What is live: a value, what is held, what has the keyboard, and what is typed at.
-    (let ((screen (show-one (:almighty-lisp :height 300f0)
-                    (column (:gap 10)
-                      (slider 40 0 100 :id :slider :width 200) (slider 40 0 100 :id :line :width 200 :style :line)
-                      (progress 0.5 :id :progress :width 200) (spinner :id :spinner)
-                      (text-field "Typed" :id :typed)
-                      (list-box '("One" "Two" "Three" "Four" "Five") 0 :id :list :rows 3 :width 200)))))
-      (dolist (id '(:slider :line :progress :spinner))
-        (assert-true (has-p :secondary screen id) id))
-      (assert-true (has-p :row-selected screen :list))
-      (assert-false (has-p :caret screen :typed))
-      (click screen :typed)
-      (assert-true (has-p :caret screen :typed))
-      (assert-true (find (dpb 153 (byte 8 0) (theme:theme-color :ring (find-theme :almighty-lisp)))
-                         (edge-strokes (commands-of screen)) :key #'seventh))
-      (destructuring-bind (x y w h) (box-of screen :slider)
-        (pointer screen :move (+ x (* 0.4 w)) (+ y (/ h 2)))
-        (pointer screen :down (+ x (* 0.4 w)) (+ y (/ h 2)) :button 0 :buttons 1)
-        (assert-eq :cyan (face-hue screen :slider))
-        (pointer screen :up (+ x (* 0.4 w)) (+ y (/ h 2)) :button 0))
-      (destructuring-bind (x y w h) (box-of screen :list)
-        (declare (ignore h))
-        (assert-eq nil (face-hue screen :list))
-        (pointer screen :move (+ x w -8) (+ y 8))
-        (pointer screen :down (+ x w -8) (+ y 8) :button 0 :buttons 1)
-        (assert-eq :cyan (face-hue screen :list))))))
-
-(define-test almighty-lisp-draws-its-lines-in-the-colors-it-has-for-them ()
-  (let ((theme (find-theme :almighty-lisp)))
-    (labels ((color (name) (theme:theme-color name theme))
-             (colors (screen id kind)
-               (remove-duplicates (mapcar #'seventh (of-kind kind (commands-over screen id)))))
-             (frame (screen id)
-               (remove-duplicates (mapcar #'seventh (edge-strokes (commands-over screen id))))))
-      (let ((screen (show-one (:almighty-lisp :width 400f0 :height 500f0)
-                      (column (:gap 10 :width 300)
-                        (divider :id :plain) (divider :id :dashed :dash 2) (divider :id :thick :thickness 3)
-                        (divider :id :own :color :dim-text)
-                        (panel (:id :panel :all 6 :width 100) (label "In" :id :in))
-                        (split (:id :split :height 40 :width 200) (label "L" :id :l) (label "R" :id :r))
-                        (text-area "Typed" :id :area :rows 2) (code-view "(go)" :id :code :rows 2)
-                        (text-field "Typed" :id :wrong :invalid t)
-                        (tabs '("Go" "Come") 0 :id :tabs)))))
-        (dolist (id '(:plain :dashed :thick))
-          (assert-equal (list (color :rule)) (colors screen id core:+command-rect+) id))
-        (assert-equal (list (color :dim-text)) (colors screen :own core:+command-rect+))
-        ;; The head of a panel, and its outline.
-        (assert-true (member (color :rule) (colors screen :panel core:+command-rect+)))
-        (assert-equal (list (color :line)) (frame screen :panel))
-        (assert-true (member (color :rule) (colors screen :split core:+command-rect+)))
-        ;; Code has a frame of its own, and so has a field that is refused.
-        (assert-equal (list (color :field-border)) (frame screen :area))
-        (assert-equal (list (color :secondary)) (frame screen :code))
-        (assert-true (member (color :secondary) (colors screen :code core:+command-rect+)))
-        (assert-equal (list (color :field-invalid-border)) (frame screen :wrong))
-        ;; The rule under tabs, and the top of the chosen one, which stands through it.
-        (assert-equal '(2.0 3.0)
-                      (sort (loop :for (kind nil nil w h nil line) :in (commands-over screen :tabs)
-                                  :when (and (= kind core:+command-rect+) (= line (color :secondary)) (> w 2))
-                                    :collect h)
-                            #'<))
-        ;; A splitter is live while the pointer is on it.
-        (let ((line (find (color :rule) (commands-over screen :split) :key #'seventh)))
-          (assert-false (member (color :secondary) (colors screen :split core:+command-rect+)))
-          (pointer screen :move (second line) (+ (third line) 4))
-          (assert-true (member (color :secondary) (colors screen :split core:+command-rect+)))))
-      (assert-equal (list (color :line)) (frame (show-pressable :almighty-lisp :primary) :go))
-      ;; Not enabled, words are dim and can still be made out, on a color of the app's own too.
-      (dolist (own '(nil "#ddeeff" "#203050"))
-        (let ((screen (show-one (:almighty-lisp)
-                        (pressable (:id :go :all 6 :enabled nil :color own) (label "Go" :id :words)))))
-          (dolist (word (words-on-grounds screen))
-            (assert-eql (color :dim-text) (first word) own)
-            (assert-true (>= (least-contrast word) 2.8) own (least-contrast word)))))
-      (let ((screen (show-one (:almighty-lisp)
-                      (pressable (:id :go :all 6 :enabled nil :selected t) (label "Go" :id :words)))))
-        (dolist (word (words-on-grounds screen))
-          (assert-true (>= (least-contrast word) 7) word)))
-      ;; The frame of a dialog, and the scrim under it: of this theme, and of one based on another of the style.
-      (loop :for (name scrim) :in (list (list :almighty-lisp #x090F2299) (list :genera #x00000070)
-                                        (list (make-theme :name :test-scrim :base :genera :scrim "#11223344")
-                                              #x11223344))
-            :do (let* ((screen (show-one (name :width 400f0)
-                                 (stack (:id :all :width 360 :height 160)
-                                   (dialog (:id :ask :open t :title "Sure?") (label "Go" :id :words))))))
-                  (assert-true (member scrim (mapcar #'seventh (of-kind core:+command-checkerboard+
-                                                                        (commands-of screen)))))
-                  (when (eq name :almighty-lisp)
-                    (assert-equal (list (color :rule)) (frame screen :ask))))))))
-
-(defun assert-draws-every-color-of (name parts)
-  "The theme called NAME draws each color of its :EXTRA somewhere. Of the light and of the shade there is a
-part, which is more or less by the face: PARTS has the alphas there are of such a color."
-  (let ((theme (find-theme name)) (drawn '()))
-    (labels ((take (screen)
-               (loop :with list := (screen-list screen)
-                     :for command :in (commands-of screen) :for i :from 0
-                     :do (pushnew (seventh command) drawn)
-                         (when (or (= (first command) core:+command-rounded-gradient+)
-                                   (= (first command) core:+command-checkerboard+))
-                           (pushnew (far-color (append command (list (core:display-list-extra list i)))) drawn))))
-             (near-p (a b)
-               ;; The far color of a gradient has six bits of each channel.
-               (every (lambda (x y) (<= (abs (- x y)) 2))
-                      (multiple-value-list (theme:unpack-color a)) (multiple-value-list (theme:unpack-color b)))))
-      (dolist (look '(:primary :secondary :plain :off :toggle :checkbox :switch :radio :dropdown :segments))
-        (let ((screen (show-pressable name look)))
-          (dolist (state '(:normal :hover :pressed))
-            (hold-at screen :go state)
-            (take screen))))
-      (let ((screen (show-one (name :height 640f0)
-                      (column (:gap 10)
-                        (button "Go" :id :off :enabled nil :style :secondary)
-                        (checkbox "Go" t :id :tick :style :tick) (checkbox "Go" t :id :tick-off :style :tick :enabled nil)
-                        (choice '("Go" "Come") 0 :id :radio :enabled nil)
-                        (switch "Go" nil :id :switch) (slider 40 0 100 :id :slider :width 200)
-                        (slider 40 0 100 :id :line :width 200 :style :line)
-                        (progress 0.5 :id :progress :width 200) (divider :id :rule)
-                        (text-field "Go" :id :field) (text-field "Go" :id :wrong :invalid t)
-                        (text-field "Go" :id :field-off :enabled nil)))))
-        (take screen)
-        (hold-at screen :line :hover)
-        (take screen)
-        (destructuring-bind (x y w h) (box-of screen :slider)
-          (pointer screen :move (+ x (* 0.4 w)) (+ y (/ h 2)))
-          (pointer screen :down (+ x (* 0.4 w)) (+ y (/ h 2)) :button 0 :buttons 1)
-          (take screen)
-          (pointer screen :up (+ x (* 0.4 w)) (+ y (/ h 2)) :button 0))
-        (destructuring-bind (x y w h) (box-of screen :tick)
-          (declare (ignore w))
-          (pointer screen :move (+ x 5) (+ y (/ h 2)))
-          (pointer screen :down (+ x 5) (+ y (/ h 2)) :button 0 :buttons 1)
-          (take screen)))
-      (loop :for (key color) :on (theme:theme-extra theme) :by #'cddr
-            :do (dolist (alpha (getf parts key (list (ldb (byte 8 0) color))))
-                  (let ((color (dpb alpha (byte 8 0) color)))
-                    (assert-true (find-if (lambda (one) (near-p one color)) drawn) key alpha)))))))
-
-(define-test almighty-lisp-draws-every-color-that-it-names ()
-  (assert-draws-every-color-of :almighty-lisp
-                               '(:light (128 204) :light-disabled (16) :shade (51 64) :shade-warm (89 102)
-                                 :well-shade (153 15))))
-
-;;; --- the Almighty style in the dark ---
-
-(defun pale-p (color)
-  "True if dark words read better on COLOR than light ones do."
-  (> (contrast-ratio color #x000000FF) (contrast-ratio color #xFFFFFFFF)))
-
-(defun face-of (screen id)
-  "What SCREEN draws from the first face in the box of ID on: its commands."
-  (member core:+command-rounded-gradient+ (commands-over screen id) :key #'first))
-
-(define-test almighty-dark-is-a-theme-of-the-almighty-style-that-the-gallery-can-be-in ()
-  (let* ((theme (find-theme :almighty-dark))
-         (again (find-theme (eval (theme-form theme)))))
-    (assert-eq :almighty (theme-style theme))
-    (assert-true (same-theme-p theme again))
-    (assert-equal (theme:theme-extra theme) (theme:theme-extra again))
-    (let ((screen (show 'gallery:make-almighty-dark-gallery)))
-      (assert-eql (theme:theme-color :face-primary-top theme) (seventh (first (face-of screen :press))))
-      (m:click (screen-session screen) :id :press)
-      (assert-equal "Pressed 1 time." (s:node-name (node-of screen :presses)))
-      ;; The last of the themes in the dropdown at its top, whose first is the system's: light or dark, and
-      ;; never this one.
-      (assert-equal "Almighty Dark" (s:node-value (node-of screen :gallery-theme)))
-      (m:click (screen-session screen) :id :gallery-theme)
-      (assert-equal "Almighty Dark" (first (last (menu-rows screen))))
-      (m:click (screen-session screen) :role :menu-item :name "System")
-      (assert-equal "System" (s:node-value (node-of screen :gallery-theme)))
-      (assert-false (find (theme:theme-color :face-primary-top theme) (commands-of screen) :key #'seventh)))))
-
-(define-test almighty-dark-words-can-be-read-in-the-light-on-what-they-are-drawn-on ()
-  (let* ((theme (find-theme :almighty-dark))
-         (light (theme:theme-color :face-text theme))
-         (dark (theme-setting theme :button-text)))
-    (call-with-worded-screens
-     :almighty-dark
-     (lambda (screen count &rest about)
-       (let ((words (words-on-grounds screen :lit t)))
-         (assert-true (>= (length words) count) about (length words))
-         (dolist (word words)
-           (assert-true (>= (least-contrast word) 4.5) about word (least-contrast word))))))
-    ;; What each face comes to, at its top and at its foot.
-    (flet ((check (screen words &rest contrasts)
-             (let ((word (find-if (lambda (word) (and (eql words (first word)) (rest (second word))))
-                                  (words-on-grounds screen :lit t))))
-               (assert-true word contrasts)
-               (loop :for ground :in (second word) :for contrast :in contrasts
-                     :do (assert-true (< (abs (- (contrast-ratio words ground) contrast)) 0.25)
-                                      contrasts (contrast-ratio words ground))))))
-      (loop :for (look words . states) :in `((:secondary ,light (6.2 10.9) (5.3 8.2) (16.1 10.7))
-                                             (:primary ,dark (16.2 11.9) (18.6 14.7) (9.1 13.4)))
-            :do (let ((screen (show-pressable :almighty-dark look)))
-                  (loop :for state :in '(:normal :hover :pressed) :for contrasts :in states
-                        :do (hold-at screen :go state)
-                            (apply #'check screen words contrasts))))
-      (let ((screen (show-pressable :almighty-dark :menu)))
-        (click screen :go)
-        (key screen core:+key-down+)
-        (let ((words (words-on-grounds screen :lit t)))
-          (assert-true (find-if (lambda (word) (and (eql dark (first word))
-                                                    (< (abs (- (least-contrast word) 13.6)) 0.25)))
-                                words))
-          (assert-true (find-if (lambda (word) (and (eql light (first word))
-                                                    (< (abs (- (least-contrast word) 9.3)) 0.25)))
-                                words)))))
-    ;; Not enabled, words are dim and can still be made out, on a color of the app's own too.
-    (dolist (own '(nil "#ddeeff" "#ffffff" "#203050"))
-      (let ((screen (show-one (:almighty-dark)
-                      (pressable (:id :go :all 6 :enabled nil :color own) (label "Go" :id :words)))))
-        (assert-true (words-on-grounds screen))
-        (dolist (word (words-on-grounds screen :lit t))
-          (assert-eql (theme-setting theme :dim-text) (first word) own)
-          (assert-true (>= (least-contrast word) 2.8) own (least-contrast word)))))))
-
-(define-test almighty-dark-is-pale-where-chosen-and-gray-where-not ()
-  (let* ((theme (find-theme :almighty-dark))
-         (light (theme:theme-color :face-text theme))
-         (dark (theme-setting theme :button-text)))
-    (flet ((words (screen id)
-             (remove-duplicates (mapcar #'seventh (of-kind core:+command-glyph+ (commands-over screen id)))))
-           (has-p (color screen id)
-             (find color (commands-over screen id) :key #'seventh)))
-      (loop :for (look pale . words) :in `((:primary t ,dark) (:look-button t ,dark) (:toggle t ,dark)
-                                           (:secondary nil ,light) (:pressable nil ,light) (:toggle-off nil ,light)
-                                           (:segments nil ,light) (:dropdown nil ,light) (:menu nil ,light)
-                                           (:checkbox t) (:field nil))
-            :do (let ((screen (show-pressable :almighty-dark look)))
-                  (dolist (state '(:normal :hover :pressed))
-                    (hold-at screen :go state)
-                    (assert-eq pale (pale-p (seventh (first (face-of screen :go)))) look state)
-                    (when words
-                      (assert-equal words (words screen :go) look state)))))
-      ;; The marks of what is chosen, and the track of a switch that is on.
-      (assert-true (has-p dark (show-pressable :almighty-dark :checkbox) :go))
-      (assert-true (has-p dark (show-pressable :almighty-dark :radio) :go))
-      (assert-true (has-p (theme:theme-color :diamond-chosen-top theme) (show-pressable :almighty-dark :radio) :go))
-      (assert-true (has-p (theme-setting theme :accent) (show-pressable :almighty-dark :switch) :go))
-      ;; A tick is dark when its box is not enabled too, for that is pale, and a toggle that is on keeps its
-      ;; face and its words.
-      (let ((screen (show-one (:almighty-dark)
-                      (column (:gap 10)
-                        (checkbox "Go" t :id :tick :style :tick :enabled nil)
-                        (pressable (:id :on :all 6 :selected t :enabled nil) (label "Go" :id :words))))))
-        (assert-true (has-p dark screen :tick))
-        (assert-equal (list dark) (words screen :on)))
-      ;; In an open menu the row that is chosen is pale and the menu is not.
-      (let ((screen (show-pressable :almighty-dark :dropdown)))
-        (click screen :go)
-        (assert-equal '(nil nil t)
-                      (mapcar (lambda (face) (pale-p (seventh face)))
-                              (of-kind core:+command-rounded-gradient+ (commands-of screen))))))))
-
-(define-test almighty-dark-has-as-much-light-on-each-face-as-that-can-have ()
-  (let ((theme (find-theme :almighty-dark)))
-    (labels ((color (key) (theme:theme-color key theme))
-             (check-lights (commands lights about)
-               ;; The light and the shade are what is drawn first inside the outline, each a part of white or
-               ;; of black.
-               (let ((drawn (subseq (remove 255 commands :key (lambda (command) (ldb (byte 8 0) (seventh command))))
-                                    0 (length lights))))
-                 (loop :for (kind nil nil nil nil nil color) :in drawn :for (tint part) :in lights
-                       :do (assert-eql core:+command-rect+ kind about)
-                           (assert-eql (if (eq tint :light) #xFFFFFF #x000000) (ash color -8) about tint part)
-                           (assert-true (<= (abs (- (ldb (byte 8 0) color) (* 255 part))) 1) about tint part))))
-             (raised (gloss lip glint far-glint foot)
-               `((:light ,gloss) (:light ,lip) (:light ,glint)
-                 ,@(and (plusp far-glint) `((:light ,far-glint))) (:shade ,foot)))
-             (sunken (gloss lip head)
-               `((:light ,gloss) (:light ,lip) (:shade ,head) (:shade ,head)))
-             (check (screen id top lights)
-               (let ((commands (face-of screen id)))
-                 (when top
-                   (assert-eql (color top) (seventh (first commands)) id top))
-                 (check-lights commands lights (list id top)))))
-      (loop :for (look . states)
-              :in `((:secondary (:face-light-top ,(raised 0.10 0.24 0.15 0.06 0.35))
-                                (:face-light-hover-top ,(raised 0.08 0.32 0.15 0.06 0.35))
-                                (:face-light-pressed-top ,(sunken 0.08 0.16 0.45)))
-                    (:primary (:face-primary-top ,(raised 0.30 0.30 0.50 0.20 0.20))
-                              (:face-primary-hover-top ,(raised 0.50 0.60 0.50 0.20 0.20))
-                              (:face-primary-pressed-top ,(sunken 0.30 0.30 0.25)))
-                    ;; A color of the app's own that takes dark words has less gloss, and a dark one is lit
-                    ;; as a gray face is.
-                    (:colored (nil ,(raised 0.12 0.30 0.50 0.20 0.20)) (nil ,(raised 0.20 0.60 0.50 0.20 0.20))
-                              (nil ,(sunken 0.12 0.30 0.25)))
-                    (:dark (nil ,(raised 0.10 0.24 0.15 0.06 0.35)) (nil ,(raised 0.08 0.32 0.15 0.06 0.35))
-                           (nil ,(sunken 0.08 0.16 0.45))))
-            :do (let ((screen (show-pressable :almighty-dark look)))
-                  (loop :for state :in '(:normal :hover :pressed) :for (top lights) :in states
-                        :do (hold-at screen :go state)
-                            (check screen :go top lights))))
-      ;; Whatever is of the app's own color is darker at its foot, and darker still while it is pressed.
-      (dolist (look '(:colored :dark))
-        (let* ((screen (show-pressable :almighty-dark look))
-               (color (seventh (first (face-of screen :go)))))
-          (flet ((darkness (color) (contrast-ratio color #xFFFFFFFF))
-                 (foot () (first (last (second (first (words-on-grounds screen)))))))
-            (assert-true (> (darkness (foot)) (darkness color)) look)
-            (hold-at screen :go :pressed)
-            (assert-true (> (darkness (seventh (first (face-of screen :go)))) (darkness color)) look))))
-      (let ((screen (show-one (:almighty-dark :height 400f0)
-                      (column (:gap 10)
-                        (button "Go" :id :off :enabled nil) (button "Go" :id :off-2 :style :secondary :enabled nil)
-                        (checkbox "Go" t :id :tick :style :tick)
-                        (checkbox "Go" t :id :tick-off :style :tick :enabled nil)
-                        (slider 40 0 100 :id :slider :width 200)
-                        (slider 40 0 100 :id :line :width 200 :style :line)
-                        (slider 40 0 100 :id :line-off :width 200 :style :line :enabled nil)
-                        (split (:id :split :height 40 :width 200) (label "L" :id :l) (label "R" :id :r))))))
-        (check screen :off :face-primary-disabled-top (raised 0.03 0.06 0.03 0.03 0.15))
-        (check screen :off-2 :face-light-disabled-top (raised 0.03 0.06 0.03 0.03 0.15))
-        (check screen :tick :face-ink-top (raised 0.20 0.20 0.50 0 0.20))
-        (check screen :tick-off :face-ink-disabled-top (raised 0.03 0.06 0.03 0 0.15))
-        (check screen :line :face-small-top (raised 0.10 0.24 0.15 0 0.35))
-        (check screen :split :face-small-top (raised 0.10 0.24 0.15 0 0.35))
-        (check screen :line-off :face-light-disabled-top (raised 0.03 0.06 0.03 0 0.15))
-        (hold-at screen :line :hover)
-        (check screen :line :face-small-hover-top (raised 0.14 0.32 0.15 0 0.35))
-        (hold-at screen :tick :pressed)
-        (check screen :tick :face-ink-pressed-top (sunken 0.14 0.14 0.25))
-        (pointer screen :up 1 1 :button 0)
-        (destructuring-bind (x y w h) (box-of screen :slider)
-          (pointer screen :move (+ x (* 0.4 w)) (+ y (/ h 2)))
-          (pointer screen :down (+ x (* 0.4 w)) (+ y (/ h 2)) :button 0 :buttons 1)
-          (check screen :slider :face-held-top (raised 0.07 0.16 0.15 0.06 0.35))))
-      (let ((screen (show-pressable :almighty-dark :menu)))
-        (click screen :go)
-        (check-lights (member (color :menu-top) (commands-of screen) :key #'seventh)
-                      `((:light 0.32) (:light 0.15) (:light 0.06) (:shade 0.35)) :menu))
-      ;; A theme with no color for small handles draws them as it does buttons.
-      (let ((screen (show-one (:almighty-lisp) (slider 40 0 100 :id :line :width 200 :style :line))))
-        (assert-eql (theme:theme-color :face-light-top (find-theme :almighty-lisp))
-                    (seventh (first (face-of screen :line))))
-        (hold-at screen :line :hover)
-        (assert-eql (theme:theme-color :face-light-hover-top (find-theme :almighty-lisp))
-                    (seventh (first (face-of screen :line))))))))
-
-(define-test almighty-dark-draws-every-color-that-it-names ()
-  (assert-draws-every-color-of :almighty-dark
-                               '(:light (26 20 15 77 128 51 36 8) :shade (89 115 38 51 64) :well-shade (153 15))))
-
-(define-test an-icon-can-have-the-color-of-the-words-beside-it-in-every-style ()
-  (dolist (name '(:light :dark :aqua :system-6 :genera :almighty :almighty-lisp :almighty-dark :studio :studio-paper))
-    (let ((screen (show-one (name :height 400f0)
-                    (column (:gap 10)
-                      (row (:id :page) (image +square-icon+ :id :icon :tint :foreground) (label "Go" :id :words))
-                      (pressable (:id :plain :all 6)
-                        (image +square-icon+ :id :icon :tint :foreground) (label "Go" :id :words))
-                      (pressable (:id :button :all 6 :look :button)
-                        (image +square-icon+ :id :icon :tint :foreground) (label "Go" :id :words))
-                      (pressable (:id :on :all 6 :selected t)
-                        (image +square-icon+ :id :icon :tint :foreground) (label "Go" :id :words))
-                      (pressable (:id :own :all 6 :color "#ddeeff")
-                        (image +square-icon+ :id :icon :tint :foreground) (label "Go" :id :words)))))
-          (theme (find-theme name)))
-      (flet ((tint (id) (seventh (first (of-kind core:+command-image-tinted+ (commands-over screen id)))))
-             (words (id) (seventh (first (of-kind core:+command-glyph+ (commands-over screen id))))))
-        (dolist (id '(:page :plain :button :on :own))
-          (assert-true (tint id) name id)
-          (assert-eql (words id) (tint id) name id))
-        (assert-eql (theme-setting theme :text) (tint :page) name)
-        ;; Only a theme whose faces are not for the words of its page has others on what can be pressed.
-        (dolist (id '(:plain :own))
-          (assert-eql (case name
-                        (:almighty-lisp (theme:theme-color :face-text theme))
-                        ;; The app's own color is a pale one, and the other faces of this theme are dark.
-                        (:almighty-dark (if (eq id :own)
-                                            (theme-setting theme :button-text)
-                                            (theme:theme-color :face-text theme)))
-                        (t (theme-setting theme :text)))
-                      (tint id) name id))))))
-
-(defun kinds-and-colors-in (list x y w h)
-  "The kind and colour of each command that starts in the rectangle, in the order drawn."
-  (loop :for i :below (core:display-list-count list)
-        :when (and (<= x (core:display-list-x list i)) (< (core:display-list-x list i) (+ x w))
-                   (<= y (core:display-list-y list i)) (< (core:display-list-y list i) (+ y h)))
-          :collect (cons (core:display-list-kind list i) (core:display-list-color list i))))
-
-(define-test studio-theme-shows-what-is-chosen-wrong-or-focused-though-its-colours-are-one ()
-  (dolist (name '(:studio :studio-paper))
-    (let ((theme (find-theme name))
-          (hairline (+ core:+command-rounded-stroke+ 4)))
-      (assert-eq :studio (theme-style theme))
-      (assert-true (same-theme-p theme (find-theme (eval (theme-form theme)))))
-      (dolist (pair '((:text :background 4.5) (:text :panel 4.5) (:dim-text :panel 4.5)
-                      (:button-text :button 4.5) (:button-text :row-selected 4.5)
-                      (:text :field-fill 4.5) (:tooltip-text :tooltip 4.5)
-                      (:field-invalid :field-fill 3.0)))
-        (destructuring-bind (fg bg min-ratio) pair
-          (assert-true (>= (contrast-ratio (theme-setting theme fg) (theme-setting theme bg)) min-ratio)
-                       name pair)))
-      (let* ((screen (show-sized
-                      (lambda ()
-                        (lambda ()
-                          (with-theme (name)
-                            (padding (:all 20)
-                              (column (:gap 20)
-                                (button "Run" :id :run)
-                                (switch "On" t :id :on)
-                                (text-field "too short" :id :wrong :width 200 :invalid t)
-                                (tree '("chosen") :id :tree :selected "chosen" :width 200)
-                                (pressable (:id :toggle :all 8 :selected t)
-                                  (label "on" :id :words))
-                                (pressable (:id :own :all 8 :selected t :selected-color :background)
-                                  (label "own" :id :words)))))))
-                      400f0 400f0))
-             (list (screen-list screen)))
-        (flet ((drawn (id &optional (around 0))
-                 (multiple-value-bind (x y w h) (core:lookup-target (screen-app screen) id)
-                   (kinds-and-colors-in list (- x around) (- y around) (+ w around around)
-                                        (+ h around around)))))
-          ;; The knob of a switch that is on is not the colour of its track.
-          (destructuring-bind (track knob &rest words) (drawn :on)
-            (declare (ignore words))
-            (assert-eql (theme-setting theme :button) (cdr track))
-            (assert-eql (theme-setting theme :button-text) (cdr knob)))
-          ;; What is wrong is said by a field's edge, and its words are on the usual ground.
-          (let ((field (drawn :wrong)))
-            (assert-eql (theme-setting theme :field-fill) (cdr (first field)))
-            (assert-eql (theme-setting theme :field-invalid) (cdr (assoc hairline field))))
-          ;; The words of a tree's selected row are not the colour of the row, nor are those of a
-          ;; toggle that is on; on a colour of the app's own, they are the text's.
-          (loop :for (id ground words) :in '((:tree :row-selected :button-text)
-                                             (:toggle :row-selected :button-text)
-                                             (:own :background :text))
-                :do (let ((drawn (drawn id)))
-                      (assert-true (find (theme-setting theme ground) drawn :key #'cdr) id)
-                      (assert-eql (theme-setting theme words)
-                                  (cdr (assoc core:+command-glyph+ drawn)) id)))
-          ;; The keyboard's ring is a hairline round a button, off its edge.
-          (assert-false (assoc hairline (drawn :run 2)))
-          (m:press-key (screen-session screen) :tab)
-          (setf list (screen-list screen))
-          (assert-eql (theme-setting theme :ring) (cdr (assoc hairline (drawn :run 2))))
-          (assert-false (assoc hairline (drawn :run)))))))
-  ;; A theme whose colour for what is wrong is a faint one has it behind the words.
-  (let* ((theme (make-theme :base :light :style :studio))
-         (screen (show-sized (lambda ()
-                               (lambda ()
-                                 (with-theme (theme)
-                                   (padding (:all 20)
-                                     (text-field "too short" :id :wrong :width 200 :invalid t)))))
-                             300f0 100f0)))
-    (multiple-value-bind (x y w h) (core:lookup-target (screen-app screen) :wrong)
-      (assert-eql (theme-setting theme :field-invalid)
-                  (cdr (first (kinds-and-colors-in (screen-list screen) x y w h))))))
-  (let ((screen (show 'gallery:make-studio-gallery)))
-    (m:click (screen-session screen) :id :press)
-    (assert-equal "Pressed 1 time." (s:node-name (node-of screen :presses)))))
+(define-test an-icon-can-have-the-color-of-the-words-beside-it ()
+  (checks:check-icons :almighty))
 
 (define-test custom-style-inherits-overrides-and-hot-reloads-live ()
   (unwind-protect
        (handler-bind ((warning #'muffle-warning))
-         (eval '(define-style test-proto-style (genera-style)))
+         (eval '(define-style test-proto-style (almighty:almighty-style)))
          (eval '(defmethod paint-button-chrome ((style test-proto-style) canvas x y w h &key &allow-other-keys)
                   (push-rect canvas x y w h #x112233FF)
                   #xFFFFFFFF))
          (assert-true (member :test-proto (style-names)))
          (assert-true (member :test-proto +widget-styles+))
-         (let ((proto (make-theme :name :test-proto-theme :base :genera :style :test-proto)))
+         (let ((proto (make-theme :name :test-proto-theme :base :almighty :style :test-proto)))
            (assert-eq :test-proto (theme-style proto))
            (let ((form (theme-form proto)))
              (assert-eq 'define-theme (first form))
              (assert-true (same-theme-p proto (find-theme (eval form)))))
-           (let ((screen (show-sized (lambda () (make-aqua-showcase proto)) 800f0 1400f0)))
-             ;; Inherited Genera behavior: checkerboard present, zero blurred GPU shadows.
+           (let ((screen (show-sized (lambda () (make-showcase proto)) 800f0 1400f0)))
+             ;; Inherited behavior: checkerboard present, zero blurred GPU shadows.
              (assert-true (has-command-kind-p (screen-list screen) core:+command-checkerboard+))
              (assert-false (has-command-kind-p (screen-list screen) core:+command-shadow+))
              ;; Overridden button chrome draws our custom colour.
@@ -4206,33 +2783,6 @@ part, which is more or less by the face: PARTS has the alphas there are of such 
                  (assert-eql #x445566FF
                              (command-color-in (screen-list screen) core:+command-rect+ bx by bw bh)))))))
     (style:unregister-style :test-proto)))
-
-(define-test declarative-chrome-tokens-customize-default-style-without-code ()
-  (let* ((brutalist (make-theme :name :test-brutalist :base :light
-                                :radius 0
-                                :border-width 2
-                                :shadow-style :hard
-                                :focus-style :brackets
-                                :caret-style :block
-                                :surface-pattern :dots))
-         (soft (make-theme :name :test-soft :base :light :shadow-style :soft))
-         (stipple (make-theme :name :test-stipple :base :light :shadow-style :stipple))
-         (light (find-theme :light)))
-    (assert-eql 2 (theme-setting brutalist :border-width))
-    (assert-eq :hard (theme-setting brutalist :shadow-style))
-    (assert-eq :brackets (theme-setting brutalist :focus-style))
-    (assert-eq :block (theme-setting brutalist :caret-style))
-    (assert-eq :dots (theme-setting brutalist :surface-pattern))
-    (assert-true (same-theme-p brutalist (find-theme (eval (theme-form brutalist)))))
-    (let* ((brut-list (screen-list (show-sized (lambda () (make-aqua-showcase brutalist)) 800f0 1400f0)))
-           (light-list (screen-list (show-sized (lambda () (make-aqua-showcase light)) 800f0 1400f0)))
-           (soft-list (screen-list (show-sized (lambda () (make-aqua-showcase soft)) 800f0 1400f0)))
-           (stipple-list (screen-list (show-sized (lambda () (make-aqua-showcase stipple)) 800f0 1400f0))))
-      (assert-true (has-command-kind-p brut-list core:+command-dots+))
-      (assert-false (has-command-kind-p brut-list core:+command-shadow+))
-      (assert-false (eql (core:display-list-hash brut-list) (core:display-list-hash light-list)))
-      (assert-true (has-command-kind-p soft-list core:+command-shadow+))
-      (assert-true (has-command-kind-p stipple-list core:+command-checkerboard+)))))
 
 (define-test nine-slice-draws-corners-edges-and-center-and-scales-down-for-small-boxes ()
   (let* ((pixels (make-array (* 4 16 16) :element-type '(unsigned-byte 8) :initial-element 255))
@@ -4259,12 +2809,12 @@ part, which is more or less by the face: PARTS has the alphas there are of such 
 ;;; --- spacing in a theme ---
 
 (define-test a-spacing-works-out-the-sizes-and-a-size-given-is-what-was-given ()
-  (let ((dark (find-theme :dark))
-        (roomy (make-theme :spacing 1.5))
-        (rows (make-theme :spacing 1.5 :row-height 30)))
+  (let ((usual (make-theme :base :almighty-dark :spacing 1))
+        (roomy (make-theme :base :almighty-dark :spacing 1.5))
+        (rows (make-theme :base :almighty-dark :spacing 1.5 :row-height 30)))
     ;; At 1, the sizes the widgets have always had.
-    (assert-eql 14f0 (theme-setting dark :button-padding-x))
-    (assert-eql 24f0 (theme-setting dark :row-height))
+    (assert-eql 14f0 (theme-setting usual :button-padding-x))
+    (assert-eql 24f0 (theme-setting usual :row-height))
     ;; Half as much again, to the nearest point: 7 is 10.5, which goes up.
     (assert-eql 21f0 (theme-setting roomy :button-padding-x))
     (assert-eql 11f0 (theme-setting roomy :button-padding-y))
@@ -4278,19 +2828,19 @@ part, which is more or less by the face: PARTS has the alphas there are of such 
       (assert-eql 30f0 (theme-setting sea :row-height))
       (assert-eql 21f0 (theme-setting sea :button-padding-x)))
     ;; A size is a number of points, and the spacing more than nothing.
-    (assert-error 'error (make-theme :row-height "#ffffff"))
-    (assert-error 'error (make-theme :row-height -1))
-    (assert-error 'error (make-theme :spacing 0))))
+    (assert-error 'error (make-theme :base :almighty-dark :row-height "#ffffff"))
+    (assert-error 'error (make-theme :base :almighty-dark :row-height -1))
+    (assert-error 'error (make-theme :base :almighty-dark :spacing 0))))
 
 (define-test a-theme-with-spacing-written-down-defines-the-same-theme-again ()
-  (let* ((theme (make-theme :name :test-roomy-written :spacing 1.25 :row-height 28))
+  (let* ((theme (make-theme :name :test-roomy-written :base :almighty-dark :spacing 1.25 :row-height 28))
          (form (theme-form theme)))
     ;; (DEFINE-THEME name (:base base) settings...): the spacing and the size, as they were given.
     (assert-eql 1.25 (getf (cdddr form) :spacing) form)
     (assert-eql 28 (getf (cdddr form) :row-height) form)
     (eval form)
     (assert-true (same-theme-p theme (find-theme :test-roomy-written)))
-    (assert-false (same-theme-p theme (find-theme :dark)))))
+    (assert-false (same-theme-p theme (window-theme :dark)))))
 
 (defun make-two-buttons ()
   "The same button, dropdown and menu button in the window's theme and in :test-roomy."
@@ -4311,18 +2861,18 @@ part, which is more or less by the face: PARTS has the alphas there are of such 
     (values width height)))
 
 (define-test a-button-in-a-roomier-theme-is-bigger-by-its-padding-and-the-one-beside-it-is-not ()
-  (define-theme :test-roomy () :spacing 1.5)
+  (define-theme :test-roomy (:base :almighty-dark) :spacing 1.5)
   (let ((screen (show 'make-two-buttons)))
     (loop :for (plain roomy) :in '((:plain :roomy) (:plain-drop :roomy-drop)
                                    (:plain-menu :roomy-menu))
           :do (multiple-value-bind (plain-w plain-h) (size-of screen plain)
                 (multiple-value-bind (roomy-w roomy-h) (size-of screen roomy)
                   ;; The words are the same; the padding is 21 and 11 at the sides and top for 14
-                  ;; and 7.
+                  ;; and 6.
                   (assert-eql 14f0 (- roomy-w plain-w) roomy)
-                  (assert-eql 8f0 (- roomy-h plain-h) roomy))))
+                  (assert-eql 10f0 (- roomy-h plain-h) roomy))))
     ;; Defined again with more room, it is laid out again, though the app described nothing new.
-    (define-theme :test-roomy () :spacing 2)
+    (define-theme :test-roomy (:base :almighty-dark) :spacing 2)
     (draw screen)
     (multiple-value-bind (plain-w) (size-of screen :plain)
       (multiple-value-bind (roomy-w) (size-of screen :roomy)
@@ -4344,12 +2894,12 @@ part, which is more or less by the face: PARTS has the alphas there are of such 
             (when changed (setf tall-picked index))))))))
 
 (define-test a-list-with-taller-rows-picks-the-row-it-draws-where-it-draws-it ()
-  (define-theme :test-tall () :row-height 40)
+  (define-theme :test-tall (:base :almighty-dark) :row-height 40)
   (let ((screen (show 'make-two-fruit-lists)))
     (multiple-value-bind (x y width height) (core:lookup-target (screen-app screen) :tall-fruit)
-      ;; Four rows of 40, inside its edge; the list beside it has rows of 24.
+      ;; Four rows of 40, inside its edge; the list beside it has rows of 21.
       (assert-eql (+ 2f0 (* 4 40f0)) height)
-      (assert-eql (+ 2f0 (* 4 24f0)) (nth-value 1 (size-of screen :plain-fruit)))
+      (assert-eql (+ 2f0 (* 4 21f0)) (nth-value 1 (size-of screen :plain-fruit)))
       ;; A screen reader is told where the rows are.
       (assert-equal (list x (+ y 1 40) width 40f0)
                     (second (s:node-property (node-of screen :tall-fruit) :item-bounds)))
@@ -4360,7 +2910,7 @@ part, which is more or less by the face: PARTS has the alphas there are of such 
         (pointer screen :up px py :button 0)
         (assert-equal "Cherry" (s:node-value (node-of screen :tall-fruit)))
         (assert-eql (theme-setting (find-theme :test-tall) :row-selected)
-                    (color-at screen (+ x 20) (- py 15)))))))
+                    (ground-at screen (+ x 20) (- py 15)))))))
 
 (defun make-roomy-fields ()
   "A field and an area in the window's theme, and the same in :test-roomy-field."
@@ -4389,14 +2939,14 @@ part, which is more or less by the face: PARTS has the alphas there are of such 
     (pointer screen :up px py :button 0)))
 
 (define-test a-field-in-a-roomier-theme-has-its-words-further-in-and-a-press-finds-them ()
-  (define-theme :test-roomy-field () :spacing 2)
+  (define-theme :test-roomy-field (:base :almighty-dark) :spacing 2)
   (let ((screen (show 'make-roomy-fields)))
     (dolist (pair '((:plain-field :roomy-field) (:plain-area :roomy-area)))
       (destructuring-bind (plain roomy) pair
         (multiple-value-bind (plain-x plain-y) (glyph-place screen plain)
           (multiple-value-bind (roomy-x roomy-y) (glyph-place screen roomy)
-            ;; 16 points in for 8 at the sides, and 12 for 6 at the top.
-            (assert-eql 8f0 (- roomy-x plain-x) roomy)
+            ;; 16 points in for 6 at the sides, and 12 for 6 at the top.
+            (assert-eql 10f0 (- roomy-x plain-x) roomy)
             (assert-eql 6f0 (- roomy-y plain-y) roomy)))
         ;; As tall as its lines and 12 above and below them, for 6.
         (assert-eql 12f0 (- (nth-value 1 (size-of screen roomy)) (nth-value 1 (size-of screen plain)))
@@ -4449,10 +2999,10 @@ it, after it)."
 (defun toast-and-tooltip (spacing)
   "The bounds of a toast and of a tooltip, where their words begin in them, the gap between two
 toasts and the bottom of the lower, with the dark theme at SPACING."
-  (let ((dark (find-theme :dark)))
+  (let ((dark (window-theme :dark)))
     (unwind-protect
          (progn
-           (define-theme :dark (:base dark) :spacing spacing)
+           (define-theme :almighty-dark (:base dark) :spacing spacing)
            (with-clock (clock)
              (let ((screen (show 'make-tips)))
                (rest-on screen :save)
@@ -4472,7 +3022,7 @@ toasts and the bottom of the lower, with the dark theme at SPACING."
                              (- (second second) (+ (second first) (fourth first)))
                              ;; The bottom of the lower one.
                              (+ (second second) (fourth second))))))))))
-      (setf (gethash :dark theme::*themes*) dark))))
+      (setf (gethash :almighty-dark theme::*themes*) dark))))
 
 (define-test a-toast-and-a-tooltip-are-roomier-in-a-roomier-window ()
   (destructuring-bind (toast toast-words tip tip-words gap bottom) (toast-and-tooltip 1)
@@ -4516,7 +3066,7 @@ the theme's.")
           (choice '("A" "B") 0 :id :odd-down :direction :vertical))))))
 
 (define-test the-controls-are-as-tall-and-as-far-apart-as-their-theme-says ()
-  (eval `(define-theme :test-odd () ,@+odd-sizes+))
+  (eval `(define-theme :test-odd (:base :almighty-dark) ,@+odd-sizes+))
   (let ((screen (show 'make-odd-controls)))
     (flet ((height (id) (nth-value 1 (size-of screen id)))
            (options (id) (s:node-property (node-of screen id) :option-bounds)))
@@ -4565,7 +3115,7 @@ the theme's.")
   (multiple-value-list (core:lookup-target (screen-app screen) id)))
 
 (define-test popovers-dialogs-and-menus-have-the-room-their-theme-says ()
-  (eval `(define-theme :test-odd () ,@+odd-sizes+))
+  (eval `(define-theme :test-odd (:base :almighty-dark) ,@+odd-sizes+))
   (let ((screen (show 'make-odd-popover)))
     (destructuring-bind (px py pw ph) (bounds-of screen :odd-popover)
       (declare (ignore pw ph))
@@ -4605,10 +3155,11 @@ the theme's.")
   (lambda ()
     (column (:gap 4)
       (label "These words stay as they are, the same in every frame." :id :steady)
-      (with-theme ((make-theme :font-size *typed-size*))
+      (with-theme ((make-theme :base :almighty-dark :font-size *typed-size*))
         (paragraph "The quick brown fox jumps over the lazy dog, 0123456789." :id :typed)))))
 
 #+darwin
+
 (defun draw-on-host (host instance)
   "Build a frame of INSTANCE on HOST and draw it into a texture of its own; its pixels."
   (let ((context (host:host-context host))
@@ -4624,6 +3175,7 @@ the theme's.")
       (target:read-pixels target))))
 
 #+darwin
+
 (define-test an-atlas-that-fills-up-starts-again-and-draws-the-same ()
   ;; A small atlas, so that a few sizes fill it, as each letter of a long font name typed into the
   ;; theme designer did: every one is a new font, whose glyphs are rasterized again.
@@ -4759,7 +3311,7 @@ released unless RELEASE."
   "True if the colour of a selection is drawn in the control ID."
   (multiple-value-bind (left top width height) (core:lookup-target (screen-app screen) id)
     (let ((list (screen-list screen))
-          (color (theme-setting (find-theme :dark) :selection)))
+          (color (theme-setting (window-theme :dark) :selection)))
       (loop :for index :below (core:display-list-count list)
               :thereis (and (= (core:display-list-color list index) color)
                             (<= left (core:display-list-x list index) (+ left width))
@@ -4769,7 +3321,7 @@ released unless RELEASE."
   "The left of the colour of a selection drawn highest in the control ID (on its first line)."
   (multiple-value-bind (left top width height) (core:lookup-target (screen-app screen) id)
     (let ((list (screen-list screen))
-          (color (theme-setting (find-theme :dark) :selection))
+          (color (theme-setting (window-theme :dark) :selection))
           (best nil))
       (dotimes (index (core:display-list-count list) (and best (car best)))
         (let ((x (core:display-list-x list index)) (y (core:display-list-y list index)))
@@ -4840,19 +3392,6 @@ released unless RELEASE."
     (assert-equal "735-921" (copied screen))))
 
 ;;; --- undo ---
-
-(defun key (screen key &rest modifiers)
-  "Press KEY (a character or a key code) with MODIFIERS (:shortcut, :shift, and :word, the key of
-moving by a word: Option on a Mac, Control elsewhere)."
-  (core:handle-event (screen-app screen)
-                     (core:make-key-event :timestamp 0 :kind :down :logical-key key
-                                          :modifiers (logior (if (member :shortcut modifiers)
-                                                                 core:+modifier-shortcut+ 0)
-                                                             (if (member :shift modifiers)
-                                                                 core:+modifier-shift+ 0)
-                                                             (if (member :word modifiers)
-                                                                 core:+modifier-word+ 0))))
-  (draw screen))
 
 (defun value-of (screen id)
   (s:node-value (node-of screen id)))
@@ -4969,13 +3508,14 @@ moving by a word: Option on a Mac, Control elsewhere)."
                                             :selection-start start :selection-length length)))
 
 (defun underlines-in (screen id)
-  "The lines no more than 2 points tall drawn inside the control ID, as (x width height) from its
-left, left to right."
+  "The lines no more than 2 points tall under the words in the control ID, as (x width height) from its
+left, left to right. What is as wide as the control is the shade inside its edge."
   (multiple-value-bind (left top width height) (core:lookup-target (screen-app screen) id)
     (let ((list (screen-list screen)))
       (stable-sort (loop :for index :below (core:display-list-count list)
                   :when (and (= (core:display-list-kind list index) core:+command-rect+)
                              (<= (core:display-list-height list index) 2f0)
+                             (< (core:display-list-width list index) (- width 4))
                              (<= left (core:display-list-x list index) (+ left width -1))
                              (<= top (core:display-list-y list index) (+ top height -1)))
                     :collect (list (- (core:display-list-x list index) left)
@@ -5009,13 +3549,13 @@ left, left to right."
     (assert-equal "aにほん" (text-in screen :first))
     (assert-equal "[a]" (text-in screen :got))
     (assert-equal '((8f0 24f0 1f0) (8f0 16f0 2f0))
-                  (mapcar (lambda (line) (list (- (first line) 8f0) (second line) (third line)))
+                  (mapcar (lambda (line) (list (- (first line) 6f0) (second line) (third line)))
                           (underlines-in screen :first))
                   (underlines-in screen :first))
     ;; It moves on to the last character, and only that changes.
     (compose screen :changed "にほん" 2 1)
     (assert-equal '((8f0 24f0 1f0) (24f0 8f0 2f0))
-                  (mapcar (lambda (line) (list (- (first line) 8f0) (second line) (third line)))
+                  (mapcar (lambda (line) (list (- (first line) 6f0) (second line) (third line)))
                           (underlines-in screen :first))
                   (underlines-in screen :first))
     (compose screen :committed "日本")
@@ -5080,13 +3620,13 @@ left, left to right."
     (multiple-value-bind (left top) (core:lookup-target (screen-app screen) :first)
       (multiple-value-bind (on x y) (text-input-rect screen)
         (assert-true on)
-        ;; Inside its padding of 8, after two characters of 8.
-        (assert-eql (+ left 8f0 16f0) x)
+        ;; Inside its padding of 6, after two characters of 8.
+        (assert-eql (+ left 6f0 16f0) x)
         (assert-eql (+ top 6f0 -1f0) y)))
     ;; What is being composed moves it, to where the input method has its caret.
     (compose screen :started "にほ" 1)
     (multiple-value-bind (left) (core:lookup-target (screen-app screen) :first)
-      (assert-eql (+ left 8f0 24f0) (nth-value 1 (text-input-rect screen))))
+      (assert-eql (+ left 6f0 24f0) (nth-value 1 (text-input-rect screen))))
     (compose screen :committed "")
     (click screen :notes)
     (type-text screen "xyz")
@@ -5096,13 +3636,14 @@ left, left to right."
       (multiple-value-bind (on x y) (text-input-rect screen)
         (assert-true on)
         ;; One character into the second line, of 14.
-        (assert-eql (+ left 8f0 8f0) x)
+        (assert-eql (+ left 6f0 8f0) x)
         (assert-eql (+ top 6f0 14f0 1f0) y)))
     ;; A button has the keyboard now, which takes no text.
     (key screen #\Tab)
     (assert-false (text-input-rect screen))))
 
 #+darwin
+
 (defun ns-key-down (characters key-code)
   "An NSEvent of a key going down that typed CHARACTERS, with no modifier."
   (objc:msg-send :id (objc:objc-class "NSEvent")
@@ -5112,6 +3653,7 @@ left, left to right."
                  (:ushort key-code)))
 
 #+darwin
+
 (define-test a-key-pressed-in-a-window-reaches-a-field-through-the-input-method ()
   ;; The view of a window that is not shown, asking the app's context whether it takes text, as a
   ;; window's does; a key goes to its keyDown: as AppKit sends it.
@@ -5211,6 +3753,7 @@ left, left to right."
                                   :id :bad :cursor :hourglass))))))
 
 #+darwin
+
 (define-test the-view-shows-each-cursor-the-system-has ()
   (objc:with-masked-float-traps
     (objc:with-autorelease-pool
@@ -5264,6 +3807,7 @@ left, left to right."
     (assert-equal "" (value-of screen :field))))
 
 #+darwin
+
 (define-test the-edit-menu-gives-the-app-the-keys-of-its-commands ()
   (objc:with-masked-float-traps
     (objc:with-autorelease-pool
@@ -5369,7 +3913,7 @@ left, left to right."
   (let ((screen (show 'make-clear-panel)))
     (multiple-value-bind (x y) (core:lookup-target (screen-app screen) :pane)
       ;; Without a colour, the theme's panel colour.
-      (assert-eql (theme:theme-panel (theme:find-theme :dark)) (color-at screen (+ x 4) (+ y 4)))
+      (assert-eql (theme:theme-panel (window-theme :dark)) (color-at screen (+ x 4) (+ y 4)))
       ;; Black with nothing of it showing, and not the theme's colour again, from the frame it is
       ;; given.
       (core:handle-event (screen-app screen)
@@ -5588,12 +4132,15 @@ left, left to right."
     (assert-eq nil (s:node-property toggle :selected))
     (assert-equal '(:inner) (mapcar #'s:node-id (s:node-children toggle)))
     ;; Pressed on its words: at its middle is the button inside it, which takes that press.
-    (click screen :words)
-    (assert-true (s:node-property (m:find-node session :id :toggle) :selected))
-    ;; On, it is drawn in the selected row's colour, though it looks like a button.
-    (multiple-value-bind (x y) (core:lookup-target (screen-app screen) :toggle)
-      (assert-eql (theme:theme-row-selected (theme:find-theme :dark))
-                  (color-at screen (+ x 2) (+ y 2))))))
+    (flet ((ground ()
+             (multiple-value-bind (x y) (core:lookup-target (screen-app screen) :toggle)
+               (ground-at screen (+ x 3) (+ y 3)))))
+      (let ((off (ground)))
+        (click screen :words)
+        (pointer screen :move 1 1)
+        (assert-true (s:node-property (m:find-node session :id :toggle) :selected))
+        ;; On, it is drawn as something chosen, though it looks like a button.
+        (assert-false (eql off (ground)))))))
 
 (define-test a-button-inside-a-pressable-takes-its-own-press ()
   (let ((screen (show 'make-days)))
@@ -5611,14 +4158,17 @@ left, left to right."
 
 (define-test a-pressable-answers-the-pointer-and-looks-like-a-button-when-asked ()
   (let* ((screen (show 'make-days))
-         (theme (theme:find-theme :dark)))
+         (theme (window-theme :dark)))
     (multiple-value-bind (x y) (core:lookup-target (screen-app screen) :day)
-      (assert-eql (theme:theme-panel theme) (color-at screen (+ x 2) (+ y 2)))
-      (pointer screen :move (+ x 2) (+ y 2))
-      (assert-false (eql (theme:theme-panel theme) (color-at screen (+ x 2) (+ y 2)))))
-    ;; The look of a button: its colour, and the words in it in the button's text colour.
-    (multiple-value-bind (x y) (core:lookup-target (screen-app screen) :toggle)
-      (assert-eql (theme:theme-button theme) (color-at screen (+ x 2) (+ y 2))))
+      (let ((resting (ground-at screen (+ x 3) (+ y 3))))
+        (pointer screen :move (+ x 3) (+ y 3))
+        (assert-false (eql resting (ground-at screen (+ x 3) (+ y 3))))
+        (pointer screen :move 1 1)
+        ;; The look of a button: its face, and the words in it in the button's text colour.
+        (multiple-value-bind (x y) (core:lookup-target (screen-app screen) :toggle)
+          (let ((face (ground-at screen (+ x 3) (+ y 3))))
+            (assert-eql (middle-ground (show 'counter:make-counter) :count-button) face)
+            (assert-false (eql resting face))))))
     (assert-equal (list (theme:theme-button-text theme)) (glyph-colors-in screen :words))
     (assert-equal (list (theme:theme-text theme)) (glyph-colors-in screen :date))))
 
@@ -5629,7 +4179,7 @@ left, left to right."
     (column (:gap 8)
       (panel (:id :dark-tint :all 10 :color '(:accent :alpha 0.25))
         (label "a" :id :a))
-      (with-theme (:light)
+      (with-theme (:almighty)
         (panel (:id :light-tint :all 10 :color '(:accent :alpha 0.25))
           (label "b" :id :b :color :dim-text)))
       (panel (:id :mixed :all 10 :color '(:mix :accent :background 0.5))
@@ -5637,8 +4187,8 @@ left, left to right."
 
 (define-test a-colour-named-by-the-theme-is-the-theme-it-is-drawn-in ()
   (let ((screen (show 'make-tinted))
-        (dark (theme:find-theme :dark))
-        (light (theme:find-theme :light)))
+        (dark (window-theme :dark))
+        (light (window-theme :light)))
     (flet ((corner (id)
              (multiple-value-bind (x y) (core:lookup-target (screen-app screen) id)
                (color-at screen (+ x 3) (+ y 3)))))
@@ -5720,7 +4270,6 @@ left, left to right."
 (define-test a-segmented-choice-is-joined-segments-and-chooses-as-a-choice-does ()
   (let* ((screen (show 'make-views))
          (session (screen-session screen))
-         (theme (theme:find-theme :dark))
          (node (node-of screen :view)))
     (assert-eq :radio-group (s:node-role node))
     (assert-eq :segmented (s:node-property node :style))
@@ -5728,13 +4277,16 @@ left, left to right."
     (destructuring-bind (first second) (s:node-property node :option-bounds)
       (assert-true (< (abs (- (second first) (second second))) 0.5))
       (assert-true (< (abs (- (+ (first first) (third first)) (first second))) 0.5) (list first second))
-      ;; A press on the second chooses it, and it is filled, its words in the button's colour.
-      (pointer screen :move (+ (first second) 10) (+ (second second) 10))
-      (pointer screen :down (+ (first second) 10) (+ (second second) 10) :button 0 :buttons 1)
-      (pointer screen :up (+ (first second) 10) (+ (second second) 10) :button 0)
-      (assert-equal "Calendar" (text-in screen :view-shown))
-      (assert-eql (theme:theme-row-selected theme)
-                  (color-at screen (+ (first second) 10) (+ (second second) 10))))
+      ;; A press on the second chooses it, and it is drawn as the first was, and the first as it was.
+      (flet ((ground (bounds) (ground-at screen (+ (first bounds) 10) (+ (second bounds) 10))))
+        (let ((chosen (ground first)) (other (ground second)))
+          (assert-false (eql chosen other))
+          (pointer screen :move (+ (first second) 10) (+ (second second) 10))
+          (pointer screen :down (+ (first second) 10) (+ (second second) 10) :button 0 :buttons 1)
+          (pointer screen :up (+ (first second) 10) (+ (second second) 10) :button 0)
+          (pointer screen :move 1 1)
+          (assert-equal "Calendar" (text-in screen :view-shown))
+          (assert-equal (list other chosen) (list (ground first) (ground second))))))
     (m:set-value session "Readings" :id :view)
     (assert-equal "Readings" (text-in screen :view-shown))))
 
@@ -5751,27 +4303,25 @@ left, left to right."
 (define-test a-tab-bar-chooses-the-page-shown-and-marks-the-tab-chosen ()
   (let* ((screen (show 'make-tabbed))
          (session (screen-session screen))
-         (theme (theme:find-theme :dark))
          (node (node-of screen :pages)))
     (assert-eq :radio-group (s:node-role node))
     (assert-eq :tabs (s:node-property node :style))
     (destructuring-bind (design wire theme-tab) (s:node-property node :option-bounds)
       (declare (ignore theme-tab))
-      (flet ((under (bounds)
-               ;; Under the middle of a tab's words, where the chosen one is marked.
-               (color-at screen (+ (first bounds) (/ (third bounds) 2))
-                         (+ (second bounds) (fourth bounds) -2))))
-        (assert-eql (theme:theme-row-selected theme) (under design))
-        (assert-false (eql (theme:theme-row-selected theme) (under wire)))
-        ;; A press on the second chooses it, and the mark goes with it.
-        (let ((x (+ (first wire) 10)) (y (+ (second wire) 6)))
-          (pointer screen :move x y)
-          (pointer screen :down x y :button 0 :buttons 1)
-          (pointer screen :up x y :button 0))
-        (draw screen)
-        (assert-equal "Wiring" (text-in screen :page-shown))
-        (assert-eql (theme:theme-row-selected theme) (under wire))
-        (assert-false (eql (theme:theme-row-selected theme) (under design)))))
+      (flet ((ground (bounds)
+               ;; Behind a tab's words.
+               (ground-at screen (+ (first bounds) (/ (third bounds) 2))
+                          (+ (second bounds) (/ (fourth bounds) 2)))))
+        (let ((chosen (ground design)) (other (ground wire)))
+          (assert-false (eql chosen other))
+          ;; A press on the second chooses it, and what marks it goes with it.
+          (let ((x (+ (first wire) 10)) (y (+ (second wire) 6)))
+            (pointer screen :move x y)
+            (pointer screen :down x y :button 0 :buttons 1)
+            (pointer screen :up x y :button 0))
+          (pointer screen :move 1 1)
+          (assert-equal "Wiring" (text-in screen :page-shown))
+          (assert-equal (list other chosen) (list (ground design) (ground wire))))))
     ;; Tab gives it the keyboard (a press does not, as on a Mac), and Right goes to the next tab.
     (key screen #\Tab)
     (key screen core:+key-right+)
@@ -5887,7 +4437,7 @@ left, left to right."
 
 (define-test a-panel-can-have-an-edge-of-its-own ()
   (let ((screen (show 'make-outlined))
-        (theme (theme:find-theme :dark)))
+        (theme (window-theme :dark)))
     (multiple-value-bind (x y) (core:lookup-target (screen-app screen) :today)
       (assert-equal (list (list 2f0 (theme:theme-accent theme))) (strokes-at screen x y))
       ;; Its colour changed, and nothing else: drawn again in the new one.
@@ -5907,13 +4457,12 @@ left, left to right."
 
 (define-test the-ring-of-a-pressable-with-the-keyboard-shows-past-the-edge-of-a-scroll ()
   (let* ((screen (show 'make-days-in-a-scroll))
-         (session (screen-session screen))
-         (ring (theme:theme-ring (theme:find-theme :dark))))
+         (session (screen-session screen)))
     (m:press-key session :tab)
     (assert-true (s:node-property (m:find-node session :id 0) :focused))
     ;; The first day is at the top of the scroll's window; its ring reaches above it.
     (multiple-value-bind (x y) (core:lookup-target (screen-app screen) :days)
-      (assert-eql ring (color-at screen (+ x 20) (- y 1))))))
+      (assert-true (edge-at screen (+ x 20) (- y 1.5))))))
 
 ;;; --- a view inside a view ---
 
@@ -5974,7 +4523,7 @@ left, left to right."
   ;; which a theme makes readable on it (a theme whose chosen fill is its text colour has nothing
   ;; else to read them by).
   (let ((screen (show 'make-docked))
-        (theme (find-theme :dark)))
+        (theme (window-theme :dark)))
     (assert-eql (theme-setting theme :button-text) (color-of-character screen :alpha #\A))
     (assert-eql (theme-setting theme :text) (color-of-character screen :beta #\B))))
 
@@ -6069,6 +4618,7 @@ left, left to right."
       (assert-true (search "(:tabs :alpha :gamma :alpha)" (layout)) (layout)))))
 
 #+darwin
+
 (defun every-element (reader)
   "Every element of the reader's view, at any depth."
   (let ((all '()))
@@ -6079,6 +4629,7 @@ left, left to right."
     (nreverse all)))
 
 #+darwin
+
 (defun element-anywhere (reader id)
   (let ((name (string-downcase (princ-to-string id))))
     (find name (every-element reader)
@@ -6086,6 +4637,7 @@ left, left to right."
           :test #'equal)))
 
 #+darwin
+
 (defun show-menu (element)
   "Ask ELEMENT to show its menu, if it is of the class that has one. (NSAccessibilityElement's own
 answer, for one that has none, is not to be called in a window that is not shown: it ends the
@@ -6095,6 +4647,7 @@ process.)"
        (objc:msg-send :bool element "accessibilityPerformShowMenu")))
 
 #+darwin
+
 (define-test a-screen-reader-shows-a-tab-s-menu-and-moves-the-pane-with-it ()
   (let ((screen (show 'make-docked)))
     (with-reader (reader screen)
@@ -6186,22 +4739,15 @@ process.)"
       (tabs '("One" "Two") 0 :id :unruled :rule nil))))
 
 (define-test a-tab-bar-without-its-rule-marks-the-chosen-tab-alone ()
-  (let ((screen (show 'make-two-tab-bars))
-        (theme (theme:find-theme :dark)))
-    (flet ((bottom-under-second (id)
-             ;; The bar's last line of points, under the tab not chosen.
-             (destructuring-bind (one two) (s:node-property (node-of screen id) :option-bounds)
-               (declare (ignore one))
-               (color-at screen (+ (first two) (/ (third two) 2)) (+ (second two) (fourth two) -0.5))))
-           (under-first (id)
-             (destructuring-bind (one two) (s:node-property (node-of screen id) :option-bounds)
-               (declare (ignore two))
-               (color-at screen (+ (first one) (/ (third one) 2)) (+ (second one) (fourth one) -2)))))
+  (let ((screen (show 'make-two-tab-bars)))
+    (flet ((ground (id tab from-bottom)
+             (destructuring-bind (x y w h) (funcall tab (s:node-property (node-of screen id) :option-bounds))
+               (ground-at screen (+ x (/ w 2)) (+ y h (- from-bottom))))))
       ;; Both mark the chosen tab; only the one with its rule has the line under the others.
-      (assert-eql (theme:theme-row-selected theme) (under-first :ruled))
-      (assert-eql (theme:theme-row-selected theme) (under-first :unruled))
-      (assert-eql (theme:theme-field-border theme) (bottom-under-second :ruled))
-      (assert-false (eql (theme:theme-field-border theme) (bottom-under-second :unruled))))))
+      (dolist (id '(:ruled :unruled))
+        (assert-false (eql (ground id #'first 8) (ground id #'second 8)) id))
+      (assert-false (eql (ground :ruled #'second 8) (ground :ruled #'second 0.5)))
+      (assert-eql (ground :unruled #'second 8) (ground :unruled #'second 0.5)))))
 
 ;;; --- plain fields, a dropdown drawn as a field, and a check box named elsewhere ---
 
@@ -6229,7 +4775,7 @@ process.)"
 (define-test a-plain-field-is-its-text-alone-until-it-has-the-keyboard ()
   (let* ((screen (show 'make-settings-table))
          (session (screen-session screen))
-         (fill (theme:theme-field-fill (theme:find-theme :dark))))
+         (fill (theme:theme-field-fill (window-theme :dark))))
     (flet ((inside-edge (id)
              ;; Inside the box's edge, past its text: the field's fill if it is drawn.
              (destructuring-bind (x y w h) (bounds-of screen id)
@@ -6281,7 +4827,7 @@ process.)"
 (define-test a-dropdown-can-look-like-a-field-and-a-check-box-be-named-by-a-label ()
   (let* ((screen (show 'make-settings-table))
          (session (screen-session screen))
-         (theme (theme:find-theme :dark)))
+         (theme (window-theme :dark)))
     ;; Drawn as a field, its fill the field's and not a button's; it opens and chooses as before.
     (destructuring-bind (x y w h) (bounds-of screen :size)
       (declare (ignore w))
@@ -6348,8 +4894,8 @@ process.)"
              ;; Near its right edge, past its one short line.
              (destructuring-bind (x y w h) (s:node-bounds (node-of screen id))
                (color-at screen (+ x w -10) (+ y (/ h 2))))))
-      (assert-eql (theme-setting (find-theme :dark) :field-fill) (inside :boxed-code))
-      (assert-eql (theme-setting (find-theme :dark) :background) (inside :plain-code))
+      (assert-eql (theme-setting (window-theme :dark) :field-fill) (inside :boxed-code))
+      (assert-eql (theme-setting (window-theme :dark) :background) (inside :plain-code))
       ;; Its numbers are there, as the boxed one's.
       (assert-equal (text-in screen :boxed-code) (text-in screen :plain-code)))))
 
@@ -6380,17 +4926,20 @@ process.)"
       (pressable (:id :red-off :selected nil :selected-color "#ff0000" :all 8)
         (label "Off" :id :red-off-words)))))
 
-(define-test a-toggle-that-is-on-is-drawn-on-its-selected-colour-or-the-themes-selected-row ()
-  (let ((screen (show 'make-coloured-toggles)))
+(define-test a-toggle-that-is-on-is-drawn-on-its-selected-colour-if-it-has-one ()
+  (let ((screen (show 'make-coloured-toggles))
+        (red (parse-color "#ff0000")))
     (flet ((corner (id)
-             ;; Inside its rounded corner, off its words.
+             ;; Off its words.
              (destructuring-bind (x y w h) (s:node-bounds (node-of screen id))
                (declare (ignore w h))
-               (color-at screen (+ x 4) (+ y 4)))))
-      (assert-eql (theme-setting (find-theme :dark) :row-selected) (corner :plain-on))
-      (assert-eql (parse-color "#ff0000") (corner :red-on))
-      ;; Off, it is on the panel's colour, as any toggle that is off.
-      (assert-eql (theme-setting (find-theme :dark) :panel) (corner :red-off)))))
+               (ground-at screen (+ x 4) (+ y 4)))))
+      ;; (What is on may be drawn darker, as something pressed is.)
+      (assert-true (< (contrast-ratio (corner :red-on) red) 1.4) (corner :red-on))
+      (assert-true (> (contrast-ratio (corner :plain-on) red) 1.4) (corner :plain-on))
+      ;; Off, it is as any toggle that is off.
+      (assert-true (> (contrast-ratio (corner :red-off) red) 1.4) (corner :red-off))
+      (assert-false (eql (corner :plain-on) (corner :red-off))))))
 
 ;;; --- stretched where nothing bounds the width ---
 
@@ -6695,7 +5244,7 @@ process.)"
 ;;; In the fake context a character is 8 points wide (9 from weight 600), and the tracking after it;
 ;;; a line is 14 points tall (an ascent of 10 and a descent of 4).
 
-(define-theme :t-fonts (:base :light)
+(define-theme :t-fonts (:base :almighty)
   :body-font '("Courier" :tracking 1)
   :heading-font (typeface "Georgia" :size 30)
   :button-font '(:weight 700 :tracking 2))
@@ -6737,10 +5286,10 @@ process.)"
       ;; is its rows of them and its padding.
       (assert-equal '(32 30) (node-size :tall))
       (assert-eql 40 (second (node-size :lines)))
-      (assert-eql (+ 60 (* 2 (round (theme:theme-field-padding-y (theme:find-theme :dark)))))
+      (assert-eql (+ 60 (* 2 (round (theme:theme-field-padding-y (window-theme :dark)))))
                   (second (size :area)))
-      ;; A button's words, tracked: 7 characters at 10, in its padding.
-      (assert-eql (+ 70 (* 2 (round (theme:theme-button-padding-x (theme:find-theme :dark)))))
+      ;; A button's words, bold in this theme, and tracked: 7 characters at 11, in its padding.
+      (assert-eql (+ 77 (* 2 (round (theme:theme-button-padding-x (window-theme :dark)))))
                   (first (size :heavier)))
       ;; A theme's roles: its body tracked (9 a character), its heading in Georgia at 30 and still
       ;; bold, its buttons heavy and tracked.
@@ -6769,10 +5318,10 @@ process.)"
          (session (screen-session screen)))
     (m:type-text session "ab" :id :field)
     ;; The window's caret is after two characters of 10 (8 and the tracking of 2), inside the
-    ;; field's padding of 8.
+    ;; field's padding of 6.
     (multiple-value-bind (on x) (text-input-rect screen)
       (assert-true on)
-      (assert-eql (+ (first (s:node-bounds (m:find-node session :id :field))) 8 20) x))))
+      (assert-eql (+ (first (s:node-bounds (m:find-node session :id :field))) 6 20) x))))
 
 ;;; --- text turned a quarter ---
 
@@ -6845,13 +5394,13 @@ ID's, in the order they were drawn."
       (eval form)
       (assert-eql before (theme:theme-id (theme:find-theme :t-fonts)))))
   ;; Only a role's font is changed: the theme is another.
-  (let ((one (theme:make-theme :base :light :heading-font '("Georgia" :size 30 :tracking 1)))
-        (two (theme:make-theme :base :light :heading-font '("Georgia" :size 30 :tracking 2))))
+  (let ((one (theme:make-theme :base :almighty :heading-font '("Georgia" :size 30 :tracking 1)))
+        (two (theme:make-theme :base :almighty :heading-font '("Georgia" :size 30 :tracking 2))))
     (assert-false (= (theme:theme-id one) (theme:theme-id two))))
   ;; Asked again, the same list and the same face, made once.
   (assert-eq (typeface "Mohave" :weight 500) (typeface "Mohave" :weight 500))
   (assert-equal '(:family "Mohave" :weight 500 :size 16) (typeface "Mohave" :weight 500 :size 16))
-  (let ((theme (theme:find-theme :light)))
+  (let ((theme (window-theme :light)))
     (assert-eq (theme:resolve-face '("Mohave" :weight 500) :body theme)
                (theme:resolve-face '("Mohave" :weight 500) :body theme)))
   ;; One designator in two roles is two faces: the rest is each role's (a button's heavy here).
@@ -6870,7 +5419,7 @@ ID's, in the order they were drawn."
   ;; What is not a font says so.
   (assert-error 'error (typeface "Mohave" :weight :heavyish))
   (assert-error 'error (typeface "Mohave" :slant :italic))
-  (assert-error 'error (theme:make-theme :base :light :heading-font :body)))
+  (assert-error 'error (theme:make-theme :base :almighty :heading-font :body)))
 
 ;;; --- an app in a pane ---
 
@@ -6903,7 +5452,7 @@ app pane lays out its app in the frame after the one it first appears in, when i
         (let ((inner (app-pane 'make-inner :id :running :zoom zoom :flex 1)))
           (setf *inner* inner))))))
 
-(defparameter *typing-inner* (make-typing-in :field))
+(defparameter *typing-inner* (make-typing-in :field :almighty))
 
 (defun make-typing-outer ()
   (lambda ()
@@ -6929,6 +5478,40 @@ app pane lays out its app in the frame after the one it first appears in, when i
                               (draw screen))))
         (assert-eql 1 (- (first counts) (second counts)))
         (assert-equal (subseq counts 0 2) (subseq counts 2))))))
+
+(define-test an-app-in-a-pane-is-drawn-in-the-theme-the-pane-is-given ()
+  (define-theme :test-in-pane (:base :almighty) :text "#205060")
+  (let* ((theme nil) (given nil) (told nil)
+         (inner (lambda ()
+                  (lambda ()
+                    (setf told (appearance))
+                    (column (:id :words)
+                      (label "In" :id :in)
+                      ;; In a theme of the app's own, whatever the pane is given.
+                      (with-theme (:almighty-lisp) (label "Own" :id :own))))))
+         (screen (show (lambda ()
+                         (lambda ()
+                           (column (:id :page :fill t :cross-align :stretch)
+                             (app-pane inner :id :running :flex 1 :theme theme :appearance given)))))))
+    (flet ((words ()
+             (dotimes (i 3) (draw screen))
+             ;; The letters in the order they are drawn: two of the first label, and then the second's.
+             (let ((colors (mapcar #'seventh (of-kind core:+command-glyph+ (commands-of screen)))))
+               (assert-eql 5 (length colors))
+               (assert-eql (theme-setting (find-theme :almighty-lisp) :text) (car (last colors)))
+               (first colors)))
+           (text (name) (theme-setting (find-theme name) :text)))
+      (assert-eql (text :almighty-dark) (words))
+      ;; The window's, light or dark as the pane is told.
+      (setf given :light)
+      (assert-eql (text :almighty) (words))
+      (assert-eq :light told)
+      (setf given nil theme :test-in-pane)
+      (assert-eql #x205060FF (words))
+      ;; The theme it is given does not say how the system is: the app is told that as before.
+      (assert-eq :dark told)
+      (setf theme nil)
+      (assert-eql (text :almighty-dark) (words)))))
 
 (define-test an-app-in-a-pane-works-through-the-pane-at-its-zoom ()
   (let ((screen (show-with-pane 'make-outer)))
@@ -7058,6 +5641,7 @@ app pane lays out its app in the frame after the one it first appears in, when i
       (assert-equal "L" (s:node-value (inner-node :size))))))
 
 #+darwin
+
 (defun element-inside (element id)
   "The element inside ELEMENT, at any depth, with the accessibility identifier of ID."
   (let ((name (string-downcase (princ-to-string id))))
@@ -7070,6 +5654,7 @@ app pane lays out its app in the frame after the one it first appears in, when i
       nil)))
 
 #+darwin
+
 (define-test a-screen-reader-reads-and-works-what-is-in-an-app-in-a-pane ()
   (let ((screen (show-with-pane 'make-gauges-outer)))
     (with-reader (reader screen)
@@ -7167,18 +5752,38 @@ app pane lays out its app in the frame after the one it first appears in, when i
 
 ;;; --- shadows ---
 
+;;; A style may leave out the shadows and the edges that a container is given, as Almighty does with shadows.
+;;; This one, made from it as an app would make one, draws them all.
+(define-style told-style (almighty:almighty-style))
+
+(define-theme :test-told (:base :almighty-dark) :style :told)
+
+(defmethod paint-panel-chrome ((style told-style) canvas x y w h
+                               &key (radius 0f0) color border-color (border-width 0f0) border-dash shadows)
+  (paint-box-shadows canvas x y w h radius shadows)
+  (push-rounded-rect canvas x y w h radius (or color (theme-setting (current-theme) :panel)))
+  (paint-box-border canvas x y w h radius border-color border-width border-dash))
+
+(defmethod paint-pressable-chrome ((style told-style) canvas x y w h
+                                   &key (radius 0f0) color border-color (border-width 0f0) border-dash shadows
+                                   &allow-other-keys)
+  (paint-panel-chrome style canvas x y w h :radius radius :color color :border-color border-color
+                                           :border-width border-width :border-dash border-dash
+                                           :shadows shadows))
+
 (defun make-shadowed ()
   (session-let ((raised t))
     (lambda ()
-      (padding (:id :page :all 40)
-        (column (:id :cards :gap 40)
-          (panel (:id :card :all 10 :radius 6
-                  :shadow (and raised '((:x 2 :y 4 :blur 10 :spread 3 :color "#ff000080")
-                                        (:y 1 :blur 2))))
-            (label "Raised" :id :raised))
-          (when (pressable (:id :press :all 6 :shadow '(:blur 4 :spread -1))
-                  (label "Lower" :id :lower))
-            (setf raised (not raised))))))))
+      (with-theme (:test-told)
+        (padding (:id :page :all 40)
+          (column (:id :cards :gap 40)
+            (panel (:id :card :all 10 :radius 6
+                    :shadow (and raised '((:x 2 :y 4 :blur 10 :spread 3 :color "#ff000080")
+                                          (:y 1 :blur 2))))
+              (label "Raised" :id :raised))
+            (when (pressable (:id :press :all 6 :shadow '(:blur 4 :spread -1))
+                    (label "Lower" :id :lower))
+              (setf raised (not raised)))))))))
 
 (defun shadow-commands (screen)
   "Each shadow drawn: its rectangle, corner radius, blur and colour, and its place in the list."
@@ -7233,9 +5838,10 @@ rectangle that is its rectangle."
 
 (defun make-blurred ()
   (lambda ()
-    (column (:id :page :gap 40)
-      (panel (:id :card :all 10 :shadow (list :blur *blur*))
-        (label "Card" :id :words)))))
+    (with-theme (:test-told)
+      (column (:id :page :gap 40)
+        (panel (:id :card :all 10 :shadow (list :blur *blur*))
+          (label "Card" :id :words))))))
 
 (define-test a-frame-whose-shadow-is-blurred-more-draws-another-frame ()
   ;; Only the blur changes, between two frames with nothing else new: the frame is drawn again, and
@@ -7254,14 +5860,15 @@ rectangle that is its rectangle."
 
 (defun make-dashed ()
   (lambda ()
-    (padding (:id :page :all 20)
-      (column (:id :cards :gap 20)
-        (panel (:id :card :all 10 :border-color "#ff0000" :border-width 2 :border-dash (list *dash* 4))
-          (label "Dashed" :id :words))
-        (pressable (:id :press :all 6 :border-color "#0000ff" :border-dash 3)
-          (label "Even" :id :even))
-        (panel (:id :solid :all 10 :border-color "#00ff00")
-          (label "Solid" :id :solid-words))))))
+    (with-theme (:test-told)
+      (padding (:id :page :all 20)
+        (column (:id :cards :gap 20)
+          (panel (:id :card :all 10 :border-color "#ff0000" :border-width 2 :border-dash (list *dash* 4))
+            (label "Dashed" :id :words))
+          (pressable (:id :press :all 6 :border-color "#0000ff" :border-dash 3)
+            (label "Even" :id :even))
+          (panel (:id :solid :all 10 :border-color "#00ff00")
+            (label "Solid" :id :solid-words)))))))
 
 (defun strokes (screen)
   "Each stroke drawn: its colour, width, and dash and gap (NIL for a solid one)."
@@ -7292,9 +5899,10 @@ rectangle that is its rectangle."
 
 (defun make-inner-dashed ()
   (lambda ()
-    (padding (:id :inner-page :all 20)
-      (panel (:id :card :all 10 :border-color "#ff0000" :border-dash '(5 2.5))
-        (label "Up" :id :words)))))
+    (with-theme (:test-told)
+      (padding (:id :inner-page :all 20)
+        (panel (:id :card :all 10 :border-color "#ff0000" :border-dash '(5 2.5))
+          (label "Up" :id :words))))))
 
 (defun make-dashed-outer ()
   (lambda ()
@@ -7318,9 +5926,10 @@ rectangle that is its rectangle."
 
 (defun make-inner-shadowed ()
   (lambda ()
-    (padding (:id :inner-page :all 20)
-      (panel (:id :card :all 10 :radius 6 :shadow '(:y 3 :blur 8))
-        (label "Up" :id :words)))))
+    (with-theme (:test-told)
+      (padding (:id :inner-page :all 20)
+        (panel (:id :card :all 10 :radius 6 :shadow '(:y 3 :blur 8))
+          (label "Up" :id :words))))))
 
 (defun make-shadowed-outer ()
   (lambda ()
@@ -7346,7 +5955,9 @@ rectangle that is its rectangle."
 
 (defvar *photo* (make-image 8 4 (solid-pixels 8 4 200 120 40) :scale 2)
   "Eight by four pixels, at two pixels a point: four points by two.")
+
 (defvar *icon* (make-image 4 4 (solid-pixels 4 4 0 0 0)))
+
 (defvar *picture* *photo* "The image MAKE-PICTURED shows.")
 
 (defun image-commands (screen)
@@ -7436,6 +6047,7 @@ rectangle that is its rectangle."
                     (image-commands screen)))))
 
 #+darwin
+
 (define-test an-image-drawn-in-a-window-starts-on-a-whole-pixel ()
   ;; As a glyph does, so that at its own size it is its pixels one for one: at two pixels a point,
   ;; a quarter point is rounded to a half, and its size is kept. An image drawn twice is copied to
@@ -7470,6 +6082,7 @@ rectangle that is its rectangle."
         (image *icon* :id :run-icon :tint "#000000" :label "Run")))))
 
 #+darwin
+
 (define-test a-labelled-image-is-read-by-its-label-and-one-without-is-not-read ()
   ;; A screen reader reads an image by its label; one without is decoration; a pressable that is
   ;; only an icon is called what the icon's label says, as one thing, not two.
@@ -7501,6 +6114,7 @@ rectangle that is its rectangle."
 
 (defvar *images* (loop :for shade :from 0 :below 12
                        :collect (make-image 16 16 (solid-pixels 16 16 (* 20 shade) 100 (- 255 (* 20 shade))))))
+
 (defvar *first-image* 0 "Which of *IMAGES* MAKE-MANY-IMAGES starts at.")
 
 (defun make-many-images ()
@@ -7511,6 +6125,7 @@ rectangle that is its rectangle."
             :do (image (nth (mod (+ *first-image* i) (length *images*)) *images*) :id i)))))
 
 #+darwin
+
 (define-test an-image-atlas-that-fills-up-starts-again-and-draws-the-same ()
   ;; An image atlas that holds nine of the images (three rows of three), and frames that show three new ones at a time: it fills up and is emptied, and the
   ;; image painted in the first frame and kept is copied in again. The last frame is what a host
@@ -7585,7 +6200,6 @@ rectangle that is its rectangle."
         (setf *inner* inner)
         (inspector-pane inner :id :inspecting)))))
 
-
 (define-test the-input-method-reaches-a-field-of-an-app-in-a-pane-with-its-caret-where-the-pane-shows-it ()
   (let ((screen (show-with-pane 'make-outer)))
     ;; Twice as large, and the inner app's field given the keyboard through the pane.
@@ -7602,10 +6216,10 @@ rectangle that is its rectangle."
           (typed screen "ab")
           (assert-equal "ab" (inner-value))
           ;; The window takes text, with its caret where the pane shows the field's: after two
-          ;; characters of 8 inside the field's padding of 8, at twice the size.
+          ;; characters of 8 inside the field's padding of 6, at twice the size.
           (multiple-value-bind (on cx cy) (text-input-rect screen)
             (assert-true on)
-            (assert-eql (+ px (* 2 (+ x 8f0 16f0))) cx)
+            (assert-eql (+ px (* 2 (+ x 6f0 16f0))) cx)
             (assert-eql (+ py (* 2 (+ y 6f0 -1f0))) cy))
           ;; What the input method composes is shown in the field, and the inner app has it
           ;; once it is committed.
@@ -8199,6 +6813,7 @@ compiler made can stay on its stack, where the garbage collector takes it to be 
     (label "Mine" :id :mine)))
 
 #+darwin
+
 (define-test an-app-names-its-own-window ()
   ;; The window a host draws in is the host, as OPEN-WINDOW returns it, so what the app sees in its
   ;; frame can be closed with CLOSE-WINDOW or put a window BESIDE it (the smoke check does both in
@@ -8251,6 +6866,7 @@ compiler made can stay on its stack, where the garbage collector takes it to be 
   (inspect-app (show constructor)))
 
 (defun app-of (inspecting) (inspecting-app inspecting))
+
 (defun panel-of (inspecting) (inspecting-panel inspecting))
 
 (defun in-panel (inspecting function &rest arguments)
@@ -8331,7 +6947,7 @@ the others."
     (assert-equal "0" (text-in (app-of both) :count))
     (let ((says (inspector-says both)))
       (dolist (line '("Kind: button" "Role: button" "Id: :count-button" "Name: Count"
-                      "Theme: :dark" "Enabled"))
+                      "Theme: :almighty-dark" "Enabled"))
         (assert-true (search line says) line says)))
     (let ((app (app-of both)))
       (multiple-value-bind (x y width height) (core:lookup-target (screen-app app) :count-button)
@@ -8339,7 +6955,7 @@ the others."
         (assert-true (search (format nil "Size: ~d by ~d" (round width) (round height))
                              (inspector-says both)))
         ;; Outlined in the app's window, in the inspector's ring colour, just inside each edge.
-        (let ((ring (theme-setting (find-theme :dark) :ring)))
+        (let ((ring (theme-setting (window-theme :dark) :ring)))
           (assert-eql ring (color-at app (+ x (/ width 2)) (+ y 1)))
           (assert-eql ring (color-at app (+ x (/ width 2)) (+ y height -1)))
           (assert-eql ring (color-at app (+ x 1) (+ y (/ height 2))))
@@ -8405,12 +7021,12 @@ the others."
       (assert-true (move-to :lower))
       (draw app)
       (multiple-value-bind (x y) (core:lookup-target instance :lower)
-        (assert-eql (theme-setting (find-theme :dark) :ring) (color-at app (+ x 1) (+ y 1))))
+        (assert-eql (theme-setting (window-theme :dark) :ring) (color-at app (+ x 1) (+ y 1))))
       (assert-true (leave))
       (draw app)
       ;; Gone with the pointer.
       (multiple-value-bind (x y) (core:lookup-target instance :lower)
-        (assert-false (eql (theme-setting (find-theme :dark) :ring) (color-at app (+ x 1) (+ y 1))))))))
+        (assert-false (eql (theme-setting (window-theme :dark) :ring) (color-at app (+ x 1) (+ y 1))))))))
 
 (define-test escape-stops-the-inspector-picking-in-either-window ()
   (let ((*asked* '())
@@ -8458,7 +7074,7 @@ the others."
   (let* ((*asked* '())
          (both (inspecting 'make-twins))
          (app (app-of both))
-         (ring (theme-setting (find-theme :dark) :ring)))
+         (ring (theme-setting (window-theme :dark) :ring)))
     (in-panel both #'click :inspector-pick)
     ;; While it picks, the outline is on what the pointer is over, and goes with it.
     (flet ((over (id)
@@ -8577,7 +7193,7 @@ the others."
       (button "Plain" :id :plain-ink)
       (with-theme (:test-ink)
         (button "Inked" :id :inked))
-      (with-theme ((make-theme :accent "#808020"))
+      (with-theme ((make-theme :base :almighty-dark :accent "#808020"))
         (button "Nameless" :id :nameless)))))
 
 (defun type-into (inspecting id text)
@@ -8591,26 +7207,26 @@ the others."
   (in-panel inspecting #'click :inspector-change-theme))
 
 (define-test the-inspector-changes-a-setting-of-the-theme-a-widget-is-drawn-in ()
-  (define-theme :test-ink (:base :light) :accent "#20a090")
+  (define-theme :test-ink (:base :almighty) :accent "#20a090")
   (let* ((*asked* '())
          (both (inspecting 'make-inked))
-         (plain (middle-color (show 'make-inked) :plain-ink)))
+         (plain (middle-ground (show 'make-inked) :plain-ink)))
     (pick both :inked)
     (type-into both :inspector-setting "accent")
     (assert-true (search ":accent is #20a090 now." (inspector-says both)) (inspector-says both))
     (type-into both :inspector-setting-value "#c06030")
     (in-panel both #'click :inspector-change-theme)
     ;; The theme is defined again, and what is drawn in it is drawn so; the rest is not.
-    (assert-eql (parse-color "#c06030") (middle-color (app-of both) :inked))
-    (assert-eql plain (middle-color (app-of both) :plain-ink))
+    (assert-eql (parse-color "#c06030") (middle-ground (app-of both) :inked))
+    (assert-eql plain (middle-ground (app-of both) :plain-ink))
     ;; On its own base, with what it was given otherwise, written down as so.
     (let ((form (theme-form (find-theme :test-ink))))
-      (assert-equal '(:base :light) (third form))
+      (assert-equal '(:base :almighty) (third form))
       (assert-equal "#c06030" (getf (cdddr form) :accent)))
     (assert-true (search "\"#c06030\"" (text-in (panel-of both) :inspector-theme-form)))))
 
 (define-test the-inspector-says-what-is-wrong-with-a-change-to-a-theme ()
-  (define-theme :test-ink (:base :light) :accent "#20a090")
+  (define-theme :test-ink (:base :almighty) :accent "#20a090")
   (let ((*asked* '())
         (both (inspecting 'make-inked)))
     (pick both :inked)
@@ -8623,7 +7239,7 @@ the others."
     (assert-eql (parse-color "#20a090") (theme-setting (find-theme :test-ink) :accent))))
 
 (define-test a-theme-with-no-name-cannot-be-changed-in-the-inspector ()
-  (define-theme :test-ink (:base :light) :accent "#20a090")
+  (define-theme :test-ink (:base :almighty) :accent "#20a090")
   (let ((*asked* '())
         (both (inspecting 'make-inked)))
     (pick both :nameless)
@@ -8631,17 +7247,17 @@ the others."
     (assert-false (core:lookup-target (screen-app (panel-of both)) :inspector-change-theme))))
 
 (define-test the-inspector-is-drawn-in-the-theme-it-was-opened-in-when-that-theme-changes ()
-  (let ((dark (find-theme :dark)))
+  (let ((dark (window-theme :dark)))
     (unwind-protect
-         (let ((*asked* '())
-               (both (inspecting 'make-inked)))
+         (let* ((*asked* '())
+                (both (inspecting 'make-inked))
+                (before (color-at (panel-of both) 2 2)))
            (pick both :plain-ink)
-           (change-theme both "button" "#ff0000")
-           ;; The app's button, in the window's theme, changes; the inspector's does not.
-           (assert-eql (parse-color "#ff0000") (middle-color (app-of both) :plain-ink))
-           (assert-eql (theme-setting dark :button) (middle-color (panel-of both) :inspector-pick)))
-      (setf (gethash :dark theme::*themes*) dark))))
-
+           (change-theme both "background" "#ff0000")
+           ;; The app is in the window's theme, which changes; the inspector is as it was.
+           (assert-eql (parse-color "#ff0000") (color-at (app-of both) 350 310))
+           (assert-eql before (color-at (panel-of both) 2 2)))
+      (setf (gethash :almighty-dark theme::*themes*) dark))))
 
 ;;; --- what Narrator reads, through UI Automation's providers ---
 ;;;
@@ -8653,6 +7269,7 @@ the others."
 ;;; uiautomationclient.h's.
 
 #+win32
+
 (defparameter *uia-interfaces*
   ;; Each interface's id, as DEFINE_GUID writes it.
   '((:simple #xd6dd68d1 #x86fd #x4332 #x86 #x66 #x9a #xbe #xde #xa2 #xd2 #x4c)
@@ -8661,16 +7278,19 @@ the others."
     (:fragment-root #x620ce2a5 #xab8f #x40a9 #x86 #xcb #xde #x3c #x75 #x59 #x9b #x58)))
 
 #+win32
+
 (defparameter *uia-patterns*
   '(:invoke 10000 :value 10002 :range-value 10003 :expand-collapse 10005 :selection-item 10010
     :toggle 10015))
 
 #+win32
+
 (defparameter *uia-properties*
   '(:control-type 30003 :name 30005 :has-keyboard-focus 30008 :keyboard-focusable 30009
     :enabled 30010 :automation-id 30011 :help 30013))
 
 #+win32
+
 (defun uia-as (element interface)
   "ELEMENT's INTERFACE (a key of *UIA-INTERFACES*), asked for as a client asks, or NIL if it has none."
   (destructuring-bind (d1 d2 d3 &rest d4) (rest (assoc interface *uia-interfaces*))
@@ -8682,6 +7302,7 @@ the others."
            (cffi:mem-ref out :pointer)))))
 
 #+win32
+
 (defmacro uia-out (element slot &rest types-and-arguments)
   "What the method in SLOT of ELEMENT writes to its last argument, a pointer, and the HRESULT: the
 pointer is NIL if it is null or the call failed."
@@ -8694,10 +7315,12 @@ pointer is NIL if it is null or the call failed."
                  ,result)))))
 
 #+win32
+
 (defun uia-root (reader)
   (uia:root-element (reader-bridge reader)))
 
 #+win32
+
 (defun uia-navigate (element direction)
   "The element in DIRECTION (:parent, :next, :previous, :first-child, :last-child) of ELEMENT, as its
 IRawElementProviderSimple, or NIL."
@@ -8706,12 +7329,14 @@ IRawElementProviderSimple, or NIL."
     (and found (uia-as found :simple))))
 
 #+win32
+
 (defun uia-children (element)
   (loop :for child = (uia-navigate element :first-child) :then (uia-navigate child :next)
         :while child
         :collect child))
 
 #+win32
+
 (defun variant-value (variant)
   "What the VARIANT at VARIANT holds: NIL for nothing, a string, an integer, a double, T or :FALSE."
   (case (cffi:mem-ref variant :uint16 0)
@@ -8724,6 +7349,7 @@ IRawElementProviderSimple, or NIL."
     (t :something-else)))
 
 #+win32
+
 (defun uia-says (element property)
   "ELEMENT's PROPERTY (a key of *UIA-PROPERTIES*), and the HRESULT of asking."
   (cffi:with-foreign-object (variant :uint8 24)
@@ -8733,6 +7359,7 @@ IRawElementProviderSimple, or NIL."
         (cffi:foreign-funcall "VariantClear" :pointer variant :int32)))))
 
 #+win32
+
 (defun uia-named (reader id)
   "The element, anywhere under the window's, whose AutomationId is ID's."
   (let ((name (string-downcase (princ-to-string id))))
@@ -8745,21 +7372,25 @@ IRawElementProviderSimple, or NIL."
       nil)))
 
 #+win32
+
 (defun uia-pattern (element pattern)
   "ELEMENT's control PATTERN (a key of *UIA-PATTERNS*), or NIL if it does not have it."
   (uia-out element 4 :int32 (getf *uia-patterns* pattern)))
 
 #+win32
+
 (defun pattern-of (element pattern)
   (or (uia-pattern element pattern)
       (error "~a has no ~a pattern." (uia-says element :automation-id) pattern)))
 
 #+win32
+
 (defmacro uia-do (element pattern slot &rest types-and-arguments)
   "Call the method in SLOT of ELEMENT's PATTERN: its HRESULT."
   `(com:com-call (pattern-of ,element ,pattern) ,slot :int32 ,@types-and-arguments))
 
 #+win32
+
 (defun uia-read (element pattern slot type)
   "What the property method in SLOT of ELEMENT's PATTERN gives, of TYPE (:int32, :double, :pointer)."
   (let ((provider (pattern-of element pattern)))
@@ -8769,6 +7400,7 @@ IRawElementProviderSimple, or NIL."
       (cffi:mem-ref out type))))
 
 #+win32
+
 (defun uia-value (element)
   "The Value pattern's Value: a field's text."
   (let ((bstr (uia-read element :value 4 :pointer)))
@@ -8776,6 +7408,7 @@ IRawElementProviderSimple, or NIL."
       (cffi:foreign-funcall "SysFreeString" :pointer bstr :void))))
 
 #+win32
+
 (defun uia-set-value (element text)
   "The Value pattern's SetValue with TEXT: its HRESULT."
   (let ((bstr (cffi:with-foreign-string (wide text :encoding :utf-16le)
@@ -8784,6 +7417,7 @@ IRawElementProviderSimple, or NIL."
       (cffi:foreign-funcall "SysFreeString" :pointer bstr :void))))
 
 #+win32
+
 (defun uia-rectangle (element)
   "Where ELEMENT is on the screen, in pixels: left, top, width and height."
   (cffi:with-foreign-object (rect :double 4)
@@ -8791,6 +7425,7 @@ IRawElementProviderSimple, or NIL."
     (loop :for i :below 4 :collect (cffi:mem-aref rect :double i))))
 
 #+win32
+
 (defun uia-runtime-id (element)
   "ELEMENT's runtime id, as a list of numbers."
   (let ((array (uia-out (uia-as element :fragment) 4)))
@@ -8801,6 +7436,7 @@ IRawElementProviderSimple, or NIL."
            (cffi:foreign-funcall "SafeArrayDestroy" :pointer array :int32)))))
 
 #+win32
+
 (defun hand (screen x y button)
   "A press and release of BUTTON (0, or 1 the secondary) at X, Y, the pointer moved there first, and
 the frames that follow: what the host's press does."
@@ -8812,8 +7448,10 @@ the frames that follow: what the host's press does."
   (dotimes (i 4) (draw screen)))
 
 #+win32
+
 (defun call-with-uia-reader (screen function)
   "Call FUNCTION with a reader of SCREEN whose bridge is UI Automation's, as the Windows host makes it
+
 (no window), says that a client is listening and notes what it is asked to post."
   (let* ((bridge (uia:make-bridge
                   (cffi:null-pointer)
@@ -8845,15 +7483,19 @@ the frames that follow: what the host's press does."
       (uia:release-bridge bridge))))
 
 #+win32
+
 (defmacro with-uia-reader ((reader screen) &body body)
   `(call-with-uia-reader ,screen (lambda (,reader) ,@body)))
 
 #+win32
+
 (defconstant +uia-not-enabled+ (- #x80040200 #x100000000) "UIA_E_ELEMENTNOTENABLED.")
 #+win32
+
 (defconstant +uia-not-available+ (- #x80040201 #x100000000) "UIA_E_ELEMENTNOTAVAILABLE.")
 
 #+win32
+
 (define-test ui-automation-reads-the-counter-as-a-text-and-a-button ()
   (let ((screen (show 'counter:make-counter)))
     (with-uia-reader (reader screen)
@@ -8875,6 +7517,7 @@ the frames that follow: what the host's press does."
         (assert-false (uia-navigate (uia-navigate count :parent) :parent))))))
 
 #+win32
+
 (define-test invoke-presses-the-button-as-a-hand-does-and-the-count-is-read-again ()
   (let ((screen (show 'counter:make-counter)))
     (with-uia-reader (reader screen)
@@ -8887,6 +7530,7 @@ the frames that follow: what the host's press does."
         (assert-equal "3" (text-in screen :count))))))
 
 #+win32
+
 (define-test ui-automation-has-each-element-where-its-widget-is-in-pixels ()
   (let ((screen (show 'counter:make-counter)))
     (with-uia-reader (reader screen)
@@ -8907,6 +7551,7 @@ the frames that follow: what the host's press does."
                                   :automation-id)))))))
 
 #+win32
+
 (define-test ui-automation-keeps-the-same-elements-and-ids-from-frame-to-frame-and-reload-to-reload ()
   (let ((screen (show 'counter:make-counter)))
     (with-uia-reader (reader screen)
@@ -8926,6 +7571,7 @@ the frames that follow: what the host's press does."
         (assert-equal "1" (uia-says (uia-named reader :count) :name))))))
 
 #+win32
+
 (define-test a-disabled-button-says-so-to-ui-automation-and-refuses-invoke ()
   (let ((screen (show 'make-disabled)))
     (with-uia-reader (reader screen)
@@ -8935,6 +7581,7 @@ the frames that follow: what the host's press does."
         (assert-equal '() (told reader))))))
 
 #+win32
+
 (define-test an-element-whose-widget-went-away-answers-ui-automation-that-it-is-not-there ()
   (let ((screen (show 'make-vanishing)))
     (with-uia-reader (reader screen)
@@ -8947,6 +7594,7 @@ the frames that follow: what the host's press does."
         (assert-false (uia-navigate here :next))))))
 
 #+win32
+
 (define-test ui-automation-reads-a-field-and-check-boxes-and-types-into-the-field ()
   (let ((screen (show 'todo:make-todo)))
     (with-uia-reader (reader screen)
@@ -8972,6 +7620,7 @@ the frames that follow: what the host's press does."
         (assert-false (uia-pattern read-me :value))))))
 
 #+win32
+
 (define-test ui-automation-gives-a-field-the-keyboard-and-says-where-the-keyboard-is ()
   (let ((screen (show 'todo:make-todo)))
     (with-uia-reader (reader screen)
@@ -8984,6 +7633,7 @@ the frames that follow: what the host's press does."
         (assert-equal "draft" (uia-says (uia-as (uia-out root 4) :simple) :automation-id))))))
 
 #+win32
+
 (define-test ui-automation-reads-a-switch-a-spinner-and-a-choice-and-picks-an-option ()
   (let ((screen (show 'make-settings)))
     (with-uia-reader (reader screen)
@@ -9005,6 +7655,7 @@ the frames that follow: what the host's press does."
           (assert-equal 0 (uia-read (first options) :selection-item 6 :int32)))))))
 
 #+win32
+
 (define-test ui-automation-reads-and-sets-a-slider-and-reads-a-progress-bar ()
   (let ((screen (show 'make-gallery)))
     (with-uia-reader (reader screen)
@@ -9022,6 +7673,7 @@ the frames that follow: what the host's press does."
         (assert-equal 1 (uia-read progress :range-value 5 :int32))))))  ; read-only
 
 #+win32
+
 (define-test ui-automation-opens-a-dropdown-and-chooses-a-row-of-its-menu ()
   (let ((screen (show 'make-picker)))
     (with-uia-reader (reader screen)
@@ -9046,6 +7698,7 @@ the frames that follow: what the host's press does."
         (assert-equal 0 (uia-read (uia-named reader :size) :expand-collapse 5 :int32))))))
 
 #+win32
+
 (define-test ui-automation-opens-a-menu-button-and-shows-a-context-menu ()
   (let ((screen (show 'make-actions)))
     (with-uia-reader (reader screen)
@@ -9069,6 +7722,7 @@ the frames that follow: what the host's press does."
         (assert-equal "Paste" (uia-says (uia-named reader :last) :name))))))
 
 #+win32
+
 (define-test ui-automation-gives-a-tooltip-as-the-help-of-its-widget ()
   (let ((screen (show 'make-tips)))
     (with-uia-reader (reader screen)
@@ -9077,6 +7731,7 @@ the frames that follow: what the host's press does."
       (assert-false (uia-says (uia-named reader :no-tip) :help)))))
 
 #+win32
+
 (define-test a-closed-window-has-nothing-for-ui-automation ()
   (let ((screen (show 'counter:make-counter))
         (button nil)
@@ -9088,31 +7743,6 @@ the frames that follow: what the host's press does."
     (assert-equal +uia-not-available+ (nth-value 1 (uia-says button :name)))
     (assert-equal +uia-not-available+ (com:com-call invoke 3 :int32))
     (assert-equal "0" (text-in screen :count))))
-
-;;; --- a slider drawn as a line ---
-
-(defun make-sliders ()
-  (lambda ()
-    (column (:id :sliders :gap 12)
-      (slider 50 0 100 :id :round-slider :width 200)
-      (slider 50 0 100 :id :line-slider :width 200 :style :line))))
-
-(define-test a-line-slider-is-a-hairline-drawn-over-to-an-upright-bar ()
-  (let ((screen (show 'make-sliders))
-        (dark (find-theme :dark)))
-    (flet ((at (id dx dy)
-             ;; DX along from its middle, DY down from its middle.
-             (destructuring-bind (x y w h) (s:node-bounds (node-of screen id))
-               (color-at screen (+ x (/ w 2) dx) (+ y (/ h 2) dy)))))
-      ;; The round one's track is 6 points tall; the line's, past its thumb, a hairline: two points
-      ;; above its middle is the window.
-      (assert-eql (theme-setting dark :track) (at :round-slider 50 2))
-      (assert-eql (theme-setting dark :background) (at :line-slider 50 -2))
-      (assert-eql (theme-setting dark :field-border) (at :line-slider 50 0))
-      ;; Drawn over in the text's colour before the thumb, and the thumb a bar of it, 16 tall.
-      (assert-eql (theme-setting dark :text) (at :line-slider -50 0))
-      (assert-eql (theme-setting dark :text) (at :line-slider 0 -7))
-      (assert-eql (theme-setting dark :background) (at :line-slider 4 -7)))))
 
 ;;; --- what an app in a pane was given, and what it kept ---
 
@@ -9233,7 +7863,7 @@ the frames that follow: what the host's press does."
              (multiple-value-bind (x y width) (core:lookup-target (screen-app screen) 0)
                (declare (ignore x y))
                width))))
-    (assert-true (= 188 (width-of-first 10)))
+    (assert-true (= 180 (width-of-first 10)))
     (assert-true (= 200 (width-of-first 2)))))
 
 ;;; A paragraph in a scroll container whose bar shows is broken into lines once, at the width beside
@@ -9299,50 +7929,6 @@ the frames that follow: what the host's press does."
                             :maximize (core:display-list-x list index))))
         (assert-true (< (- (+ left width) 30) right (+ left width)) right)))))
 
-(defun radii-in (screen id)
-  "The radii of the rounded rectangles drawn about the control ID, its ring included."
-  (multiple-value-bind (left top width height) (core:lookup-target (screen-app screen) id)
-    (let ((list (screen-list screen)))
-      (loop :for index :below (core:display-list-count list)
-            :when (and (= (core:display-list-kind list index) core:+command-rounded-rect+)
-                       (<= (- left 3) (core:display-list-x list index) (+ left width))
-                       (<= (- top 3) (core:display-list-y list index) (+ top height)))
-              :collect (core:display-list-parameter list index)))))
-
-;;; A tick box that is disabled has its tick dim, as a disabled button's words are; checked or
-;;; not, it has the theme's corners, and its ring goes round them.
-(define-test a-tick-box-is-dim-when-disabled-and-has-the-themes-corners ()
-  (let* ((on nil)
-         (screen (show (lambda ()
-                         (lambda ()
-                           (column (:gap 4)
-                             (setf on (checkbox "" on :id :tick :style :tick))
-                             (checkbox "" t :id :enabled :style :tick)
-                             (checkbox "" t :id :disabled :style :tick :enabled nil))))))
-         (theme (theme:find-theme :dark))
-         (radius (theme:theme-radius theme))
-         (tick (code-char #x2713)))
-    (assert-eql (theme:theme-button-text theme) (color-of-character screen :enabled tick))
-    (assert-eql (theme:theme-dim-text theme) (color-of-character screen :disabled tick))
-    ;; Not checked, checked, and checked with the keyboard on it (its ring two points out).
-    (assert-true (member radius (radii-in screen :tick) :test #'=))
-    (click screen :tick)
-    (assert-true on)
-    (assert-true (every (lambda (each) (= each radius)) (radii-in screen :enabled)))
-    (core:handle-event (screen-app screen)
-                       (core:make-key-event :timestamp 0 :kind :down :logical-key #\Tab :modifiers 0))
-    (draw screen)
-    (let ((radii (or (radii-in screen :tick) '())))
-      (assert-true (member radius radii :test #'=) radii)
-      (assert-true (member (+ radius 2) radii :test #'=) radii)))
-  ;; A theme with square corners has a square tick box.
-  (define-theme :test-square () :radius 0)
-  (let ((screen (show (lambda ()
-                        (lambda ()
-                          (with-theme (:test-square)
-                            (checkbox "" t :id :square :style :tick)))))))
-    (assert-true (every #'zerop (radii-in screen :square)))))
-
 ;;; A dashed divider across a row is dashed downwards; one with no gap, or whose dashes come to
 ;;; nothing, is one line; and changing its dash draws it again.
 (define-test a-divider-is-dashed-down-a-row-solid-with-no-gap-and-drawn-again-when-its-dash-changes ()
@@ -9399,9 +7985,9 @@ the frames that follow: what the host's press does."
                                          (sized (:id i :width 100 :height 30)
                                            (spacer))))))))))
              (third (multiple-value-list (core:lookup-target (screen-app screen) :sc))))))
-    (assert-true (= 188 (row-width 10)) (row-width 10))
+    (assert-true (= 180 (row-width 10)) (row-width 10))
     (assert-true (= 200 (row-width 2)) (row-width 2))
-    (assert-true (= 112 (scroll-width 10)) (scroll-width 10))
+    (assert-true (= 120 (scroll-width 10)) (scroll-width 10))
     (assert-true (= 100 (scroll-width 2)) (scroll-width 2))))
 
 ;;; What is inside a scroll container and does not reach its bar is laid out once, its bar showing

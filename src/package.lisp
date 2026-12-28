@@ -294,6 +294,7 @@
                 #:context-choose-file
                 #:context-file-chooser
                 #:context-appearance
+                #:context-theme
                 #:context-cursor
                 #:context-window
                 #:+cursors+)
@@ -652,6 +653,7 @@
            #:context-choose-file
            #:context-file-chooser
            #:context-appearance
+           #:context-theme
            #:context-cursor
            #:context-window
            #:+cursors+

@@ -5,7 +5,7 @@
   :maintainer "Micah Killian <micah@almightylisp.com>"
   :license "MIT"
   :serial t
-  :depends-on ("almighty-bolt")
+  :depends-on ("almighty-bolt" "almighty-bolt-almighty")
   :components ((:module "common" :components ((:file "numbers") (:file "registry")))
                (:module "temperature" :components ((:file "model")))
                (:module "flight" :components ((:file "model")))

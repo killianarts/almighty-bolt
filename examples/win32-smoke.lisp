@@ -18,6 +18,7 @@
 (asdf:initialize-source-registry
  (list :source-registry (list :tree (uiop:getcwd)) :ignore-inherited-configuration))
 (asdf:load-system "almighty-bolt")
+(asdf:load-system "almighty-bolt-almighty")
 
 (defpackage #:almighty-bolt-examples/win32-smoke
   (:use #:cl)

@@ -32,6 +32,9 @@
            #:theme-extra
            #:theme-form
            #:current-theme
+           #:no-window-theme
+           #:set-window-themes
+           #:window-theme
            #:change-theme-setting
            #:theme-background
            #:theme-panel
@@ -275,6 +278,10 @@ seed works out again the colours that come from it, and keeps its base's others.
        (defun theme-setting (theme setting)
          "The value of SETTING (one of +THEME-SETTINGS+) in THEME."
          (ecase setting ,@setting-cases))
+       ;; A style asks for settings by name many times a frame.
+       (define-compiler-macro theme-setting (&whole form theme setting)
+         (let ((read (second (assoc setting ',setting-cases))))
+           (if read (list (first read) theme) form)))
        (defun derive (background text accent)
          "The colours worked out from the seeds BACKGROUND, TEXT and ACCENT, as a property list. (Whether
 the theme is dark, which some depend on, is from the background and the text.)"
@@ -340,7 +347,8 @@ the theme is dark, which some depend on, is from the background and the text.)"
   (:role-font :code-font)
   (:role-font :button-font)
   (:integer :radius 6 (integer 0 100))
-  (:keyword :style :default keyword)
+  ;; There is none that a theme with no base could have if it gave none (see MAKE-THEME).
+  (:keyword :style nil symbol)
   (:integer :border-width 1 (integer 0 8))
   (:keyword :shadow-style :none keyword)
   (:keyword :focus-style :ring keyword)
@@ -364,23 +372,24 @@ the theme is dark, which some depend on, is from the background and the text.)"
   (:size :slider-height 24)
   (:size :progress-height 14))
 
-(defparameter +widget-styles+ (list :default :aqua :system-6 :genera :almighty :studio)
-  "The visual styles built-in widgets can be drawn in: :default (flat), :aqua (Mac OS X Aqua),
-:system-6 (classic 1-bit Macintosh System 6), :genera (Symbolics Genera Dynamic Windows), :almighty
-(Genera with glossy faces), :studio (the look of the library's own studio), or any custom style
-registered with DEFINE-STYLE.")
+(defparameter +widget-styles+ '()
+  "The names of the visual styles that widgets can be drawn in: those registered with DEFINE-STYLE. The
+library has none of its own; a design system defines them when it is loaded.")
+
+;;; Settings for a style to draw by. Each style heeds those that suit it; the library itself draws nothing
+;;; by them.
 
 (defparameter +shadow-styles+ '(:none :soft :hard :stipple)
-  "Elevation shadow styles for the default widget style.")
+  "What a theme's :SHADOW-STYLE can be: the shadow under what stands off the page.")
 
 (defparameter +focus-styles+ '(:ring :glow :marquee :brackets)
-  "Keyboard focus indicator styles for the default widget style.")
+  "What a theme's :FOCUS-STYLE can be: how what has the keyboard is shown.")
 
 (defparameter +caret-styles+ '(:bar :thick :block)
-  "Text caret styles for the default widget style.")
+  "What a theme's :CARET-STYLE can be: the shape of the caret.")
 
 (defparameter +surface-patterns+ '(:solid :pinstripe :checkerboard :dots :crosshatch)
-  "Window background surface patterns for the default widget style.")
+  "What a theme's :SURFACE-PATTERN can be: the pattern of a window's background.")
 
 (defun register-widget-style (name)
   "Ensure the keyword style NAME is listed in +WIDGET-STYLES+."
@@ -390,7 +399,7 @@ registered with DEFINE-STYLE.")
   name)
 
 (defun unregister-widget-style (name)
-  "Remove NAME from +WIDGET-STYLES+ (for cleaning up temporary styles in tests)."
+  "Remove NAME from +WIDGET-STYLES+."
   (setf +widget-styles+ (remove name +widget-styles+))
   name)
 
@@ -440,12 +449,12 @@ the nearest whole point (a half up)."
 define a theme, so it is synchronized.")
 
 (defun find-theme (designator)
-  "The theme DESIGNATOR: a theme, or the name of one (:dark, :light, or one made by DEFINE-THEME)."
+  "The theme DESIGNATOR: a theme, or the name of one made by DEFINE-THEME."
   (if (theme-p designator)
       designator
       (or (gethash designator *themes*)
-          (error "There is no theme called ~s. The themes are ~{~s~^, ~}." designator
-                 (theme-names)))))
+          (error "There is no theme called ~s. ~:[There are none: load a design system, or define one with ~
+                  DEFINE-THEME~;The themes are ~:*~{~s~^, ~}~]." designator (theme-names)))))
 
 (defun theme-names ()
   "The names of the themes there are."
@@ -466,14 +475,14 @@ colours. Signals an error if EXTRA is malformed or uses a built-in theme setting
                 (setf (getf merged key) (parse-color value))))
     merged))
 
-(defun make-theme (&rest settings &key name (base :dark) extra &allow-other-keys)
-  "A theme like BASE (a theme or its name; :dark if not given) with SETTINGS, which are any of
+(defun make-theme (&rest settings &key name base extra &allow-other-keys)
+  "A theme like BASE (a theme or its name) with SETTINGS, which are any of
 +THEME-SETTINGS+ (colours as packed colours or \"#rrggbb\" strings, sizes as numbers of points), plus
 optional :EXTRA, a property list of custom keyword colour tokens resolved by THEME-COLOR and
 inherited by derived themes. If a seed (the background, the text or the accent) is given, the
 colours that are worked out from it are worked out again (see +DERIVED-FROM+), except those given
 too; if the spacing is given, so are the sizes (+THEME-SIZES+), except those given too. The others
-are BASE's."
+are BASE's. With no BASE, the seeds and the :STYLE have to be given."
   (let* ((base (and base (find-theme base)))
          (merged-extra (merge-extra-colors base extra))
          (given (loop :for (key value) :on settings :by #'cddr
@@ -487,7 +496,7 @@ are BASE's."
              (let ((value (getf given key)))
                (cond (value (parse-color value))
                      (base (theme-setting base key))
-                     (t (error "A theme with no base needs ~s." key)))))
+                     (t (error "A theme with no :BASE needs ~s." key)))))
            (plain (key)
              (let ((value (getf given key)))
                (cond (value value)
@@ -515,8 +524,12 @@ are BASE's."
                                          value))
                                       ((eq key :style)
                                        (let ((value (plain key)))
+                                         (unless value
+                                           (error "A theme with no :BASE needs :STYLE."))
                                          (unless (member value +widget-styles+)
-                                           (error "~s is not a widget style; the styles are ~{~s~^, ~}."
+                                           (error "~s is not a widget style; ~:[there are none: load a ~
+                                                   design system, or define one with DEFINE-STYLE~;the ~
+                                                   styles are ~:*~{~s~^, ~}~]."
                                                   value +widget-styles+))
                                          value))
                                       ((eq key :shadow-style)
@@ -575,9 +588,9 @@ it so that an open window shows a theme changed in the editor.")
   (when *theme-defined-hook* (funcall *theme-defined-hook*))
   (theme-name theme))
 
-(defmacro define-theme (name (&key (base :dark)) &body settings)
-  "Define the theme called NAME (a keyword), like BASE (:dark if not given) with SETTINGS, as
-MAKE-THEME takes them. Defining it again changes it, and a window that shows it shows the change."
+(defmacro define-theme (name (&key base) &body settings)
+  "Define the theme called NAME (a keyword), like BASE (a theme or its name) with SETTINGS, as
+MAKE-THEME takes them; with no BASE, the seeds and the :STYLE are among them. Defining it again changes it, and a window that shows it shows the change."
   `(register-theme (make-theme :name ,name :base ,base ,@settings)))
 
 (defun change-theme-setting (name key value)
@@ -796,390 +809,49 @@ arguments, made once."
                     (acons role face by-role))
               face)))))
 
-;;; --- the themes that come with the library ---
+;;; --- the theme of a window, and the one drawn in now ---
 
-;;; The dark theme is every colour given, as it was before themes could be made.
-(define-theme :dark (:base nil)
-  :background (core:pack-color 36 40 56)
-  :text (core:pack-color 232 234 242)
-  :accent (core:pack-color 72 104 200)
-  :panel (core:pack-color 48 53 74)
-  :dim-text (core:pack-color 130 136 156)
-  :button-text (core:pack-color 255 255 255)
-  :ring (core:pack-color 150 200 255)
-  :field-border (core:pack-color 86 92 118)
-  :field-fill (core:pack-color 24 27 40)
-  :field-invalid (core:pack-color 96 34 40)
-  :field-disabled (core:pack-color 40 43 58)
-  :selection (core:pack-color 72 104 200 160)
-  :caret (core:pack-color 240 242 250)
-  :track (core:pack-color 24 27 40)
-  :thumb (core:pack-color 110 150 235)
-  :row-selected (core:pack-color 72 104 200)
-  :row-hover (core:pack-color 58 64 90)
-  :scrim (core:pack-color 0 0 0 130)
-  :tooltip (core:pack-color 232 234 240)
-  :tooltip-text (core:pack-color 30 33 46)
-  :button (core:pack-color 72 104 200)
-  :button-hover (core:pack-color 92 126 224)
-  :button-pressed (core:pack-color 52 80 164)
-  :button-disabled (core:pack-color 62 66 86)
-  :font-name "Helvetica"
-  :font-size 15
-  :radius 6)
+(define-condition no-window-theme (error) ()
+  (:report "A window has no theme to be drawn in, as no design system is loaded. Load one before opening a
+window, such as (asdf:load-system \"almighty-bolt-almighty\"), or say which themes of your own windows
+are drawn in: (almighty-bolt:set-window-themes :light :my-theme :dark :my-dark-theme).")
+  (:documentation "A window was to be opened or drawn, and SET-WINDOW-THEMES has not been called."))
 
-;;; The light theme is its seeds, and the rest worked out.
-(define-theme :light (:base :dark)
-  :background (core:pack-color 240 241 245)
-  :text (core:pack-color 28 30 38)
-  :accent (core:pack-color 40 96 210))
+(defvar *window-themes* '()
+  "The themes of windows whose apps give none, a property list by how the system shows windows (:light and
+:dark): designators, looked up every frame, so that a theme defined again is shown.")
 
-;;; The classic Mac OS X Aqua theme: pinstripe backdrops, glossy gel capsules, pearl buttons,
-;;; sunken white wells, soft blue focus halos, and Lucida Grande typography.
-(define-theme :aqua (:base :light)
-  :style :aqua
-  :background (core:pack-color 232 232 232)
-  :text (core:pack-color 26 26 26)
-  :accent (core:pack-color 34 112 222)
-  :panel (core:pack-color 245 245 247)
-  :dim-text (core:pack-color 92 95 102)
-  :button-text (core:pack-color 255 255 255)
-  :ring (core:pack-color 74 152 247)
-  :field-border (core:pack-color 155 159 166)
-  :field-fill (core:pack-color 255 255 255)
-  :field-invalid (core:pack-color 253 232 232)
-  :field-disabled (core:pack-color 234 236 239)
-  :selection (core:pack-color 181 213 255 215)
-  :caret (core:pack-color 17 17 17)
-  :track (core:pack-color 207 211 218)
-  :thumb (core:pack-color 58 139 242)
-  :row-selected (core:pack-color 39 112 217)
-  :row-hover (core:pack-color 220 235 255)
-  :scrim (core:pack-color 0 0 0 75)
-  :tooltip (core:pack-color 255 252 209)
-  :tooltip-text (core:pack-color 26 26 26)
-  :button (core:pack-color 34 112 222)
-  :button-hover (core:pack-color 53 132 240)
-  :button-pressed (core:pack-color 21 84 181)
-  :button-disabled (core:pack-color 213 216 222)
-  :font-name "Lucida Grande"
-  :font-size 13
-  :heading-font '("Lucida Grande" :weight :bold :size 18)
-  :button-font '("Lucida Grande" :weight :medium :size 13)
-  :code-font '("Menlo" :size 12)
-  :radius 5
-  :button-padding-x 16
-  :button-padding-y 5
-  :field-padding-x 7
-  :field-padding-y 5
-  :row-height 22
-  :control-height 22
-  :slider-height 24
-  :progress-height 14)
+(defun set-window-themes (&key light dark (if-set :replace))
+  "Say which themes, or names of themes, a window is drawn in where its app gives none (with WITH-THEME):
+LIGHT when the system shows windows light, and DARK when it shows them dark. Given one of them, it is
+both. A design system calls this when it is loaded, with :IF-SET :KEEP, which does nothing if there are
+themes already: so the first one loaded has the windows, and an app that calls it itself decides."
+  (check-type if-set (member :replace :keep))
+  (unless (or light dark)
+    (error "SET-WINDOW-THEMES needs :LIGHT, :DARK or both."))
+  (let ((light (or light dark)) (dark (or dark light)))
+    ;; A name that is not one is an error here, not in a frame.
+    (find-theme light)
+    (find-theme dark)
+    (unless (and *window-themes* (eq if-set :keep))
+      (setf *window-themes* (list :light light :dark dark))
+      (when *theme-defined-hook* (funcall *theme-defined-hook*))))
+  (values))
 
-;;; Classic Macintosh System 6 (1988-1991): crisp 1-bit black-on-white QuickDraw frames,
-;;; checkerboard stipples, hard offset drop shadows, double-ringed default buttons, and Geneva/Monaco.
-(define-theme :system-6 (:base :light)
-  :style :system-6
-  :background (core:pack-color 255 255 255)
-  :text (core:pack-color 0 0 0)
-  :accent (core:pack-color 0 0 0)
-  :panel (core:pack-color 255 255 255)
-  :dim-text (core:pack-color 85 85 85)
-  :button-text (core:pack-color 255 255 255)
-  :ring (core:pack-color 0 0 0)
-  :field-border (core:pack-color 0 0 0)
-  :field-fill (core:pack-color 255 255 255)
-  :field-invalid (core:pack-color 232 232 232)
-  :field-disabled (core:pack-color 240 240 240)
-  :selection (core:pack-color 198 198 198)
-  :caret (core:pack-color 0 0 0)
-  :track (core:pack-color 255 255 255)
-  :thumb (core:pack-color 0 0 0)
-  :row-selected (core:pack-color 0 0 0)
-  :row-hover (core:pack-color 228 228 228)
-  :scrim (core:pack-color 0 0 0 128)
-  :tooltip (core:pack-color 255 255 255)
-  :tooltip-text (core:pack-color 0 0 0)
-  :button (core:pack-color 0 0 0)
-  :button-hover (core:pack-color 34 34 34)
-  :button-pressed (core:pack-color 0 0 0)
-  :button-disabled (core:pack-color 153 153 153)
-  :font-name "Geneva"
-  :font-size 13
-  :heading-font '("Geneva" :weight :bold :size 18)
-  :button-font '("Geneva" :weight :bold :size 13)
-  :code-font '("Monaco" :size 12)
-  :radius 6
-  :button-padding-x 16
-  :button-padding-y 6
-  :field-padding-x 6
-  :field-padding-y 5
-  :row-height 21
-  :control-height 22
-  :slider-height 24
-  :progress-height 14)
+(defun window-theme (appearance)
+  "The theme of a window whose app gives none, for APPEARANCE, :light or :dark: see SET-WINDOW-THEMES."
+  (find-theme (or (getf *window-themes* appearance) (error 'no-window-theme))))
 
-;;; Symbolics Genera (1985-1993): Dynamic Windows monochrome Lisp Machine aesthetic with sharp
-;;; orthogonal double-hairline frames, 50% checkerboard stipple shadows, inverted command bars,
-;;; diamond radio buttons, hollow block cursors, margin scrollbars, and Times/Courier typography.
-(define-theme :genera (:base :light)
-  :style :genera
-  :background (core:pack-color 242 242 238)
-  :text (core:pack-color 0 0 0)
-  :accent (core:pack-color 0 0 0)
-  :panel (core:pack-color 255 255 255)
-  :dim-text (core:pack-color 82 82 78)
-  :button-text (core:pack-color 255 255 255)
-  :ring (core:pack-color 0 0 0)
-  :field-border (core:pack-color 0 0 0)
-  :field-fill (core:pack-color 255 255 255)
-  :field-invalid (core:pack-color 230 230 224)
-  :field-disabled (core:pack-color 236 236 232)
-  :selection (core:pack-color 200 200 194)
-  :caret (core:pack-color 0 0 0)
-  :track (core:pack-color 255 255 255)
-  :thumb (core:pack-color 0 0 0)
-  :row-selected (core:pack-color 0 0 0)
-  :row-hover (core:pack-color 226 226 220)
-  :scrim (core:pack-color 0 0 0 112)
-  :tooltip (core:pack-color 255 255 255)
-  :tooltip-text (core:pack-color 0 0 0)
-  :button (core:pack-color 0 0 0)
-  :button-hover (core:pack-color 38 38 36)
-  :button-pressed (core:pack-color 0 0 0)
-  :button-disabled (core:pack-color 158 158 152)
-  :font-name "Times"
-  :font-size 14
-  :heading-font '("Times" :weight :bold :size 19)
-  :button-font '("Times" :weight :bold :size 13)
-  :code-font '("Courier" :size 13)
-  :radius 0
-  :button-padding-x 14
-  :button-padding-y 5
-  :field-padding-x 6
-  :field-padding-y 5
-  :row-height 21
-  :control-height 22
-  :slider-height 24
-  :progress-height 14)
-
-;;; Genera with light, glossy, square faces on what can be pressed or dragged, and menus to match. The
-;;; words of a button are between its outline and the foot of its face, which wants a point more room.
-(define-theme :almighty (:base :genera)
-  :style :almighty
-  :button-padding-y 6
-  :field-padding-y 6)
-
-;;; :almighty in the colors of almighty-lisp: a blue page, navy fields, and pale blue faces with navy words.
-;;; Yellow is what is primary or chosen, and cyan what is live: under the pointer, held, or with the
-;;; keyboard. The page's words are light and those on faces dark, so the lines, the light and the faces
-;;; cannot be worked out from :text and :panel as they are for :almighty: they are in :EXTRA.
-(define-theme :almighty-lisp (:base :almighty)
-  :background "#193cb8"
-  :text "#eff6ff"
-  :accent "#fce04d"
-  :panel "#1c398e"
-  :dim-text "#8ec5ff"
-  :button-text "#162556"
-  :ring "#53eafd"
-  :field-border "#090f22"
-  :field-fill "#162556"
-  :field-invalid "#5c385b"
-  :field-disabled "#1a3279"
-  :selection "#1447e6"
-  :caret "#53eafd"
-  :track "#1c398e"
-  :thumb "#53eafd"
-  :row-selected "#fce04d"
-  :row-hover "#0c6cc0"
-  :scrim "#090f2299"
-  :tooltip "#162556"
-  :tooltip-text "#53eafd"
-  :button "#fce04d"
-  :button-hover "#fff085"
-  :button-pressed "#f6c91f"
-  :button-disabled "#1c398e"
-  :extra '(;; Lines and words.
-           :line "#090f22" :rule "#fce04d" :secondary "#53eafd" :face-text "#162556"
-           ;; Light and shade.
-           :light "#ffffff" :light-disabled "#ffffff1a" :shade "#162556" :shade-warm "#733e0a"
-           :well-shade "#090f22" :groove "#162556ab" :groove-lit "#ffffffcc"
-           :track-shade "#090f228c" :track-shade-soft "#090f2240"
-           :diamond-shade "#16255652" :diamond-shade-soft "#16255614"
-           ;; Faces: the top of each and its foot.
-           :face-light-top "#dbeafe" :face-light-foot "#c3dcff"
-           :face-light-hover-top "#cefafe" :face-light-hover-foot "#a2f4fd"
-           :face-light-pressed-top "#2fd3ea" :face-light-pressed-foot "#53eafd"
-           :face-light-disabled-top "#2b4fc6" :face-light-disabled-foot "#2446bd"
-           :face-primary-top "#ffe970" :face-primary-foot "#fad53a"
-           :face-primary-hover-top "#fff3a0" :face-primary-hover-foot "#ffe562"
-           :face-primary-pressed-top "#e0bb2a" :face-primary-pressed-foot "#eccb40"
-           :face-primary-disabled-top "#3457c8" :face-primary-disabled-foot "#2d50c2"
-           :face-held-top "#a2f4fd" :face-held-foot "#53eafd"
-           :face-ink-top "#fce04d" :face-ink-foot "#efc92c"
-           :face-ink-pressed-top "#d9b526" :face-ink-pressed-foot "#e6c336"
-           :face-ink-disabled-top "#7d93cf" :face-ink-disabled-foot "#7189c8"
-           :menu-top "#e4efff" :menu-foot "#cfe3ff"
-           ;; The diamonds of radio buttons: top, above the middle, below it, and foot.
-           :diamond-top "#f3f8ff" :diamond-upper "#e3efff" :diamond-lower "#c9dfff" :diamond-foot "#bcd7ff"
-           :diamond-chosen-top "#fff6b8" :diamond-chosen-upper "#fff0a0"
-           :diamond-chosen-lower "#fce04d" :diamond-chosen-foot "#f3ce30"
-           :diamond-pressed-top "#d9b526" :diamond-pressed-upper "#dfbb2b"
-           :diamond-pressed-lower "#eed052" :diamond-pressed-foot "#f3d75c"
-           :diamond-disabled-top "#2f53c9" :diamond-disabled-upper "#2c50c6"
-           :diamond-disabled-lower "#2549bf" :diamond-disabled-foot "#2244ba"
-           ;; Checkerboards: what is stippled over the page, :panel or :field-invalid; a track has both.
-           :page-stipple "#1839b0" :track-fill "#193cb8" :track-stipple "#162556"
-           :slider-stipple "#182d6b" :progress-stipple "#1a3279"
-           :field-invalid-stipple "#4a2e55" :field-invalid-border "#ff6468"))
-
-;;; The Almighty style in the dark, in grays that lean a little to blue: a page that is nearly black,
-;;; gray faces with light words on what can be pressed, and pale faces with dark words on what is primary or
-;;; chosen. The words on faces (:face-text) are light, which is what makes the style light them as dark ones.
-(define-theme :almighty-dark (:base :almighty)
-  :background "#191b21"
-  :text "#f7fafe"
-  :accent "#f7fafe"
-  :panel "#22252c"
-  :dim-text "#afb4be"
-  :button-text "#0c0d11"
-  :ring "#ffffff"
-  :field-border "#000000"
-  :field-fill "#0c0d11"
-  :field-invalid "#3b3f49"
-  :field-disabled "#1e2026"
-  :selection "#515660"
-  :caret "#ffffff"
-  :track "#0c0d11"
-  :thumb "#f7fafe"
-  :row-selected "#f7fafe"
-  :row-hover "#3b3f49"
-  :scrim "#00000099"
-  :tooltip "#0c0d11"
-  :tooltip-text "#f7fafe"
-  :button "#f7fafe"
-  :button-hover "#ffffff"
-  :button-pressed "#c7ccd6"
-  :button-disabled "#3b3f49"
-  :extra '(;; Lines and words.
-           :line "#000000" :rule "#d7dce6" :secondary "#f7fafe" :face-text "#f7fafe"
-           ;; Light and shade.
-           :light "#ffffff" :shade "#000000" :well-shade "#000000"
-           :groove "#000000ab" :groove-lit "#ffffff33"
-           :track-shade "#0000008c" :track-shade-soft "#00000040"
-           :diamond-shade "#00000052" :diamond-shade-soft "#00000014"
-           ;; Faces: the top of each and its foot.
-           :face-light-top "#474c56" :face-light-foot "#363a44"
-           :face-light-hover-top "#575c66" :face-light-hover-foot "#474c56"
-           :face-light-pressed-top "#1b1d23" :face-light-pressed-foot "#272a32"
-           :face-light-disabled-top "#272a32" :face-light-disabled-foot "#21232a"
-           :face-primary-top "#dde2ec" :face-primary-foot "#c6cbd5"
-           :face-primary-hover-top "#f0f5fb" :face-primary-hover-foot "#dbe0ea"
-           :face-primary-pressed-top "#adb2bc" :face-primary-pressed-foot "#c0c5cf"
-           :face-primary-disabled-top "#2b2e36" :face-primary-disabled-foot "#24272e"
-           :face-held-top "#8b909a" :face-held-foot "#70757f"
-           :face-ink-top "#ebf0f7" :face-ink-foot "#d3d8e2"
-           :face-ink-pressed-top "#b6bbc5" :face-ink-pressed-foot "#c7ccd6"
-           :face-ink-disabled-top "#757a84" :face-ink-disabled-foot "#676c76"
-           ;; Handles a few points wide, lighter than a button to stand out from the page.
-           :face-small-top "#757a84" :face-small-foot "#5e636d"
-           :face-small-hover-top "#999ea8" :face-small-hover-foot "#7f848e"
-           :menu-top "#3f444e" :menu-foot "#2f323b"
-           ;; The diamonds of radio buttons: top, above the middle, below it, and foot.
-           :diamond-top "#818690" :diamond-upper "#6e737d" :diamond-lower "#555a64" :diamond-foot "#494e58"
-           :diamond-chosen-top "#fafdff" :diamond-chosen-upper "#f0f5fb"
-           :diamond-chosen-lower "#d9dee8" :diamond-chosen-foot "#c7ccd6"
-           :diamond-pressed-top "#adb2bc" :diamond-pressed-upper "#b6bbc5"
-           :diamond-pressed-lower "#cbd0da" :diamond-pressed-foot "#d3d8e2"
-           :diamond-disabled-top "#292c34" :diamond-disabled-upper "#272a32"
-           :diamond-disabled-lower "#22252c" :diamond-disabled-foot "#21232a"
-           ;; Checkerboards: what is stippled over the page, :panel or :field-invalid; a track has both.
-           :page-stipple "#16181d" :track-fill "#191b21" :track-stipple "#07070a"
-           :slider-stipple "#0e0f13" :progress-stipple "#111217"
-           :field-invalid-stipple "#16181d" :field-invalid-border "#afb4be"))
-
-;;; The look the studio had before it was drawn in :almighty: grey, black and white, hairlines and small corners, what is
-;;; chosen turned the other way round, and the system's fonts. :studio is the dark, :studio-paper the
-;;; light.
-(define-theme :studio (:base :dark)
-  :style :studio
-  :background "#000000"
-  :text "#ffffff"
-  :accent "#ffffff"
-  :panel "#1e1e1e"
-  :dim-text "#8f8f8f"
-  :button-text "#000000"
-  :ring "#ffffff"
-  :field-border "#565656"
-  :field-fill "#131313"
-  :field-invalid "#e5484d"
-  :field-disabled "#1e1e1e"
-  :selection "#565656"
-  :caret "#ffffff"
-  :track "#2b2b2b"
-  :thumb "#ffffff"
-  :row-selected "#ffffff"
-  :row-hover "#2b2b2b"
-  :scrim "#00000082"
-  :tooltip "#ffffff"
-  :tooltip-text "#000000"
-  :button "#ffffff"
-  :button-hover "#e4e4e4"
-  :button-pressed "#c3c3c3"
-  :button-disabled "#3a3a3a"
-  :font-name "System"
-  :font-size 15
-  :label-font '("System Mono" :size 11 :tracking 0.5 :line-height 14)
-  :heading-font '("System" :weight :medium :size 20 :tracking -0.1 :line-height 24)
-  :code-font '("System Mono" :size 13 :line-height 20)
-  :button-font '("System" :weight :medium :size 13 :tracking 0.65)
-  :radius 4)
-
-(define-theme :studio-paper (:base :light)
-  :style :studio
-  :background "#ffffff"
-  :text "#000000"
-  :accent "#000000"
-  :panel "#f2f2f2"
-  :dim-text "#6c6c6c"
-  :button-text "#ffffff"
-  :ring "#000000"
-  :field-border "#c3c3c3"
-  :field-fill "#ffffff"
-  :field-invalid "#e5484d"
-  :field-disabled "#f2f2f2"
-  :selection "#d2d2d2"
-  :caret "#000000"
-  :track "#e4e4e4"
-  :thumb "#000000"
-  :row-selected "#000000"
-  :row-hover "#e4e4e4"
-  :scrim "#0000005a"
-  :tooltip "#000000"
-  :tooltip-text "#ffffff"
-  :button "#000000"
-  :button-hover "#3a3a3a"
-  :button-pressed "#565656"
-  :button-disabled "#d2d2d2"
-  :font-name "System"
-  :font-size 15
-  :label-font '("System Mono" :size 11 :tracking 0.5 :line-height 14)
-  :heading-font '("System" :weight :medium :size 20 :tracking -0.1 :line-height 24)
-  :code-font '("System Mono" :size 13 :line-height 20)
-  :button-font '("System" :weight :medium :size 13 :tracking 0.65)
-  :radius 4)
-
-(defvar *theme* (find-theme :dark)
+(defvar *theme* nil
   "The theme that what is described, laid out or drawn now is in: bound around a frame's
 description to the window's, by WITH-THEME to another, and to a box's own while it is laid out
-and drawn.")
+and drawn. NIL outside a frame.")
 
 (defun current-theme ()
-  "The theme that what is described, laid out or drawn now is in."
-  *theme*)
+  "The theme that what is described, laid out or drawn now is in: outside a frame, that of a dark window."
+  (or *theme* (window-theme :dark)))
 
-(defun theme-color (designator &optional (theme *theme*))
+(defun theme-color (designator &optional (theme (current-theme)))
   "The packed colour of DESIGNATOR in THEME (the one being described in, by default):
   - a packed colour, or a string \"#rrggbb\" or \"#rrggbbaa\", which is itself;
   - a colour setting of the theme, :accent, :dim-text, :panel ... (+THEME-COLORS+), or a custom
@@ -1200,7 +872,7 @@ so it suits a dark window and a light one, and what WITH-THEME draws."
                 (with-alpha (theme-color color theme)
                             (max 0 (min 255 (round (* 255 alpha))))))))))
 
-(defun spaced (size &optional (theme *theme*))
+(defun spaced (size &optional (theme (current-theme)))
   "SIZE points (at a spacing of 1) in THEME's spacing, to the nearest whole point: for the room in
 and round what has no size of its own in a theme, such as a toast or a tooltip."
   (float (floor (+ (* (theme-spacing theme) size) 1/2)) 1f0))

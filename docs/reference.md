@@ -351,7 +351,7 @@ a table of settings, edited where it is shown, or code to read and copy.
 
 A `code-view` is a text area for code: `(bolt:code-view source :id :source
 :marks '((3 :field-invalid "NAME is not bound")))`. It is drawn in the theme's
-`:code` font (Menlo in the library's themes) unless given `:font`, `:width` wide
+`:code` font (Menlo unless the theme says otherwise) unless given `:font`, `:width` wide
 (480) and `:rows` lines tall (12), with the number of each line in a column at
 its left, as wide as the widest number needs. A long line goes on in the next
 row, which has no number of its own. `:marks` marks lines, each `(line colour)`
@@ -488,7 +488,7 @@ the GUI designer's canvas and the studio's App pane are on stages.
 window that the wheel or a trackpad moves up and down, with a bar at the right
 edge when not all of it shows. The bar's thumb can be dragged, and a press above
 or below it moves by a windowful. What is inside is kept out of the room the
-bar is drawn in while it shows (12 points; 20 in the `:genera` style), so that a child stretched across (`:cross-align
+bar is drawn in while it shows (as much as the style's bar needs: 20 points in `:almighty`), so that a child stretched across (`:cross-align
 :stretch`) is laid out that much narrower and the bar is beside it, not over it.
 Where nothing limits its width, it is that much wider than what is inside. The
 rows of a `lazy-list` keep out of its bar the same way.
@@ -636,7 +636,7 @@ bar, is as wide as the group.
 ```
 
 `app-pane` (`constructor &key id zoom width height flex mode selected tag
-appearance` and the size limits) is another app, working, in an area of this one: a designer
+theme appearance` and the size limits) is another app, working, in an area of this one: a designer
 showing the app being made. `(bolt:app-pane 'my-app:make-app :id :running
 :zoom 2 :flex 1)` makes the app the first time (and again if the constructor
 is another) and keeps it by the pane's id, wherever in the window the pane is
@@ -672,8 +672,9 @@ moved is dragged, carrying `(:move id)`. On the frame of the drop the fourth
 value is a list of the payload, the view's name, the container's id and the
 index. A press with Command down is the inner app's, and what follows until it
 is let go of, to try a widget while designing. `:mode :run`, the default, is
-as above. `:appearance`, `:light` or `:dark`, is the inner app's in place of
-the window's: it is drawn in that theme, if it gives none of its own.
+as above. `:theme`, a theme or its name, is what the inner app is drawn in, if
+it gives none of its own, in place of the window's theme; `:appearance`,
+`:light` or `:dark`, is what `(appearance)` says in it, in place of the window's.
 A frame of the inner app that fails shows its last good frame with the error
 over it, as a window's does, and the window the pane is in goes on.
 
@@ -748,14 +749,39 @@ still drawn where it would be, over the rest of the window (a dialog in the midd
 
 A theme is the colours of the widgets, their font and its size, how round the
 corners of a control are, and how much room there is in and round the controls.
-The window is drawn in `:dark` or `:light`, whichever the system shows (it
-changes when the system's setting does), unless the app draws in a theme of its
-own. `(appearance)` says which the system shows, `:dark` or `:light`, so that an
+
+The library has no theme of its own. A **design system** is a project that has a
+style, which draws the widgets, and themes in it: load one with your app.
+
+| System to load | Its themes | What it looks like |
+|---|---|---|
+| [`almighty-bolt-almighty`](https://github.com/killianarts/almighty-bolt-almighty) | `:almighty`, `:almighty-lisp`, `:almighty-dark` | Glossy, square faces on whatever can be pressed, light or dark |
+| [`almighty-bolt-aqua`](https://github.com/killianarts/almighty-bolt-aqua) | `:aqua` | Mac OS X's first look: pinstripes and gel |
+| [`almighty-bolt-system-6`](https://github.com/killianarts/almighty-bolt-system-6) | `:system-6` | The Macintosh in one bit to a pixel |
+| [`almighty-bolt-genera`](https://github.com/killianarts/almighty-bolt-genera) | `:genera` | The windows of a Symbolics Lisp Machine |
+| [`almighty-bolt-prototype`](https://github.com/killianarts/almighty-bolt-prototype) | `:prototype`, `:prototype-paper` | Flat black and white, with hairline edges |
+
+The library's own examples, designers and tests use `almighty-bolt-almighty`.
+[Styles](#styles) says how to make one.
+
+`(set-window-themes &key light dark (if-set :replace))` says which themes windows
+are drawn in, `:light` when the system shows windows light and `:dark` when it
+shows them dark (a window changes when the system's setting does); given one, it
+is both. A design system calls it when it is loaded, with `:if-set :keep`, which
+leaves the themes there are: so the first one loaded has the windows, and an app
+that calls it itself decides. `(window-theme appearance)` is the theme of a
+window for `:light` or `:dark`. With none loaded and none said, opening a window
+is an error, `no-window-theme`, that says what to load.
+
+An app can draw in a theme of its own instead. `(appearance)` says which the system shows, `:dark` or `:light`, so that an
 app with a light theme and a dark one of its own can draw in the one that suits:
 `(with-theme ((if (eq (bolt:appearance) :dark) :my-dark :my-light)) ...)`.
 
-`(define-theme name (&key (base :dark)) &rest settings)` defines the theme
-called `name`, a keyword, like `base` with `settings`. Defining it again changes
+`(define-theme name (&key base) &rest settings)` defines the theme
+called `name`, a keyword, like `base` with `settings`:
+`(define-theme :sea (:base :almighty) :accent "#20a090")`. With no `:base` it has
+to give the seeds and a `:style`, and what it leaves out is worked out from them
+or is the library's plain size or font. Defining it again changes
 it, and an open window shows the change at once. `(make-theme &key name base
 &rest settings)` makes one without naming it.
 
@@ -785,87 +811,17 @@ The settings (`+theme-settings+`):
   :size 30)`. What it does not give is the role's own, from `:font-name` and
   `:font-size`. The inspector takes one typed as Lisp, read and not evaluated.
 - `:radius`.
-- `:style`, the visual style built-in widgets are drawn in (`+widget-styles+`:
-  `:default`, the flat style; `:aqua`, classic Mac OS X Aqua with pinstripe
-  backdrops, glossy gel capsules, pearl buttons, blue-capped pop-up buttons,
-  sunken wells with soft blue focus halos, diagonal-band progress bars, zebra
-  list boxes, and Aqua scrollbars; `:system-6`, classic 1-bit Macintosh
-  System 6 with checkerboard stipples, hard offset shadows, double-ringed
-  default buttons, X checkboxes, inverted selections, folder tabs,
-  double-bordered dialogs, and arrow-capped scrollbars; `:genera`,
-  Symbolics Genera Dynamic Windows with square corners on everything (a
-  panel's or a pressable's `:radius` is not used), light and shaded faces on
-  whatever can be pressed or dragged, which stand over a shadow and sink when
-  pressed, double-hairline frames round menus and dialogs, corner L-bracket focus indicators, diamond radio buttons,
-  inset-square checkboxes, hollow block cursors, wide scrollbars with a
-  gripped thumb, and shade at an edge that what scrolls goes on past; `:almighty`, Genera with light,
-  glossy, square faces on whatever can be pressed or dragged, raised and pressed by their light and
-  shade alone, with no shadow on the page, glossy menus to match, flat text fields with a shade inside them, a plain bar for a
-  caret, and one thin line round what has the keyboard. In a theme made from it, a `:button` color that is not a
-  gray (`:accent` sets it) is drawn as it is on primary buttons, the chosen row of a menu, ticks, the marks
-  in check boxes and radio buttons, and switches that are on; the theme `:almighty-lisp` is this style on
-  a blue page, with navy fields and pale blue faces, yellow for what is primary or chosen and cyan for
-  what is live, and `:almighty-dark` is it on a page that is nearly black, with gray faces and light words, and
-  pale ones with dark words for what is primary or chosen, see
-  [the extra colors](#the-extra-colors-of-almighty); or `:studio`,
-  the look the studio had up to 0.3, with hairline edges, small corners, what is chosen
-  turned the other way round, sliders that are a line with an upright bar,
-  tabs that are words over a line, chevrons, an edge in `:field-invalid` round
-  what is wrong, and soft shadows only under what floats). Read with
-  `(theme-style theme)`. The library ships built-in `:aqua`, `:system-6`,
-  `:genera`, `:almighty`, `:almighty-lisp`, `:almighty-dark`, `:studio` (dark) and `:studio-paper` (light) themes alongside
-  `:dark` and `:light`. Declarative chrome tokens let `:default` vary with
-  zero code: `:border-width` (`0` to `8`, default `1`), `:shadow-style`
+- `:style`, the name of the style that widgets are drawn in, one of
+  `(style-names)`: see [Styles](#styles).
+- What a style may draw by; each design system says which of these it heeds:
+  `:border-width` (`0` to `8`, `1` if not given), `:shadow-style`
   (`+shadow-styles+`: `:none`, `:soft`, `:hard`, or `:stipple`), `:focus-style`
   (`+focus-styles+`: `:ring`, `:glow`, `:marquee`, or `:brackets`),
   `:caret-style` (`+caret-styles+`: `:bar`, `:thick`, or `:block`), and
   `:surface-pattern` (`+surface-patterns+`: `:solid`, `:pinstripe`,
   `:checkerboard`, `:dots`, or `:crosshatch`).
-- Custom styles are plain CLOS classes inheriting from `default-style`,
-  `aqua-style`, `system-6-style`, `genera-style`, `almighty-style`, or `studio-style`. Declare
-  one with `(define-style my-look (genera-style))` and customize any chrome
-  hook with a normal `(defmethod paint-... ((style my-look) canvas ...) ...)`;
-  every hook is a `style-generic-function`, so adding or redefining a method
-  automatically invalidates cached frames and repaints open windows. Available
-  hooks: `paint-background`, `paint-focus`, `paint-caret`,
-  `paint-button-chrome`, `paint-field-chrome`, `paint-gutter-chrome`,
-  `paint-slider`, `paint-progress`, `paint-checkbox-indicator`,
-  `paint-radio-indicator`, `paint-switch-control`, `paint-segments-chrome`,
-  `paint-tabs-chrome`, `paint-dropdown-chrome`, `paint-menu-chrome`,
-  `paint-menu-item-chrome`, `paint-scrollbar`, `paint-scroll-edges`,
-  `paint-list-row-chrome`,
-  `paint-tooltip-chrome`, `paint-toast-chrome`, `paint-spinner`,
-  `paint-splitter`, `paint-panel-chrome`, `paint-pressable-chrome`,
-  `paint-popover-chrome`, `paint-dialog-chrome`, `paint-scrim`,
-  `paint-divider`, `paint-tree-focus`, `paint-tree-row`, `style-metric`,
-  `style-text-shift`, `style-scrollbar-inset`, and `style-scrollbar-track`. A bar is dragged where
-  it is drawn: `style-scrollbar-track` returns where the track begins, how long
-  it is and the least height of the thumb, `(scrollbar-thumb style h
-  shown-fraction position-fraction context)` returns the thumb's top and height
-  from it, `style-scrollbar-inset` is how far in from the right edge a press is
-  the bar's, and the `:scrollbar-room` of `style-metric` is the width kept for
-  the bar beside what scrolls. Two more metrics are heights: `:tab-padding-y`, the room above and
-  below the words of a tab (a button's, unless the style says otherwise), and `:plain-dropdown-room`,
-  how much taller a plain dropdown is than its words (4 points). `(style-text-shift style widget
-  &key variant state selected open color)` returns how far right and down the words of a `:button`,
-  its icon (`:button-icon`), the words of a `:dropdown`, a `:menu-button`, a `:segment`, a `:tab`, a
-  `:checkbox`, a `:radio` or a `:switch`, or all that is in a `:pressable`, are drawn from where they would be, so that they can go down with a face that is
-  pressed; it moves the drawing only, not the layout, what a press finds or what a screen reader is
-  told, and is 0 and 0 in the default style. A method of `paint-field-chrome` may take `:context`,
-  which is `:text-field`, `:combo-box`, `:text-area`, `:code-view` or `:list-box`. `style-button-text` is the colour of the words,
-  given none of their own, in a pressable that looks like a button or is a toggle
-  that is on. `(style-pressable-text style theme outside &key color selected enabled)` is that of the words in
-  any other: a plain one, one of the app's own `color`, or, with `selected`, a toggle that is on and has
-  that color as its `:selected-color`. It returns `outside`, the color of words around the pressable
-  (`nil` for the theme's text), unless the style says otherwise, as one whose faces are light on a dark page must.
-  `(style-divider-color style theme)` is the color of a divider that is given none and is dashed or thicker
-  than a hairline (`paint-divider` draws a plain one). Style helpers `register-style`, `find-style`,
-  `style-names`, `invalidate-styles`, `with-alpha`, `paint-box-shadows`,
-  `paint-box-border`, `push-pattern` (`+fill-patterns+`), `make-nine-slice`,
-  `nine-slice-p`, `push-nine-slice`, and `context-push-nine-slice` are exported
-  from `almighty-bolt`.
-- `:spacing`, the seed of the sizes: 1 is the sizes the widgets have in `:dark`
-  and `:light`, 1.25 a quarter more. A theme that gives it works out the sizes
+- `:spacing`, the seed of the sizes: 1 is the sizes listed in `+theme-sizes+`,
+  1.25 a quarter more. A theme that gives it works out the sizes
   again, except those it gives too, each its size at 1 times the spacing, to the
   nearest point.
 - The sizes, in points (`+theme-sizes+`, with each at a spacing of 1):
@@ -896,64 +852,82 @@ resolved by `theme-color`), `(spaced size)` scales points by the theme's spacing
 style, and `(theme-form theme)` the
 `define-theme` form that defines it again.
 The theme designer (`apps/theme-designer`,
-`(almighty-bolt-theme-designer:open-designer)`) makes a theme by eye, starting
+`(almighty-bolt-theme-designer:open-designer)`, with a design system loaded) makes a theme by eye, starting
 from any theme there is, and writes its `define-theme` form. `(contrast-ratio a b)` is the WCAG contrast of two
 colours (text is easy to read at 4.5 or more), `(mix-colors a b fraction)` a
 colour between two, `(parse-color designator)` a packed colour, `(unpack-color color)` returns its four `0..255` channel values, and `(color-hex
 color)` its `"#rrggbb"`.
 
-### The extra colors of Almighty
+### Styles
 
-The `:almighty` style works out its lines, light, shade and faces from a theme's `:text` and `:panel`, and
-so does `:genera`. That suits a theme whose words are the same color everywhere. One with light words on a dark
-page and dark words on light faces has to name some colors itself, in its `:extra`, as `:almighty-lisp` and
-`:almighty-dark` do. A theme that leaves one out has the color that is worked out:
+A style is an object that draws the widgets. How a widget works (its text, its
+scrolling, what a press finds, what a screen reader reads) is the library's, and
+the same in every style; what it looks like is a set of generic functions that
+the style has methods for. The library defines the functions and has no style.
 
-- `:face-text`, words and marks on whatever can be pressed. With it, words on the page stay `:text`, words
-  that are not enabled are `:dim-text`, and those on what is primary or chosen (a primary button, the chosen
-  row of a menu, a toggle that is on, the mark in a box) are the theme's `:button-text`. What is in a pressable
-  of the app's own color is in whichever of `:text`, `:face-text` and `:button-text` reads best there. A checked
-  box has the face of a primary button.
-- A light `:face-text`, one that reads better on black than on white, says that the faces are dark. They then
-  have much less light on them, so that the words stay easy to read, and `:shade-warm` is not used; a
-  pressable of the app's own color gets darker toward `:shade`, not toward the words. Give such a theme pale
-  `:face-primary` and `:face-ink` colors and a dark `:button-text`, as `:almighty-dark` has.
-- `:line`, the outline of faces, tracks and what floats, and the stipple of shadows; `:rule`, dividers,
-  splitters and the heads of panels and dialogs; `:secondary`, what is live: the rule of tabs, a slider's
-  value on a line, a spinner, the frame of a code view, a splitter in hand, the bar of a tooltip.
-- `:light` and `:light-disabled`, the light on a face; `:shade`, its foot, and `:shade-warm`, the same on
-  primary and chosen faces; `:well-shade`, inside a field; `:groove` and `:groove-lit`; `:track-shade` and
-  `:track-shade-soft`; `:diamond-shade` and `:diamond-shade-soft`. The alpha of a groove's, a track's or a
-  diamond's is used as it is; of the others there is as much as the style has there.
-- The faces, each a `-top` and a `-foot`: `:face-light`, `:face-primary` and `:face-ink` (what is chosen, as a
-  tick's box or the row of a menu), and the same with `-hover`, `-pressed` or `-disabled`
-  (`:face-light-hover-top`; `:face-ink` has no `-hover`), `:face-held` (a thumb or a knob that is being
-  dragged) and `:menu`. `:face-small`, and the same with `-hover`, is for handles a few points wide, the thumb of
-  a slider on a line and that of a splitter; without it they have the colors of `:face-light`.
-- The diamonds of radio buttons, `:diamond`, `:diamond-chosen`, `:diamond-pressed` and `:diamond-disabled`,
-  each a `-top`, `-upper`, `-lower` and `-foot`: the ends of its upper half and of its lower.
-- The checkerboards: `:page-stipple` over `:background`, `:slider-stipple` and `:progress-stipple` over
-  `:panel`, `:track-stipple` over `:track-fill`, and `:field-invalid-stipple` over `:field-invalid`, with
-  `:field-invalid-border` round it.
-
-The extras are not worked out from the seeds. A theme based on `:almighty-lisp` that changes `:accent` must
-change the face colors too, or its buttons stay yellow (its `:button-text` is worked out again, black or
-white, unless it is given):
+`(define-style name (superclass...) &key name)` defines a class of style and
+registers it for themes to name: `my-look-style` is `:style :my-look`. Made from a
+design system's, it draws what that does except where it has a method of its own:
 
 ```lisp
-(bolt:define-theme :my-lisp (:base :almighty-lisp)
-  :accent "#ff9f6b" :button-text "#162556"
-  :extra '(:face-primary-top "#ffb48a" :face-primary-foot "#f98f58"
-           :face-primary-hover-top "#ffc6a5" :face-primary-hover-foot "#ffa678"
-           :face-primary-pressed-top "#dd7d48" :face-primary-pressed-foot "#ea8c58"
-           :face-ink-top "#ff9f6b" :face-ink-foot "#ee8a55"
-           :face-ink-pressed-top "#d67844" :face-ink-pressed-foot "#e48853"
-           :diamond-chosen-top "#ffd9c4" :diamond-chosen-upper "#ffc9ad"
-           :diamond-chosen-lower "#ff9f6b" :diamond-chosen-foot "#ee8a55"
-           :diamond-pressed-top "#d67844" :diamond-pressed-upper "#dc7f4b"
-           :diamond-pressed-lower "#ec9a70" :diamond-pressed-foot "#f2a57d"
-           :rule "#ff9f6b"))
+(bolt:define-style my-look-style (almighty-bolt-almighty:almighty-style))
+
+(defmethod bolt:paint-button-chrome ((style my-look-style) canvas x y w h &key state &allow-other-keys)
+  (bolt:push-rounded-rect canvas x y w h 4 (if (eq state :pressed) #x224466FF #x336699FF))
+  #xFFFFFFFF)                    ; the color of its words
+
+(bolt:define-theme :my-look (:base :almighty) :style :my-look)
 ```
+
+With no superclass it is a `widget-style`, which draws nothing: it has to have a
+method for each `paint-` function of what it is used for. A design system is
+such a style and its themes, in a system that depends on `almighty-bolt` and
+ends with
+`(bolt:set-window-themes :light :my-look :dark :my-dark-look :if-set :keep)`;
+those above are examples to start from. The package
+`almighty-bolt/test-support/style-checks` checks what every style and theme has
+to do: words that can be read, a caret that blinks, scrollbars that are dragged
+where they are drawn, and icons in the color of the words beside them.
+
+Every hook is a `style-generic-function`, so adding or redefining a method
+automatically invalidates cached frames and repaints open windows. Available
+hooks: `paint-background`, `paint-focus`, `paint-caret`,
+`paint-button-chrome`, `paint-field-chrome`, `paint-gutter-chrome`,
+`paint-slider`, `paint-progress`, `paint-checkbox-indicator`,
+`paint-radio-indicator`, `paint-switch-control`, `paint-segments-chrome`,
+`paint-tabs-chrome`, `paint-dropdown-chrome`, `paint-menu-chrome`,
+`paint-menu-item-chrome`, `paint-scrollbar`, `paint-scroll-edges`,
+`paint-list-row-chrome`,
+`paint-tooltip-chrome`, `paint-toast-chrome`, `paint-spinner`,
+`paint-splitter`, `paint-panel-chrome`, `paint-pressable-chrome`,
+`paint-popover-chrome`, `paint-dialog-chrome`, `paint-scrim`,
+`paint-divider`, `paint-tree-focus`, `paint-tree-row`, `style-metric`,
+`style-text-shift`, `style-scrollbar-inset`, and `style-scrollbar-track`. A bar is dragged where
+it is drawn: `style-scrollbar-track` returns where the track begins, how long
+it is and the least height of the thumb, `(scrollbar-thumb style h
+shown-fraction position-fraction context)` returns the thumb's top and height
+from it, `style-scrollbar-inset` is how far in from the right edge a press is
+the bar's, and the `:scrollbar-room` of `style-metric` is the width kept for
+the bar beside what scrolls. Two more metrics are heights: `:tab-padding-y`, the room above and
+below the words of a tab (a button's, unless the style says otherwise), and `:plain-dropdown-room`,
+how much taller a plain dropdown is than its words (4 points). `(style-text-shift style widget
+&key variant state selected open color)` returns how far right and down the words of a `:button`,
+its icon (`:button-icon`), the words of a `:dropdown`, a `:menu-button`, a `:segment`, a `:tab`, a
+`:checkbox`, a `:radio` or a `:switch`, or all that is in a `:pressable`, are drawn from where they would be, so that they can go down with a face that is
+pressed; it moves the drawing only, not the layout, what a press finds or what a screen reader is
+told, and is 0 and 0 unless the style says otherwise. A method of `paint-field-chrome` may take `:context`,
+which is `:text-field`, `:combo-box`, `:text-area`, `:code-view` or `:list-box`. `style-button-text` is the colour of the words,
+given none of their own, in a pressable that looks like a button or is a toggle
+that is on. `(style-pressable-text style theme outside &key color selected enabled)` is that of the words in
+any other: a plain one, one of the app's own `color`, or, with `selected`, a toggle that is on and has
+that color as its `:selected-color`. It returns `outside`, the color of words around the pressable
+(`nil` for the theme's text), unless the style says otherwise, as one whose faces are light on a dark page must.
+`(style-divider-color style theme)` is the color of a divider that is given none and is dashed or thicker
+than a hairline (`paint-divider` draws a plain one). Style helpers `register-style`, `find-style`,
+`style-names`, `invalidate-styles`, `with-alpha`, `paint-box-shadows`,
+`paint-box-border`, `push-pattern` (`+fill-patterns+`), `make-nine-slice`,
+`nine-slice-p`, `push-nine-slice`, and `context-push-nine-slice` are exported
+from `almighty-bolt`.
 
 ## Time
 

@@ -6,6 +6,6 @@
   :license "MIT"
   :pathname "src"
   :serial t
-  :depends-on ("almighty-bolt")
+  :depends-on ("almighty-bolt" "almighty-bolt-almighty")
   :components ((:file "null")
                (:file "measure" :if-feature :darwin)))

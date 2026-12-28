@@ -484,7 +484,7 @@ wherever in the window it is described.")
 
 (defun app-pane (constructor &key (id (widgets:required-id 'app-pane)) (zoom 1) width height (flex 0)
                                min-width min-height max-width max-height (mode :run) selected
-                               appearance tag)
+                               appearance theme tag)
   "The app that CONSTRUCTOR (a function, or the name of one, as OPEN-APP takes) makes, working, in
 an area of this window, at ZOOM (1 as it is; 2 twice as large). It is made the first time and kept
 by the pane's id, wherever in the window the pane is (two app panes of a window have two ids), and
@@ -498,8 +498,8 @@ over; SELECTED, a list of a view's name and a widget's id, is marked as chosen, 
 brackets and, if TAG is given, a tag over it that says TAG. A press with
 Command down is the inner app's, and what follows until it is let go of: to try a widget.
 
-APPEARANCE, :light or :dark, is the inner app's in place of the window's: it is drawn in that theme
-(if it gives none of its own).
+APPEARANCE, :light or :dark, is the inner app's in place of the window's. THEME, a theme or its name, is
+what the inner app is drawn in, if it gives none of its own, in place of the one that windows are in.
 
 What is dragged (DRAG-SOURCE) over it in design mode goes into the container of a view under the
 pointer, among its widgets where it is, which a marker shows; a widget of a view pressed and moved
@@ -560,10 +560,12 @@ into and the index among that container's widgets. The :id is required."
       (when (make-inner-again state id)
         (setf moved t)))
     (let ((inner (app-pane-state-context state)))
-      ;; The system gone dark or light (or the appearance given another): the inner app is drawn
-      ;; again, in its new theme.
-      (unless (eq (app-instance:context-appearance inner)
-                  (or appearance (app-instance:context-appearance outer)))
+      ;; The system gone dark or light, or the appearance or the theme given another: the inner app is
+      ;; drawn again, in its new theme. In a pane of an app that is in one itself, it is in that one's.
+      (unless (and (eq (app-instance:context-appearance inner)
+                       (or appearance (app-instance:context-appearance outer)))
+                   (eq (app-instance:context-theme inner)
+                       (or theme (app-instance:context-theme outer))))
         (setf moved t))
       ;; The window's, which the inner app follows, and its size, the pane's in its points.
       (when (or (not (eq outer (pane-context-outer inner)))
@@ -575,6 +577,7 @@ into and the index among that container's widgets. The :id is required."
             (app-instance:context-scale inner) (app-instance:context-scale outer)
             (app-instance:context-appearance inner) (or appearance
                                                         (app-instance:context-appearance outer))
+            (app-instance:context-theme inner) (or theme (app-instance:context-theme outer))
             (app-instance:context-window inner) (app-instance:context-window outer))
       (when rect
         (let ((w (/ (ui:rect-w rect) zoom)) (h (/ (ui:rect-h rect) zoom)))
