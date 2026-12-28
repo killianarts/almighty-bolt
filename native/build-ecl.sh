@@ -24,6 +24,8 @@ tar -xzf "$T/downloads/ecl/ecl-$version.tgz" -C "$work"
 cd "$work/ecl-$version"
 
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+# A shell's own flags would be written into what a cross build tells the compiler.
+unset CPPFLAGS CFLAGS CXXFLAGS LDFLAGS
 
 case $target in
 host)

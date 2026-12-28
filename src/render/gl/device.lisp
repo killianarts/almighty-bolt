@@ -1,6 +1,7 @@
 (defpackage #:almighty-bolt/render/gl/device
   (:use #:cl)
-  (:local-nicknames (#:posix #:almighty-bolt/platform/linux/posix))
+  (:local-nicknames (#:glsl-shader #:almighty-bolt/render/glsl-shader)
+                    (#:posix #:almighty-bolt/platform/linux/posix))
   (:export #:*debug-layer*
            #:*driver*
            #:device
@@ -488,7 +489,7 @@ the same size while the GPU still reads the old. Call in WITH-DEVICE."
 ;; A table is a texture of one vector of four floats a texel, which a shader reads by an index with
 ;; texelFetch: entry I is at column I mod +TABLE-WIDTH+, row I / +TABLE-WIDTH+. (A buffer texture
 ;; would be the desktop's way; OpenGL ES 3.0 has none.)
-(defconstant +table-width+ 1024)
+(defconstant +table-width+ glsl-shader:+table-width+)
 
 (defun make-table (capacity)
   "A new table of CAPACITY entries. Call in WITH-DEVICE."

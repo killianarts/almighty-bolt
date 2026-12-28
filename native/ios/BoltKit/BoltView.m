@@ -355,6 +355,7 @@ static void accessibility_changed(void *userdata) {
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+  [self finishComposing];
   [self touches:touches phase:0];
 }
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {

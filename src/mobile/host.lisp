@@ -185,6 +185,8 @@
                                   :ring (ring:make-frame-ring :capacity 256)
                                   :native native
                                   :scale (float scale 1f0))))
+    ;; Each system's own way of scrolling under a finger.
+    (setf (app-instance:context-scroll-physics context) #+android :android #-android :ios)
     (setf (app-instance:context-requester context) (lambda (context)
                                                      (declare (ignore context))
                                                      (host:request-host-frame host))

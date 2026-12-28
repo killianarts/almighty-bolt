@@ -1,0 +1,7 @@
+<resources>
+    <!-- A BoltView fills the window, with no bar of the system's above it. -->
+    <style name="Full" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

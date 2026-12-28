@@ -529,6 +529,32 @@ and cut off, is in the display list too.)"
       (setf asking t)
       (assert-true (takes)))))
 
+(define-test what-was-typed-is-in-the-field-before-a-press-elsewhere-takes-the-keyboard ()
+  (let* ((added '())
+         (phone (hold (lambda ()
+                        (session-let ((draft ""))
+                          (lambda ()
+                            (column ()
+                              (setf draft (text-field draft :id :field))
+                              (when (button "Add" :id :add)
+                                (push draft added)
+                                (setf draft "")))))))))
+    (tap phone :field)
+    (send phone (core:make-composition-event :timestamp (the-time phone) :kind :changed
+                                             :text "milk" :selection-start 4 :selection-length 0))
+    ;; A keyboard commits what it composes as the finger goes down, with no frame between.
+    (multiple-value-bind (x y) (middle phone :add)
+      (on (phone)
+        (flet ((deliver (event)
+                 (core:deliver-event (screen-app (phone-screen phone)) (context phone) event)))
+          (deliver (core:make-composition-event :timestamp (the-time phone) :kind :committed
+                                                :text "milk"))
+          (dolist (kind '(:began :ended))
+            (deliver (core:make-touch-event :timestamp (the-time phone) :kind kind :id 1
+                                            :x (float x 1d0) :y (float y 1d0))))))
+      (wait phone 100))
+    (assert-equal '("milk") added)))
+
 ;;; --- numbers that move ---
 
 (define-test a-spring-and-a-tween-arrive-and-rest-and-jump-for-less-motion ()

@@ -8,7 +8,7 @@
 
 static NSArray<NSString *> *appNames(void) {
   return @[
-    @"counter", @"todo", @"gallery", @"7guis-counter", @"7guis-temperature", @"7guis-flight",
+    @"counter", @"places", @"todo", @"gallery", @"7guis-counter", @"7guis-temperature", @"7guis-flight",
     @"7guis-timer", @"7guis-crud", @"7guis-circles", @"7guis-cells"
   ];
 }

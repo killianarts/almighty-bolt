@@ -15,7 +15,9 @@ are not listed.
 ### Added
 
 - A C interface for a phone app's native code to run the library through, `native/include/bolt_mobile.h`, checked on macOS with no screen ([notes](docs/releases/dev.md#the-c-interface-for-phones)).
-- An iOS shell, `native/ios/`: `BoltView`, a build script for an xcframework, and a sample app; run in the Simulator, not yet on a device. There is no Android support yet ([notes](docs/releases/dev.md#an-ios-shell)).
+- An iOS shell, `native/ios/`: `BoltView`, a build script for an xcframework, and a sample app; run in the Simulator, not yet on a device ([notes](docs/releases/dev.md#an-ios-shell)).
+- An Android shell, `native/android/`: a library module with `BoltView`, a build script and a sample app, for Android 12 on arm64; run on an emulator, not yet on a device ([notes](docs/releases/dev.md#an-android-shell)).
+- The C interface has `bolt_glsl_source`, the shaders for a shell that draws with OpenGL, and `bolt_host_takes_back`, whether the frame would take the back gesture ([notes](docs/releases/dev.md#the-c-interface-for-phones)).
 - Widgets work with fingers: taps, drags that scroll, flicks and the ends of lists as iOS and Android do them ([notes](docs/releases/dev.md#touch-and-phones)).
 - `safe-area`, `safe-area-insets`, `keyboard-inset`, `font-scale`, `reduced-motion-p`, `high-contrast-p`, `haptic`, `back-pressed` and `back-gesture`, for a phone's screen and its person's settings ([notes](docs/releases/dev.md#touch-and-phones)).
 - `spring` and `tween` for numbers that move over time ([notes](docs/releases/dev.md#numbers-that-move)).
@@ -32,6 +34,7 @@ are not listed.
 
 ### Fixed
 
+- A press that arrives in the same frame as typed text, as when a phone's keyboard puts in the word it is composing as a button is tapped, no longer takes the keyboard from the field before the field has the text ([notes](docs/releases/dev.md#touch-and-phones)).
 - A replay script with typed text could be written as `#A((7) base-char . "…")`, which only SBCL reads. Strings are now written as `"…"` ([notes](docs/releases/dev.md#the-core-on-ecl)).
 - On Linux, a click in the space that wide tracking leaves between letters goes to the nearer caret, where it could go several characters on ([notes](docs/releases/dev.md#text)).
 - On Linux, a line with a return or a line or paragraph separator in it keeps the text after it, and a line break in a line has no width, as on macOS ([notes](docs/releases/dev.md#text)).

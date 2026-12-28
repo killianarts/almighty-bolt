@@ -33,6 +33,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface BoltView (TextInput) <UITextInput>
 /* Show, change or hide the keyboard; NULL hides it. */
 - (void)takeTextInput:(nullable const bolt_text_input *)input;
+- (void)finishComposing;
 @end
 
 NS_ASSUME_NONNULL_END

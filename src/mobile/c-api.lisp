@@ -10,7 +10,8 @@
                     (#:utf16 #:almighty-bolt/text/utf16)
                     (#:event #:almighty-bolt/event)
                     (#:dl #:almighty-bolt/display-list)
-                    (#:metal-shader #:almighty-bolt/render/metal-shader))
+                    (#:metal-shader #:almighty-bolt/render/metal-shader)
+                    (#:glsl-shader #:almighty-bolt/render/glsl-shader))
   (:export #:register-app
            #:runtime-init
            #:runtime-shutdown
@@ -30,6 +31,7 @@
            #:host-frame
            #:takes-back
            #:msl-source
+           #:glsl-source
            #:frame-hash
            #:a11y-sync
            #:a11y-item
@@ -208,6 +210,9 @@ reported."
 
 (define-entry msl-source () ""
   metal-shader:+shader-source+)
+
+(define-entry glsl-source (stage) ""
+  (glsl-shader:shader-source (if (zerop stage) :vertex :fragment) t))
 
 (define-entry frame-hash (handle) 0
   (with-host (host handle)

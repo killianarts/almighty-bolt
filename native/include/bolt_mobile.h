@@ -26,6 +26,7 @@ extern "C" {
 #define BOLT_GLYPH_CAPACITY 4096   /* places in the glyph table */
 #define BOLT_IMAGE_ATLAS_SIZE 2048 /* pixels square, premultiplied RGBA */
 #define BOLT_IMAGE_CAPACITY 1024   /* places in the image table */
+#define BOLT_TABLE_WIDTH 1024      /* places in a row of GLSL's table textures */
 #define BOLT_INSTANCE_CAPACITY 65536
 #define BOLT_INSTANCE_BYTES 32 /* float x, y, width, height, parameter; u32 colour, kind; float extra */
 
@@ -158,6 +159,13 @@ int bolt_host_frame(bolt_host host, uint64_t timestamp_ns);
  * texture coordinates per glyph place and per image place), textures 0 (glyphs, R8) and 1 (images,
  * RGBA8), blended as premultiplied "source over". */
 const char *bolt_msl_source(void);
+
+/* The same shader in GLSL ES 3.00, for an Android shell: stage 0 the vertex shader, 1 the fragment
+ * shader. Attributes at locations 0 (vec4 rect), 1 (float parameter), 2 (uint colour), 3 (uint
+ * kind) and 4 (float extra), one of each an instance; uniforms viewport, frame_scale,
+ * image_inv_size, and the samplers atlas, images, glyph_uvs and image_uvs, the last two RGBA32F
+ * textures BOLT_TABLE_WIDTH wide of a box for each place. */
+const char *bolt_glsl_source(int stage);
 
 /* A hash of what the last frame drew, for tests. */
 uint64_t bolt_host_frame_hash(bolt_host host);

@@ -1054,7 +1054,7 @@ window.rootViewController = [[BoltViewController alloc] initWithAppName:@"counte
 
 It needs ECL built for this Mac, the Simulator and, for a device, iOS: `native/build-ecl.sh DIR host`,
 then `ios-sim` and `ios`. `native/ios/build.sh simulator`, `device` or `xcframework` cross-compiles the
-system `BOLT_SYSTEM` names (the sample's, `almighty-bolt/ios-sample`, if none) and builds
+system `BOLT_SYSTEM` names (the sample's, `almighty-bolt/mobile-sample`, if none) and builds
 `build/ios/`; it reads `ECL`, `ECL_IOS_SIM` and `ECL_IOS` for where each ECL is. An app links
 `libBoltKit.a` with Foundation, UIKit, Metal, QuartzCore, CoreText, CoreGraphics and
 UniformTypeIdentifiers; [`native/ios/Sample/`](../native/ios/Sample/) is one, with its Xcode project.
@@ -1064,6 +1064,34 @@ a hardware keyboard is connected.
 
 A font is asked for by name, as on macOS, and `"System"` and `"System Mono"` are the system's own.
 A file to be saved has no panel on iOS: it is put in the app's documents, under the name offered.
+
+**Android.** [`native/android/boltkit/`](../native/android/boltkit/) is the shell for Android 12 (API
+31) and later, on arm64, a Gradle library module. An activity that is one app is:
+
+```kotlin
+class CounterActivity : BoltActivity() {
+    override fun appName() = "counter"
+}
+```
+
+`BoltView(activity, "counter")` is the view, for an activity of your own. Declare the activity with
+`android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|locale|layoutDirection|colorMode"`,
+or a turned phone starts the app anew; with `android:windowSoftInputMode="adjustNothing"`, since the
+app makes room for the keyboard itself; and the application with
+`android:enableOnBackInvokedCallback="true"`, for predictive back.
+
+It needs ECL built for this Mac and for Android (`native/build-ecl.sh DIR host`, then `android`), the
+Android SDK and NDK, Gradle, and the sources of HarfBuzz and FreeType. `native/android/build.sh`
+cross-compiles the system `BOLT_SYSTEM` names (the sample's, `almighty-bolt/mobile-sample`, if none)
+into `libboltkit.so` and builds the sample's APK; it reads `ECL`, `ECL_ANDROID`, `ANDROID_HOME`,
+`ANDROID_NDK_HOME`, `HARFBUZZ_SRC`, `FREETYPE_SRC` and `GRADLE` for where each is.
+`native/android/build.sh test` runs the sample's tests on the device or emulator `adb` has. On an
+emulator, start it with `-gpu host`: in software a frame takes tens of milliseconds.
+
+A font is asked for by name: `"System"` is the system's sans, a name with "Mono" in it its
+monospace, and `"Times"` and `"Georgia"` its serif. A file to be saved has no panel: it is put in the
+app's files directory, under the name offered. Image files are not read, and color emoji are drawn
+in one color.
 
 ## Numbers that move
 

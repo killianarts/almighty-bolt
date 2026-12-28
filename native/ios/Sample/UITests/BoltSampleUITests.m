@@ -140,10 +140,7 @@ static const NSTimeInterval patience = 20;
   if (app.keys[@"か"].exists) {
     [app.keys[@"か"] tap];
     [app.keys[@"な"] tap];
-    XCUIElement *commit = [app.keyboards
-        descendantsMatchingType:XCUIElementTypeAny][@"確定"];
-    [self waitFor:commit];
-    [commit tap];
+    /* Still composing as Add is pressed, which is to have what is on the screen. */
     typed = @"かな";
   } else {
     [app.keys[@"H"] tap];

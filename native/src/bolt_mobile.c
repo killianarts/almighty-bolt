@@ -39,6 +39,14 @@ int bolt_runtime_init(int argc, char **argv) {
   static int booted = 0;
   if (!booted) {
     ecl_set_option(ECL_OPT_TRAP_SIGINT, 0);
+#ifdef __ANDROID__
+    /* Java's runtime lives on these: it reads a segmentation fault as a null pointer, for one. */
+    ecl_set_option(ECL_OPT_TRAP_SIGSEGV, 0);
+    ecl_set_option(ECL_OPT_TRAP_SIGBUS, 0);
+    ecl_set_option(ECL_OPT_TRAP_SIGFPE, 0);
+    ecl_set_option(ECL_OPT_TRAP_SIGILL, 0);
+    ecl_set_option(ECL_OPT_TRAP_SIGPIPE, 0);
+#endif
     cl_boot(argc, argv);
     ecl_init_module(NULL, init_bolt_app);
     booted = 1;
@@ -160,6 +168,14 @@ const char *bolt_msl_source(void) {
 
 int bolt_host_takes_back(bolt_host host) {
   return ecl_to_int(cl_funcall(2, api("takes-back"), I(host)));
+}
+
+const char *bolt_glsl_source(int stage) {
+  static const char *sources[2] = {NULL, NULL};
+  stage = stage != 0;
+  if (!sources[stage])
+    sources[stage] = c_string(cl_funcall(2, api("glsl-source"), I(stage)));
+  return sources[stage];
 }
 
 uint64_t bolt_host_frame_hash(bolt_host host) {

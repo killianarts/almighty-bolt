@@ -962,12 +962,18 @@ it was taken away), once; else NIL."
 
 ;;; --- a frame's input ---
 
+(defun press-event-p (event)
+  "True for a button or a finger going down."
+  (typecase event
+    (core:pointer-event (eq (core:pointer-event-kind event) :down))
+    (core:touch-event (eq (core:touch-event-kind event) :began))))
+
 (defun begin-frame-input (ui)
   "Turn the events that have arrived into the input of this frame: where the pointer is, an
 edge for a button that went down or up, the keys, the wheel. At most one change of the
-primary button is taken a frame, and a Tab only when no key was taken before it, so that
-what happened first is seen first; the rest wait for the next frame. Returns true if some
-were left."
+primary button is taken a frame, a Tab only when no key was taken before it, and a press only
+when no key or text was, so that what happened first is seen first; the rest wait for the next
+frame. Returns true if some were left."
   (let ((changed-button nil)
         (queue (ui-queue ui)))
     (setf (ui-pressed ui) nil
@@ -977,6 +983,9 @@ were left."
     (loop
       (when (null queue) (return))
       (let ((event (first queue)))
+        ;; A press takes the keyboard from a field, which has first to take what was typed in it.
+        (when (and (ui-inputs ui) (press-event-p event))
+          (return))
         (typecase event
           (core:pointer-event
            (setf (ui-touch-p ui) nil)

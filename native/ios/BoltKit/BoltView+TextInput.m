@@ -163,6 +163,16 @@ static NSInteger offsetOf(UITextPosition *position) {
   [self requestFrame];
 }
 
+/* A finger is going down: what is composed is put in the text first, so that it is there for
+ * whatever is pressed. */
+- (void)finishComposing {
+  if (!self.input.marked)
+    return;
+  [self.inputDelegate textWillChange:self];
+  [self commit:self.input.marked];
+  [self.inputDelegate textDidChange:self];
+}
+
 - (BOOL)hasText {
   return self.document.length > 0;
 }

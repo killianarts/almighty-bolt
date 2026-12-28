@@ -43,7 +43,7 @@ needs no system (apps, widgets, layout, painting, replay and the machine interfa
 passes its tests on ECL. Run them with `make test-ecl`, and compare frame times with
 `make bench-portable` and `make bench-portable LISP=ecl`. On the Mac measured, a frame of the stress
 apps takes 0.5 to 1.5 ms to build on ECL, 12 to 20 times as long as on SBCL. Hot reload is SBCL
-only. There is no mobile support yet.
+only. The phone shells are below.
 
 A replay script with typed text could be written so that only SBCL could read it; scripts are now
 written in standard syntax.
@@ -56,7 +56,9 @@ safe area and the person's settings, asks it for frames and reads its screen for
 TalkBack. The native code draws: it shapes and rasterizes text and draws the frame's instances, which
 the library asks for through callbacks. `make test-mobile` builds the library and the example apps
 into a static library with ECL, on macOS, and checks that driven from C they do what they do on SBCL.
-The iOS app that calls it is below; the Android one does not exist yet.
+The iOS and Android shells that call it are below. A shell that draws with OpenGL gets the shaders
+from `bolt_glsl_source`, the same ones the library draws with on Linux, and
+`bolt_host_takes_back` says whether the frame last made would take the system's back.
 
 ### An iOS shell
 
@@ -74,9 +76,24 @@ library, and builds a sample app with the examples and the seven 7GUIs tasks; `n
 builds the ECL it needs. The examples keep their desktop layouts, so some run off a phone's screen.
 It has run in the iOS Simulator only: it has been built for a device and not run on one.
 
+### An Android shell
+
+[`native/android/`](../../native/android/) runs an app on Android 12 and later, on arm64. `BoltView`
+(or `BoltActivity`) draws it with OpenGL ES 3.0, shapes and rasterizes text with HarfBuzz and
+FreeType over the system's fonts, and passes it fingers, the software keyboard with its input
+methods, a hardware keyboard, the clipboard, the document picker, haptics, the safe area, the
+person's settings, back and TalkBack.
+
+`native/android/build.sh` cross-compiles the same Lisp as for iOS into `libboltkit.so` and builds
+the sample app; `native/android/build.sh aar` builds the library module alone, and
+`native/android/build.sh test` runs the sample's tests on the device or emulator that `adb` has.
+
+It has run on an emulator only. Color emoji are drawn as one-color shapes, image files are not
+read, a file to be saved goes to the app's own files directory, and x86_64 is not built.
+
 ### Touch and phones
 
-Widgets now work with fingers, for the iOS shell above and an Android one still to come. A tap
+Widgets now work with fingers, for the two shells above. A tap
 clicks; a drag up or down a list scrolls it and presses nothing; a flick carries on, and the ends of
 a list behave as the system's do. New for a phone's screen:
 
@@ -90,6 +107,8 @@ a list behave as the system's do. New for a phone's screen:
 `back-pressed` and `back-gesture` take the system's back in any frame that calls them, so call them
 only where there is somewhere to go back to: Android leaves the app as usual from a screen that does
 not.
+
+A button tapped while the keyboard is composing a word now finds the word in its field.
 
 `safe-area` keeps its child clear of the status bar, the home indicator and the software keyboard.
 The themes' fonts follow the text size the person has set. A canvas given `:multi-touch t` is told of

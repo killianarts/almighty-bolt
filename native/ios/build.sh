@@ -19,7 +19,7 @@ if [[ -z ${DEVELOPER_DIR:-} && -d /Applications/Xcode.app ]]; then
   export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 ECL=${ECL:-ecl}
-SYSTEM=${BOLT_SYSTEM:-almighty-bolt/ios-sample}
+SYSTEM=${BOLT_SYSTEM:-almighty-bolt/mobile-sample}
 
 build() {
   local which=$1 sdk target prefix
