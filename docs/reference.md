@@ -1177,8 +1177,12 @@ run it. x86-64 and ARM64.
   with the backend of the desktop (`-gnome`, `-kde` or `-gtk`), which desktops install. Without it
   a window is light and a file dialog chooses nothing.
 - **Title bars.** A compositor that draws none for its windows (GNOME's) gets them from a libdecor
-  plugin, `libdecor-0-plugin-1-gtk` or `libdecor-0-plugin-1-cairo`; without one the window has no
-  title bar.
+  plugin, and without one the window has no title bar. Install `libdecor-0-plugin-1-cairo`.
+  `libdecor-0-plugin-1-gtk`, which desktops come with, draws GNOME's own kind of title bar but only
+  for windows on the program's main thread: an app run with `run-app` has it, and a window opened
+  from a REPL (`open-app`, `open-window`) has the Cairo plugin's plainer one, or none where only the
+  GTK one is installed. libdecor then prints that `libdecor-gtk.so` failed to init, which does no
+  harm where the Cairo plugin is there.
 - **Fonts.** `"System"` is what Fontconfig gives for `sans-serif` and `"System Mono"` for
   `monospace`, which each distribution chooses. `"Helvetica"`, `"Arial"`, `"Menlo"` and the other
   names apps written on a Mac or on Windows use are given a font of the same widths or the same kind,
