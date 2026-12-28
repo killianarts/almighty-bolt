@@ -34,6 +34,7 @@
            #:style-tab-text
            #:paint-sheet
            #:paint-refresh
+           #:paint-text-handle
            #:style-overlay-presentation
            ;; The chrome protocol generic functions.
            #:paint-background
@@ -378,6 +379,12 @@ Its content begins 24 points down."))
   (:documentation "Draw, in the square SIZE points wide at X, Y, what says a list is being refreshed:
 with PROGRESS (0 to 1), how far it has been pulled towards it; without, at STEP of its turning."))
 
+(defgeneric paint-text-handle (style canvas x y w h end)
+  (:generic-function-class style-generic-function)
+  (:documentation "Draw the knob under one END (:from or :to) of a selection that a finger made: the
+rectangle is what the finger hits, and that end of the selection is at its top right corner for
+:from and its top left corner for :to."))
+
 (defgeneric style-overlay-presentation (style)
   (:generic-function-class style-generic-function)
   (:documentation "How the menus of a DROPDOWN, MENU-BUTTON or CONTEXT-MENU come up: :POPUP, by
@@ -517,3 +524,11 @@ what opens them, or :SHEET, up from the bottom of the window in rows a finger ca
 
 (defmethod style-overlay-presentation ((style widget-style))
   :popup)
+
+(defmethod paint-text-handle ((style widget-style) canvas x y w h end)
+  (declare (ignore h))
+  ;; A round knob with one square corner, which points at the end of the selection.
+  (let ((color (theme:theme-accent (theme:current-theme)))
+        (left (if (eq end :from) (- (+ x w) 18f0) x)))
+    (core:push-rounded-rect canvas left y 18f0 18f0 9f0 color)
+    (core:push-rect canvas (if (eq end :from) (+ left 9f0) left) y 9f0 9f0 color)))

@@ -5,6 +5,7 @@
                     (#:core #:almighty-bolt/internals)
                     (#:theme #:almighty-bolt/ui/theme)
                     (#:widgets #:almighty-bolt/ui/widgets)
+                    (#:edit-bar #:almighty-bolt/ui/edit-bar)
                     (#:utf16 #:almighty-bolt/text/utf16))
   (:export #:text-field
            #:text-area
@@ -415,6 +416,36 @@ far back as there is room for the rest of it."
                   (field-state-last-inner state) inner
                   (field-state-last-font state) font)))))))
 
+(defun field-position (ui key field index)
+  "Where the place INDEX in the text of the field KEY, whose state is FIELD, is in the window: its x
+and the top and bottom of the line; NIL where it is not in sight."
+  (let ((rect (ui:rect-of ui key))
+        (context (ui:ui-context ui)))
+    (when (and rect context)
+      (let* ((string (core:text-state-string (shown-text-state field (field-state-state field))))
+             (start (field-state-view-start field))
+             (pad (theme:theme-field-padding-y theme:*theme*))
+             (side (theme:theme-field-padding-x theme:*theme*))
+             (font (widgets:ui-font context))
+             (inner (- (ui:rect-w rect) (* 2 side))))
+        (when (<= start index (length string))
+          (let ((x (core:context-caret-x context font (subseq string start) (- index start))))
+            (when (<= x (+ inner 1f0))
+              (values (+ (ui:rect-x rect) side (field-text-offset context font field inner) x)
+                      (+ (ui:rect-y rect) pad)
+                      (- (+ (ui:rect-y rect) (ui:rect-h rect)) pad)))))))))
+
+(defun noted-edit (editable before after)
+  "Note that the text of EDITABLE was changed from BEFORE to AFTER by something other than a key, so
+that it can be undone."
+  (unless (string= (core:text-state-string before) (core:text-state-string after))
+    (push before (editable-undo editable))
+    (when (> (length (editable-undo editable)) +undo-limit+)
+      (setf (editable-undo editable) (subseq (editable-undo editable) 0 +undo-limit+)))
+    (setf (editable-redo editable) '()
+          (editable-run editable) nil)
+    t))
+
 (defun say-field-caret (ui key field)
   "Say where the caret of the text field KEY, whose state is FIELD, is in the window, from where the
 field was laid out last."
@@ -501,6 +532,7 @@ AUTOCORRECT are what a phone's software keyboard is while the field is typed int
           (field-state-placeholder state) (or placeholder "")
           (field-state-align state) align
           (editable-secure state) secure
+          (widgets:text-press-selects state) enabled
           (box:box-data box) state
           (box:box-flex box) (float flex 1f0))
     (when (and enabled focus (/= (ui:ui-focus ui) key))
@@ -519,7 +551,8 @@ AUTOCORRECT are what a phone's software keyboard is while the field is typed int
           (multiple-value-bind (index character) (field-index-at ui key state x)
             (setf (field-state-state state)
                   (widgets:press-text state (field-state-state state) index character
-                                      (ui:ui-click-count ui)))))
+                                      (ui:ui-click-count ui))))
+          (widgets:touch-selected ui state (field-state-state state)))
         ;; Dragging with the button down extends the selection.
         (when (and (= (ui:ui-active ui) key) (ui:ui-down ui))
           (multiple-value-bind (index character) (field-index-at ui key state x)
@@ -531,6 +564,8 @@ AUTOCORRECT are what a phone's software keyboard is while the field is typed int
       ;; What was typed, in the order it came: keys (those another widget did not take) and text
       ;; and compositions from the input method.
       (when (= (ui:ui-focus ui) key)
+        (when (ui:ui-inputs ui)
+          (setf (widgets:text-press-controls state) nil))
         (dolist (event (copy-list (ui:ui-inputs ui)))
           (cond
             ((not (typep event 'core:key-event))
@@ -559,6 +594,19 @@ AUTOCORRECT are what a phone's software keyboard is while the field is typed int
                                   (core:text-state-string (field-state-state state)))
                    (setf changed t))
                  (setf (field-state-state state) new))))))))
+    (when (and enabled (or (ui:ui-touch-p ui) (widgets:text-press-controls state)))
+      (edit-bar:edit-controls
+       ui key state
+       :secure secure
+       :text (lambda () (field-state-state state))
+       :replace (lambda (new &optional edit)
+                  (when (and edit (noted-edit state (field-state-state state) new))
+                    (setf changed t))
+                  (setf (field-state-state state) new))
+       :index-at (lambda (x y)
+                   (declare (ignore y))
+                   (field-index-at ui key state x))
+       :position (lambda (index) (field-position ui key state index))))
     ;; What is composed is the field's only while it has the keyboard.
     (unless (and enabled (= (ui:ui-focus ui) key))
       (setf (editable-marked state) nil))
@@ -813,6 +861,26 @@ lay the lines out with."
 (defmethod ui:drag-wheel-lines ((state area-state) dy)
   (/ dy (float core:+points-per-line+ 1f0)))
 
+(defun area-position (ui key area width index)
+  "As FIELD-POSITION, for a text area."
+  (let ((rect (ui:rect-of ui key))
+        (context (ui:ui-context ui)))
+    (when (and rect context)
+      (let* ((string (core:text-state-string (shown-text-state area (area-state-state area))))
+             (lines (area-lines context area string (area-inner-width area width)))
+             (height (area-line-height context))
+             (row (area-line-of lines index))
+             (line (svref lines row))
+             (top (+ (ui:rect-y rect) (theme:theme-field-padding-y theme:*theme*)
+                     (* row height) (- (area-state-offset area)))))
+        (when (and (>= top (- (ui:rect-y rect) 1f0))
+                   (<= (+ top height) (+ (ui:rect-y rect) (ui:rect-h rect) 1f0)))
+          (values (+ (ui:rect-x rect) (area-left area)
+                     (core:context-caret-x context (widgets:ui-font context)
+                                           (subseq string (car line) (cdr line)) (- index (car line))))
+                  top
+                  (+ top height)))))))
+
 (defun say-area-caret (ui key area width)
   "Say where the caret of the text area KEY, whose state is AREA and which is WIDTH wide, is in the
 window, from where the area was laid out last."
@@ -909,7 +977,8 @@ is on."
           (area-state-numbered area) numbered
           (area-state-marks area) marks
           (area-state-placeholder area) (or placeholder "")
-          (area-state-read-only area) (and read-only t))
+          (area-state-read-only area) (and read-only t)
+          (widgets:text-press-selects area) (and enabled t))
     (unless numbered
       (setf (area-state-gutter area) 0f0))
     (when (and enabled focus (/= (ui:ui-focus ui) key))
@@ -928,7 +997,8 @@ is on."
           (multiple-value-bind (index character) (area-index-at ui key area x y)
             (setf (area-state-state area)
                   (widgets:press-text area (area-state-state area) index character
-                                      (ui:ui-click-count ui)))))
+                                      (ui:ui-click-count ui))))
+          (widgets:touch-selected ui area (area-state-state area)))
         (when (and (= (ui:ui-active ui) key) (ui:ui-down ui))
           (let ((new (multiple-value-bind (index character) (area-index-at ui key area x y)
                        (widgets:drag-text area (area-state-state area) index character))))
@@ -949,6 +1019,8 @@ is on."
             (when (/= dy 0f0)
               (decf (area-state-offset area) (* dy (float core:+points-per-line+ 1f0)))))))
       (when (= (ui:ui-focus ui) key)
+        (when (ui:ui-inputs ui)
+          (setf (widgets:text-press-controls area) nil))
         (dolist (event (copy-list (ui:ui-inputs ui)))
           (cond
             ((not (typep event 'core:key-event))
@@ -1005,6 +1077,19 @@ is on."
                      (setf changed t))
                    (setf (area-state-state area) new
                          moved t)))))))))
+    (when (and enabled (or (ui:ui-touch-p ui) (widgets:text-press-controls area)))
+      (edit-bar:edit-controls
+       ui key area
+       :read-only read-only
+       :text (lambda () (area-state-state area))
+       :replace (lambda (new &optional edit)
+                  (when (and edit (noted-edit area (area-state-state area) new))
+                    (setf changed t
+                          (area-state-goal-x area) nil
+                          moved t))
+                  (setf (area-state-state area) new))
+       :index-at (lambda (x y) (area-index-at ui key area x y))
+       :position (lambda (index) (area-position ui key area width index))))
     (unless (and enabled (not read-only) (= (ui:ui-focus ui) key))
       (setf (editable-marked area) nil))
     (if moved

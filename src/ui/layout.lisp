@@ -576,6 +576,7 @@ them in the boxes, and return the width and height."
                              :cross-align :stretch :main-size :max))
          (set-box box max-w max-h)))
       (:pages (layout-pages box context min-w max-w min-h max-h))
+      (:text-handle (set-box box 32f0 32f0))
       (:tab-bar (layout-tab-bar box context min-w max-w min-h max-h))
       (:toasts
        ;; One under another, each in the middle.

@@ -110,6 +110,11 @@ not.
 
 A button tapped while the keyboard is composing a word now finds the word in its field.
 
+A finger selects text as it does elsewhere on a phone. Two taps or a long press on a field or a text
+area select a word, a knob under each end moves it, and a bar over it has Cut, Copy, Paste and Select
+All; on selectable text a long press gives Copy and Select All. A style draws the knobs with
+`paint-text-handle`.
+
 `safe-area` keeps its child clear of the status bar, the home indicator and the software keyboard.
 The themes' fonts follow the text size the person has set. A canvas given `:multi-touch t` is told of
 every finger. A style can override `paint-overscroll`, and `style-metric` has `:min-touch-target`

@@ -22,6 +22,7 @@ are not listed.
 - `safe-area`, `safe-area-insets`, `keyboard-inset`, `font-scale`, `reduced-motion-p`, `high-contrast-p`, `haptic`, `back-pressed` and `back-gesture`, for a phone's screen and its person's settings ([notes](docs/releases/dev.md#touch-and-phones)).
 - `nav-stack`, `tab-bar` and `bottom-sheet`: screens that slide over one another, tabs along the bottom, and a sheet a finger drags ([notes](docs/releases/dev.md#screens-tabs-and-sheets)).
 - `scroll` and `lazy-list` take `:on-refresh` and `:refreshing`, to pull a list to refresh it ([notes](docs/releases/dev.md#screens-tabs-and-sheets)).
+- A finger selects text: knobs under the ends of a selection, and a bar with Cut, Copy, Paste and Select All, in fields, text areas and selectable text ([notes](docs/releases/dev.md#touch-and-phones)).
 - A finger held still on a `context-menu` opens its menu ([notes](docs/releases/dev.md#screens-tabs-and-sheets)).
 - `spring` and `tween` for numbers that move over time ([notes](docs/releases/dev.md#numbers-that-move)).
 - `text-field` takes `:secure`, `:keyboard`, `:return-key` and `:autocorrect`, and `canvas` takes `:multi-touch` ([notes](docs/releases/dev.md#touch-and-phones)).
@@ -30,6 +31,7 @@ are not listed.
 ### Changed
 
 - A style can draw what an Android list shows past its end (`paint-overscroll`), and `style-metric` has `:min-touch-target` ([notes](docs/releases/dev.md#touch-and-phones)).
+- A style can draw the knobs under a selection (`paint-text-handle`) ([notes](docs/releases/dev.md#touch-and-phones)).
 - A style can draw the screens, bars and sheets (`paint-page`, `paint-bar`, `paint-tab-item`, `style-tab-text`, `paint-sheet`, `paint-refresh`), bring menus up as sheets (`style-overlay-presentation`), and set `:tab-bar-height` and `:transition-ms` ([notes](docs/releases/dev.md#screens-tabs-and-sheets)).
 
 ### Deprecated

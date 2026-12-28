@@ -762,6 +762,9 @@ live box count."
              (core:push-unclip list))))
         (:scrim
          (style:paint-scrim (current-style) list x y (box:box-w box) (box:box-h box)))
+        (:text-handle
+         (style:paint-text-handle (current-style) list x y (box:box-w box) (box:box-h box)
+                                  (if (= (box:box-n1 box) 1f0) :from :to)))
         (:sheet
          (style:paint-sheet (current-style) list x y (box:box-w box) (box:box-h box))
          (core:push-clip list x y (box:box-w box) (box:box-h box))

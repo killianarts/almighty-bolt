@@ -285,6 +285,7 @@
                 #:style-tab-text
                 #:paint-sheet
                 #:paint-refresh
+                #:paint-text-handle
                 #:style-overlay-presentation
                 #:paint-list-row-chrome
                 #:paint-tooltip-chrome
@@ -360,7 +361,7 @@
            #:paint-menu-chrome #:paint-menu-item-chrome #:paint-scrollbar
            #:paint-scroll-edges
            #:paint-overscroll
-           #:paint-page #:paint-bar #:paint-tab-item #:style-tab-text #:paint-sheet #:paint-refresh
+           #:paint-page #:paint-bar #:paint-tab-item #:style-tab-text #:paint-sheet #:paint-refresh #:paint-text-handle
            #:style-overlay-presentation
            #:paint-list-row-chrome #:paint-tooltip-chrome #:paint-toast-chrome
            #:paint-spinner #:paint-splitter

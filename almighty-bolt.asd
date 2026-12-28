@@ -181,6 +181,7 @@
                  (:file "physics")
                  (:file "widgets")
                  (:file "animate")
+                 (:file "edit-bar")
                  (:file "text-widgets")
                  (:file "overlays")
                  (:file "navigation")

@@ -272,7 +272,7 @@ counting its children."
                                                (widgets:scroll-state-over (box:box-data box))))
                      (:grid (hash-numbers layout (box:box-n3 box) (box:box-n1 box)
                                           (car (box:box-data box)) (cdr (box:box-data box))))
-                     ((:menu :catcher :tooltip :popover :dialog :toasts :outline :sheet)
+                     ((:menu :catcher :tooltip :popover :dialog :toasts :outline :sheet :text-handle)
                       (let* ((spec (box:box-data box))
                              (anchor (ui:float-spec-anchor spec)))
                         (hash-numbers layout (ui:float-spec-placement spec)

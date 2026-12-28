@@ -78,7 +78,7 @@
     (:scrim :overlay)
     ((:scroll :lazy-list) :scroll-area)
     ((:column :row :stack :padding :sized :panel :center :context-area :surface :pane :split :stage
-      :pages :page :bar)
+      :pages :page :bar :text-handle)
      :group)
     (:splitter :splitter)
     (:tree :outline)

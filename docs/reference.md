@@ -1027,6 +1027,14 @@ A frame that calls either takes the gesture, so ask only where there is somewher
 Where a frame does not ask and nothing floats, the shell leaves back to the system (in C,
 `bolt_host_takes_back`).
 
+**Selecting text.** A tap puts the caret. Two taps or a long press on a `text-field`, `text-area` or
+`code-view` select a word (a long press where there is none puts the caret there), and bring up a
+knob under each end of the selection, to drag it by, and a bar with Cut, Copy, Paste and Select All.
+They go when the person types or presses elsewhere. A password offers no Cut or Copy, and a
+read-only area no Cut or Paste. On a selectable `label` or `paragraph` a long press brings up Copy
+and Select All, with no knobs. A style draws the knobs with `paint-text-handle`. An iPhone asks the
+person before an app reads the clipboard, so it asks when they press Paste.
+
 **The software keyboard.** A text field says which keyboard it wants with `:keyboard` and what the
 return key says with `:return-key`; `:autocorrect nil` turns correction off, and `:secure t` makes a
 password field, which shows dots, is not read aloud and cannot be copied.

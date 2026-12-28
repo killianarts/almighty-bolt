@@ -92,6 +92,13 @@
            #:text-press
            #:index-at
            #:press-text
+           #:text-press-controls
+           #:text-press-grab
+           #:text-press-selects
+           #:touch-selected
+           #:selection-controls
+           #:selection-state
+           #:selection-state-state
            #:drag-text
            #:choice-state
            #:choice-state-lefts
@@ -1061,7 +1068,13 @@ appended. REFRESHING and ON-REFRESH are pull to refresh, as for SCROLL. The :id 
   (unit :char)
   ;; The word or line the press chose.
   (from 0 :type fixnum)
-  (to 0 :type fixnum))
+  (to 0 :type fixnum)
+  ;; While a finger's knobs and bar are up, where it was pressed, (x . y); and while a knob is
+  ;; dragged, (dx dy fixed-end).
+  (controls nil)
+  (grab nil)
+  ;; True while the text takes a long press: it can be selected.
+  (selects nil))
 
 (defun index-at (context font string x)
   "Two values: the place between characters of STRING nearest X, and the character X is over."
@@ -1090,6 +1103,18 @@ CHARACTER): the selection goes from the press to there, by what the press select
       (text-edit:text-select-units state character (text-press-unit press)
                                    (text-press-from press) (text-press-to press))))
 
+(defun touch-selected (ui press text)
+  "Note, after a press by UI's pointer that made the text-state TEXT of the widget whose state is
+PRESS, whether a finger selected something: what a finger uses on a selection shows for it."
+  (setf (text-press-controls press)
+        (and (ui:ui-touch-p ui)
+             (core:text-state-selection-p text)
+             (cons (ui:ui-pointer-x ui) (ui:ui-pointer-y ui)))))
+
+(defgeneric selection-controls (ui key selection index-at)
+  (:documentation "What a finger uses on the text of the box KEY, whose SELECTION it is (see the
+edit bar, which is described after the widgets)."))
+
 ;;; --- text ---
 
 ;;; Text that is not edited can be selected and copied when the app says so (:SELECTABLE): a press
@@ -1115,7 +1140,8 @@ text nearest them and the character they are over."
       (setf (selection-state-state selection) (core:make-text-state text :caret 0)))
     (setf (box:box-interactive box) t
           (box:box-n2 box) 1f0
-          (box:box-data box) selection)
+          (box:box-data box) selection
+          (text-press-selects selection) t)
     (ui:want-cursor ui key :text)
     (let ((x (ui:ui-pointer-x ui)) (y (ui:ui-pointer-y ui)))
       (when (and (= (ui:ui-hot ui) key) (ui:ui-pressed ui))
@@ -1125,7 +1151,8 @@ text nearest them and the character they are over."
         (multiple-value-bind (index character) (funcall index-at x y)
           (setf (selection-state-state selection)
                 (press-text selection (selection-state-state selection) index character
-                            (ui:ui-click-count ui)))))
+                            (ui:ui-click-count ui))))
+        (touch-selected ui selection (selection-state-state selection)))
       (when (and (= (ui:ui-active ui) key) (ui:ui-down ui))
         (multiple-value-bind (index character) (funcall index-at x y)
           (setf (selection-state-state selection)
@@ -1150,6 +1177,8 @@ text nearest them and the character they are over."
                      (when (core:text-state-selection-p state)
                        (core:context-set-clipboard-text (ui:ui-context ui)
                                                         (core:text-state-selected-string state))))))))))
+    (when (or (ui:ui-touch-p ui) (text-press-controls selection))
+      (selection-controls ui key selection index-at))
     (setf (box:box-look box) (look-of ui key t))))
 
 (defun text-face (font size weight role)
@@ -1256,6 +1285,7 @@ its ascent and descent). LIVE, SELECTABLE, SIZE, WEIGHT and FONT are as for a la
           (box:box-flex box) (float flex 1f0)
           (box:box-n3 box) (if live 1 0)
           (box:box-data box) state)
+    (setf (text-press-selects state) nil)
     (when selectable
       (select-text ui box state (lambda (x y) (paragraph-index-at ui box state x y))))
     (ui:close-box ui)
