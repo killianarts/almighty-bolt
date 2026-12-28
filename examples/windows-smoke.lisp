@@ -80,6 +80,32 @@
     (when (bolt:button "Close" :id :close)
       (bolt:close-window (bolt:this-window)))))
 
+(defun make-typing ()
+  (lambda ()
+    (bolt:text-field "Ada" :id :name)))
+
+(defun alarm-threads ()
+  (count "host alarm" (sb-thread:list-all-threads) :key #'sb-thread:thread-name :test #'equal))
+
+(defun check-caret ()
+  "A caret blinks: about two frames a second, between which the window is idle, from a thread that goes
+with it."
+  (let ((typing (bolt:open-window 'make-typing :title "Typing" :width 240 :height 80)))
+    (wait-for (lambda () (plusp (frames typing))))
+    (host:wait-for-idle typing)
+    (check "a window with nothing typed in rests" (and (at-rest-p (list typing)) (zerop (alarm-threads))))
+    (m:click (host-session:open-session typing) :id :name)
+    (host:wait-for-idle typing)
+    (let ((before (frames typing)) (idle 0))
+      (dotimes (i 100)
+        (sleep 0.022)
+        (when (host:host-idle-p typing) (incf idle)))
+      (let ((made (- (frames typing) before)))
+        (check "a caret blinks about twice a second" (<= 3 made 6) (format nil "~d frames in 2.2 s" made))
+        (check "and the window is idle between" (> idle 80) (format nil "~d times of 100" idle))))
+    (bolt:close-window typing)
+    (check "and what waits to blink goes with the window" (wait-for (lambda () (zerop (alarm-threads)))))))
+
 (defun make-third ()
   (lambda ()
     (bolt:label "Third" :id :third)))
@@ -428,6 +454,7 @@ there reaches it."
       (check "open-window with nothing open starts the loop"
              (wait-for (lambda () (plusp (frames alone)))))
       (check "and it is not the app's window" (null (host:running-host)))
+      (check-caret)
       (let ((again (bolt:open-app 'make-first :title "First" :width 320 :height 200)))
         (check "open-app beside it opens the app's window"
                (and (wait-for (lambda () (plusp (frames again)))) (eq again (host:running-host))))

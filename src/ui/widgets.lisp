@@ -403,13 +403,20 @@ that 0 is none given."
 
 (defun foreground-on (box)
   "The colour of the words in BOX, a pressable, that are given none: what reads on what it is drawn on,
-if that is the theme's selected row or a button's colour, and otherwise what it is outside BOX."
+if that is the theme's selected row or a button's colour, and otherwise what the style says, which is
+what it is outside BOX unless the style draws what the words outside could not be read on."
   (let* ((theme theme:*theme*)
          (style (style:find-style (theme:theme-style theme)))
          (aux (box:box-aux box)))
     (cond ((= (box:box-n3 box) 2)
-           (if (and aux (plusp (aref aux 0))) *foreground* (style:style-button-text style theme)))
-          ((/= (box:box-n2 box) 1f0) *foreground*)
+           (if (and aux (plusp (aref aux 0)))
+               (style:style-pressable-text style theme *foreground*
+                                           :color (round (1- (aref aux 0))) :selected t
+                                           :enabled (box:box-enabled box))
+               (style:style-button-text style theme)))
+          ((/= (box:box-n2 box) 1f0)
+           (style:style-pressable-text style theme *foreground*
+                                       :color (box:box-color box) :enabled (box:box-enabled box)))
           ((box:box-enabled box) (style:style-button-text style theme))
           (t (theme:theme-dim-text theme)))))
 
@@ -1079,8 +1086,8 @@ its ascent and descent). LIVE, SELECTABLE, SIZE, WEIGHT and FONT are as for a la
 (defun image (source &key (id (required-id 'image)) label tooltip width height tint (opacity 1)
                           (flex 0))
   "SOURCE, an image from MAKE-IMAGE or LOAD-IMAGE, at its own size in points, or WIDTH by HEIGHT;
-given only one of them, the other keeps its shape. With TINT (a colour, or a theme's name for one)
-it is drawn as an icon is: its own colours are not used, and the tint covers it as much as its
+given only one of them, the other keeps its shape. With TINT (a colour, a theme's name for one, or
+:FOREGROUND, the color that a label there would have) it is drawn as an icon is: its own colours are not used, and the tint covers it as much as its
 alpha does, so that it can follow the theme. Without, it is drawn as it is, OPACITY (0 to 1)
 opaque. A screen reader reads it by its LABEL; one without a label is taken to be decoration, and
 is not read."
@@ -1101,7 +1108,9 @@ is not read."
           (box:box-text box) (or label "")
           (box:box-pref-w box) w
           (box:box-pref-h box) h
-          (box:box-color box) (theme:theme-color tint)
+          (box:box-color box) (if (eq tint :foreground)
+                                  (or *foreground* (theme:theme-text theme:*theme*))
+                                  (theme:theme-color tint))
           (box:box-n1 box) (float opacity 1f0)
           (box:box-flex box) (float flex 1f0))
     (ui:close-box ui)

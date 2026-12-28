@@ -248,9 +248,12 @@
                 #:style-names
                 #:invalidate-styles
                 #:style-metric
+                #:style-text-shift
                 #:style-scrollbar-inset
                 #:style-scrollbar-track
                 #:style-button-text
+                #:style-pressable-text
+                #:style-divider-color
                 #:scrollbar-thumb
                 #:paint-box-shadows
                 #:paint-box-border
@@ -291,6 +294,8 @@
                 #:system-6-style)
   (:import-from #:almighty-bolt/ui/genera
                 #:genera-style)
+  (:import-from #:almighty-bolt/ui/almighty
+                #:almighty-style)
   (:import-from #:almighty-bolt/ui/studio
                 #:studio-style)
   (:import-from #:almighty-bolt/ui/immediate
@@ -326,10 +331,11 @@
            #:theme-form #:spaced #:+theme-settings+ #:+theme-seeds+ #:+theme-colors+ #:+theme-sizes+ #:+widget-styles+
            #:+shadow-styles+ #:+focus-styles+ #:+caret-styles+ #:+surface-patterns+
            #:parse-color #:unpack-color #:color-hex #:mix-colors #:with-alpha #:contrast-ratio
-           #:widget-style #:style-name #:default-style #:aqua-style #:system-6-style #:genera-style #:studio-style
+           #:widget-style #:style-name #:default-style #:aqua-style #:system-6-style #:genera-style #:almighty-style #:studio-style
            #:define-style #:register-style
-           #:find-style #:style-names #:invalidate-styles #:style-metric #:style-scrollbar-inset
+           #:find-style #:style-names #:invalidate-styles #:style-metric #:style-text-shift #:style-scrollbar-inset
            #:style-scrollbar-track #:scrollbar-thumb #:style-button-text
+           #:style-pressable-text #:style-divider-color
            #:paint-box-shadows #:paint-box-border
            #:paint-background #:paint-focus #:paint-caret
            #:paint-button-chrome #:paint-field-chrome #:paint-gutter-chrome

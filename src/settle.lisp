@@ -38,7 +38,8 @@ is added to the context's phase times, so that the cost of settling shows apart.
 the builds are done, a caret that a canvas gave in its own coordinates is put in the
 window, where the canvas now is (PLACE-TEXT-INPUT-CARET). If the context has no room for another
 glyph (GLYPHS-FULL), it forgets them all, the app forgets what it painted, and the frame is
-built again."
+built again. What was asked of a later frame (REQUEST-FRAME-AT) is forgotten first."
+  (setf (app-instance:context-frame-at context) nil)
   (flet ((settle ()
            (let ((builds 0)
                  (timed (app-instance:context-phases-p context)))

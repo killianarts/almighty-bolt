@@ -235,6 +235,7 @@ counting its children."
                                (text-widgets:editable-marked-selection state)
                                (text-widgets:editable-marked-selection-length state)
                                (sxhash (text-widgets:field-state-placeholder state))
+                               (text-widgets:editable-caret-shown state)
                                (if (eq (text-widgets:field-state-align state) :center) 1 0))))
               (:text-area
                (let* ((area (box:box-data box))
@@ -244,6 +245,7 @@ counting its children."
                                (text-widgets:editable-marked-selection area)
                                (text-widgets:editable-marked-selection-length area)
                                (sxhash (text-widgets:area-state-placeholder area))
+                               (text-widgets:editable-caret-shown area)
                                (text-widgets:area-state-read-only area))))
               ((:label :paragraph)
                (let ((selection (box:box-data box)))

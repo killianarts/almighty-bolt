@@ -247,6 +247,11 @@ and one it asked for by a name it did not have then is the system font."
   ;; True from the moment a draw is asked for until the frame that answers it starts, so that "no
   ;; frame is being made and none is wanted" (HOST-IDLE-P) has no gap in it.
   (draw-pending nil :type boolean)
+  ;; When to ask for a frame though nothing has happened (see SET-ALARM), or NIL; the thread that
+  ;; waits for it, or NIL; and the queue it waits on.
+  (alarm-at nil :type (or null clock:nanoseconds))
+  (alarm-thread nil)
+  (alarm-queue (sb-thread:make-waitqueue :name "host alarm"))
   ;; Callers of WAIT-FOR-IDLE, and the queue they wait on. A frame that ends with nothing more
   ;; wanted wakes them if there are any; with none it reads one number.
   (waiters 0 :type fixnum)
@@ -318,6 +323,48 @@ selects all, then TEXT typed (or Backspace, for no text). Called on the windows'
   "Press and release the secondary button at X, Y, as CLICK-AT does the primary: what opens a context
 menu there."
   (pointer-click-at host x y 1 2))
+
+;;; --- a frame later ---
+;;;
+;;; What changes by itself now and then (a caret that blinks) asks its context for a frame at a time
+;;; (REQUEST-FRAME-AT), and between two of them the window makes none and is idle. A thread of the
+;;; host's waits for that time. It is made when a time is first given and goes when none has been for a
+;;; second, so a window with nothing that blinks has no thread.
+
+(defun wait-for-alarms (host)
+  "What the alarm thread of HOST does: ask for a frame each time the time in ALARM-AT comes."
+  (loop
+    (let ((due nil))
+      (sb-thread:with-mutex ((host-lock host))
+        (let* ((at (host-alarm-at host))
+               (left (if at (/ (- at (clock:now-ns)) 1d9) 1d0)))
+          (cond ((<= left 0)
+                 (setf (host-alarm-at host) nil
+                       due t))
+                (t
+                 (let ((woken (sb-thread:condition-wait (host-alarm-queue host) (host-lock host)
+                                                        :timeout left)))
+                   ;; A wait that times out may return without the lock.
+                   (unless (sb-thread:holding-mutex-p (host-lock host))
+                     (sb-thread:grab-mutex (host-lock host)))
+                   (unless (or woken at (host-alarm-at host))
+                     (setf (host-alarm-thread host) nil)
+                     (return)))))))
+      (when due
+        (request-host-frame host)))))
+
+(defun set-alarm (host at)
+  "Ask for a frame of HOST at the time AT, in place of the time given before; with NIL, at none."
+  (sb-thread:with-mutex ((host-lock host))
+    (let ((before (host-alarm-at host)))
+      (setf (host-alarm-at host) at)
+      (cond ((null at))
+            ((null (host-alarm-thread host))
+             (setf (host-alarm-thread host)
+                   (sb-thread:make-thread #'wait-for-alarms :name "host alarm" :arguments (list host))))
+            ;; One that waits for an earlier time looks again then.
+            ((or (null before) (< at before))
+             (sb-thread:condition-notify (host-alarm-queue host)))))))
 
 (defun start-drawing (host)
   (sb-thread:with-mutex ((host-lock host))
@@ -522,6 +569,10 @@ this window idle sees theirs wanted, not done."
                             :events-ns events-ns
                             :events events))))))))))
       (setf again (stop-drawing host)))
+    (when (host-wake host)
+      (let ((at (app-instance:context-frame-at context)))
+        (when (or at (host-alarm-at host))
+          (set-alarm host at))))
     (when again
       (funcall (the function (host-wake host))))
     made))
@@ -636,6 +687,7 @@ The platform's window calls it, on the windows' thread."
   (dolist (other (open-hosts))
     (when (eq (host-owner other) host)
       (close-host-window-at-once other)))
+  (set-alarm host nil)
   (forget-host host)
   (let ((on-close (host-on-close host)))
     (when on-close

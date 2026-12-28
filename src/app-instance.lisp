@@ -44,6 +44,8 @@
            #:with-phase
            #:context-now-ns
            #:request-frame
+           #:request-frame-at
+           #:context-frame-at
            #:take-frame-request
            #:deliver-event
            #:no-text-support
@@ -207,6 +209,8 @@ within the frame. REQUESTER is what REQUEST-FRAME calls; the host replaces it."
   (frame-number 0 :type fixnum)
   (build-number 0 :type fixnum)
   (frame-requested nil :type boolean)
+  ;; The earliest time that this frame is known to be out of date (REQUEST-FRAME-AT), or NIL.
+  (frame-at nil :type (or null (unsigned-byte 62)))
   (requester #'flag-frame-request :type function)
   ;; Instrumentation: when PHASES-P is true, WITH-PHASE adds the real
   ;; time of what it runs to a slot of PHASE-NS, and SETTLE-FRAME times its builds. The host
@@ -331,6 +335,15 @@ library's clock, which replay makes virtual) to PHASE (+PHASE-UPDATE+, +PHASE-LA
   "Ask for a frame. Many requests before a frame make one frame. An app never
 runs its own loop; this is how it asks for the next frame of an animation."
   (funcall (context-requester context) context)
+  nil)
+
+(defun request-frame-at (context ns)
+  "Ask for a frame at the time NS (of NOW-NS), if none comes before. A frame that comes first forgets
+it, and asks again if it still wants one. Until then nothing is wanted: the window is idle, which one
+that asks for the next frame (REQUEST-FRAME) is not."
+  (let ((at (context-frame-at context)))
+    (when (or (null at) (< ns at))
+      (setf (context-frame-at context) ns)))
   nil)
 
 (defun take-frame-request (context)

@@ -364,10 +364,11 @@ the theme is dark, which some depend on, is from the background and the text.)"
   (:size :slider-height 24)
   (:size :progress-height 14))
 
-(defparameter +widget-styles+ (list :default :aqua :system-6 :genera :studio)
+(defparameter +widget-styles+ (list :default :aqua :system-6 :genera :almighty :studio)
   "The visual styles built-in widgets can be drawn in: :default (flat), :aqua (Mac OS X Aqua),
-:system-6 (classic 1-bit Macintosh System 6), :genera (Symbolics Genera Dynamic Windows), :studio
-(the look of the library's own studio), or any custom style registered with DEFINE-STYLE.")
+:system-6 (classic 1-bit Macintosh System 6), :genera (Symbolics Genera Dynamic Windows), :almighty
+(Genera with glossy faces), :studio (the look of the library's own studio), or any custom style
+registered with DEFINE-STYLE.")
 
 (defparameter +shadow-styles+ '(:none :soft :hard :stipple)
   "Elevation shadow styles for the default widget style.")
@@ -962,6 +963,76 @@ arguments, made once."
   :control-height 22
   :slider-height 24
   :progress-height 14)
+
+;;; Genera with light, glossy, square faces on what can be pressed or dragged, and menus to match. The
+;;; words of a button are between its outline and the foot of its face, which wants a point more room.
+(define-theme :almighty (:base :genera)
+  :style :almighty
+  :button-padding-y 6
+  :field-padding-y 6)
+
+;;; :almighty in the colors of almighty-lisp: a blue page, navy fields, and pale blue faces with navy words.
+;;; Yellow is what is primary or chosen, and cyan what is live: under the pointer, held, or with the
+;;; keyboard. The page's words are light and those on faces dark, so the lines, the light and the faces
+;;; cannot be worked out from :text and :panel as they are for :almighty: they are in :EXTRA.
+(define-theme :almighty-lisp (:base :almighty)
+  :background "#193cb8"
+  :text "#eff6ff"
+  :accent "#fce04d"
+  :panel "#1c398e"
+  :dim-text "#8ec5ff"
+  :button-text "#162556"
+  :ring "#53eafd"
+  :field-border "#090f22"
+  :field-fill "#162556"
+  :field-invalid "#5c385b"
+  :field-disabled "#1a3279"
+  :selection "#1447e6"
+  :caret "#53eafd"
+  :track "#1c398e"
+  :thumb "#53eafd"
+  :row-selected "#fce04d"
+  :row-hover "#0c6cc0"
+  :scrim "#090f2299"
+  :tooltip "#162556"
+  :tooltip-text "#53eafd"
+  :button "#fce04d"
+  :button-hover "#fff085"
+  :button-pressed "#f6c91f"
+  :button-disabled "#1c398e"
+  :extra '(;; Lines and words.
+           :line "#090f22" :rule "#fce04d" :secondary "#53eafd" :face-text "#162556"
+           ;; Light and shade.
+           :light "#ffffff" :light-disabled "#ffffff1a" :shade "#162556" :shade-warm "#733e0a"
+           :well-shade "#090f22" :groove "#162556ab" :groove-lit "#ffffffcc"
+           :track-shade "#090f228c" :track-shade-soft "#090f2240"
+           :diamond-shade "#16255652" :diamond-shade-soft "#16255614"
+           ;; Faces: the top of each and its foot.
+           :face-light-top "#dbeafe" :face-light-foot "#c3dcff"
+           :face-light-hover-top "#cefafe" :face-light-hover-foot "#a2f4fd"
+           :face-light-pressed-top "#2fd3ea" :face-light-pressed-foot "#53eafd"
+           :face-light-disabled-top "#2b4fc6" :face-light-disabled-foot "#2446bd"
+           :face-primary-top "#ffe970" :face-primary-foot "#fad53a"
+           :face-primary-hover-top "#fff3a0" :face-primary-hover-foot "#ffe562"
+           :face-primary-pressed-top "#e0bb2a" :face-primary-pressed-foot "#eccb40"
+           :face-primary-disabled-top "#3457c8" :face-primary-disabled-foot "#2d50c2"
+           :face-held-top "#a2f4fd" :face-held-foot "#53eafd"
+           :face-ink-top "#fce04d" :face-ink-foot "#efc92c"
+           :face-ink-pressed-top "#d9b526" :face-ink-pressed-foot "#e6c336"
+           :face-ink-disabled-top "#7d93cf" :face-ink-disabled-foot "#7189c8"
+           :menu-top "#e4efff" :menu-foot "#cfe3ff"
+           ;; The diamonds of radio buttons: top, above the middle, below it, and foot.
+           :diamond-top "#f3f8ff" :diamond-upper "#e3efff" :diamond-lower "#c9dfff" :diamond-foot "#bcd7ff"
+           :diamond-chosen-top "#fff6b8" :diamond-chosen-upper "#fff0a0"
+           :diamond-chosen-lower "#fce04d" :diamond-chosen-foot "#f3ce30"
+           :diamond-pressed-top "#d9b526" :diamond-pressed-upper "#dfbb2b"
+           :diamond-pressed-lower "#eed052" :diamond-pressed-foot "#f3d75c"
+           :diamond-disabled-top "#2f53c9" :diamond-disabled-upper "#2c50c6"
+           :diamond-disabled-lower "#2549bf" :diamond-disabled-foot "#2244ba"
+           ;; Checkerboards: what is stippled over the page, :panel or :field-invalid; a track has both.
+           :page-stipple "#1839b0" :track-fill "#193cb8" :track-stipple "#162556"
+           :slider-stipple "#182d6b" :progress-stipple "#1a3279"
+           :field-invalid-stipple "#4a2e55" :field-invalid-border "#ff6468"))
 
 ;;; The look of the studio's own widgets: grey, black and white, hairlines and small corners, what is
 ;;; chosen turned the other way round, and the system's fonts. :studio is the dark, :studio-paper the

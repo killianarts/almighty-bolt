@@ -18,9 +18,12 @@
            #:paint-box-shadows
            #:paint-box-border
            #:style-metric
+           #:style-text-shift
            #:style-scrollbar-inset
            #:style-scrollbar-track
            #:style-button-text
+           #:style-pressable-text
+           #:style-divider-color
            #:scrollbar-thumb
            #:+thumb-size+
            #:paint-scroll-edges
@@ -200,12 +203,37 @@ keyword, stripping any trailing -STYLE). Customize widgets with normal DEFMETHOD
   (:documentation "The colour of the words, given none of their own, in a pressable that looks like a
 button (:LOOK :BUTTON) or is a toggle that is on: what reads on what STYLE draws under them."))
 
+(defgeneric style-pressable-text (style theme outside &key color selected enabled)
+  (:generic-function-class style-generic-function)
+  (:documentation "The color of the words, given none of their own, in a pressable that is not in the
+button's colors: a plain one, one of the app's own COLOR, or, with SELECTED, a toggle that is on in the
+:SELECTED-COLOR that COLOR is. OUTSIDE is what words are drawn in around it, or NIL for the theme's text;
+the default is that. A style whose faces are dark where the page is light, or the other way round, answers
+with what reads on what it draws."))
+
+(defgeneric style-divider-color (style theme)
+  (:generic-function-class style-generic-function)
+  (:documentation "The color of a divider that is given none and is dashed or thicker than a hairline. A
+plain hairline is PAINT-DIVIDER's to draw."))
+
 (defgeneric style-metric (style metric)
   (:generic-function-class style-generic-function)
   (:documentation "Return a layout or chrome metric for STYLE. METRIC is
 :scrollbar-inset, how wide the scrollbar is, in from the right edge, where a press is the bar's;
 :scrollbar-room, how much of the width of a scroll container or lazy list is kept for the bar and the
-gap before it; :focus-outset."))
+gap before it; :focus-outset; :tab-padding-y, the room above the words of a tab and below them;
+:plain-dropdown-room, how much taller a plain dropdown is than its words."))
+
+(defgeneric style-text-shift (style widget &key variant state selected open color)
+  (:generic-function-class style-generic-function)
+  (:documentation "How far from where they would be the words of WIDGET are drawn, as two values, to the
+right and down, in points: 0 and 0 unless a style says otherwise. WIDGET is :button,
+:button-icon (the icon of a button, which moves on its own), :dropdown, :menu-button, :pressable (all
+that is in it), :segment, :tab, or :checkbox, :radio or :switch, whose words are beside it. VARIANT is
+as for the chrome of a button or a dropdown; STATE is :normal, :hover, :pressed or :disabled; SELECTED is true of
+a segment, a tab or an option that is chosen and of what is on, OPEN of a dropdown or a menu button whose
+menu shows, and COLOR is a pressable's own color, if it has one. Only the drawing moves: the layout,
+what a press finds and what a screen reader is told stay where they were."))
 
 (defgeneric style-scrollbar-track (style h context)
   (:generic-function-class style-generic-function)
@@ -241,7 +269,9 @@ two values, and how far it can move, as a third."
 
 (defgeneric paint-field-chrome (style canvas x y w h &key focused invalid enabled)
   (:generic-function-class style-generic-function)
-  (:documentation "Draw the background and frame of a text field, text area, or list box."))
+  (:documentation "Draw the background and frame of a text field, text area, or list box. A method may
+also take :CONTEXT, which says which: :text-field, :combo-box, :text-area, :code-view (a text area with
+line numbers) or :list-box."))
 
 (defgeneric paint-gutter-chrome (style canvas x y width height)
   (:generic-function-class style-generic-function)
@@ -410,7 +440,13 @@ is drawn over what is inside. The default style draws nothing."))
   (ecase metric
     (:scrollbar-inset (style-scrollbar-inset style))
     (:scrollbar-room 12f0)
-    (:focus-outset 2f0)))
+    (:focus-outset 2f0)
+    (:tab-padding-y (theme:theme-button-padding-y theme:*theme*))
+    (:plain-dropdown-room 4f0)))
+
+(defmethod style-text-shift ((style default-style) widget &key variant state selected open color)
+  (declare (ignore style widget variant state selected open color))
+  (values 0f0 0f0))
 
 (defmethod paint-background ((style default-style) canvas width height theme)
   (declare (ignore style))
@@ -493,7 +529,8 @@ is drawn over what is inside. The default style draws nothing."))
           ((eq variant :primary) (theme:theme-button-text theme))
           (t (theme:theme-text theme)))))
 
-(defmethod paint-field-chrome ((style default-style) canvas x y w h &key focused invalid (enabled t))
+(defmethod paint-field-chrome ((style default-style) canvas x y w h &key focused invalid (enabled t) context)
+  (declare (ignore context))
   (let ((theme theme:*theme*))
     (draw-default-outlined-box style canvas x y w h
                                (cond ((not enabled) (theme:theme-field-disabled theme))
@@ -666,6 +703,14 @@ is drawn over what is inside. The default style draws nothing."))
 (defmethod style-button-text ((style default-style) theme)
   (declare (ignore style))
   (theme:theme-button-text theme))
+
+(defmethod style-pressable-text ((style default-style) theme outside &key color selected enabled)
+  (declare (ignore style theme color selected enabled))
+  outside)
+
+(defmethod style-divider-color ((style default-style) theme)
+  (declare (ignore style))
+  (theme:theme-field-border theme))
 
 (defmethod style-scrollbar-track ((style default-style) h context)
   (declare (ignore style context))

@@ -125,16 +125,21 @@ is when its selection shows."
         (when icon
           (let ((iw (float (core:image-width icon) 1f0))
                 (ih (float (core:image-height icon) 1f0)))
-            (core:context-push-image context list icon cursor-x (+ y (/ (- h ih) 2f0)) iw ih :tint fg)
+            (multiple-value-bind (dx dy)
+                (style:style-text-shift (current-style) :button-icon :variant variant :state state)
+              (core:context-push-image context list icon (+ cursor-x dx) (+ y (/ (- h ih) 2f0) dy) iw ih
+                                       :tint fg))
             (incf cursor-x (+ iw 6f0))))
         (when (plusp (length text))
           (let ((font (widgets:ui-font context box)))
             (multiple-value-bind (width ascent descent) (core:context-measure context font text)
               (declare (ignore width))
-              (core:context-push-text context list font text
-                                      cursor-x
-                                      (+ y (/ (- h (+ ascent descent)) 2f0) ascent)
-                                      fg))))))))
+              (multiple-value-bind (dx dy)
+                  (style:style-text-shift (current-style) :button :variant variant :state state)
+                (core:context-push-text context list font text
+                                        (+ cursor-x dx)
+                                        (+ y (/ (- h (+ ascent descent)) 2f0) ascent dy)
+                                        fg)))))))))
 
 (defun draw-text-field (box context list x y)
   (let* ((w (box:box-w box)) (h (box:box-h box))
@@ -152,7 +157,8 @@ is when its selection shows."
       (declare (ignore height))
       (unless (and (eql (box:box-n2 box) 1f0) (not focused) (not invalid))
         (style:paint-field-chrome style list x y w h
-                                  :focused focused :invalid invalid :enabled enabled))
+                                  :focused focused :invalid invalid :enabled enabled
+                                  :context (box:box-kind box)))
       (let* ((side (theme:theme-field-padding-x theme))
              (pad (theme:theme-field-padding-y theme))
              (inner (- w (* 2 side)))
@@ -191,7 +197,7 @@ is when its selection shows."
                                            thickness (theme:theme-text theme))))))
                 (underline from to 1f0)
                 (underline chosen-from chosen-to 2f0))))
-          (when (and focused (not (core:text-state-selection-p state))
+          (when (and focused (text-widgets:editable-caret-shown field) (not (core:text-state-selection-p state))
                      (<= start (core:text-state-caret state) end))
             (style:paint-caret style list (x-at (core:text-state-caret state))
                                (+ y pad -1f0)
@@ -224,7 +230,8 @@ is when its selection shows."
     (multiple-value-bind (height ascent) (line-metrics context box)
       (unless plain-unfocused
         (style:paint-field-chrome style list x y w h
-                                  :focused focused :invalid nil :enabled enabled))
+                                  :focused focused :invalid nil :enabled enabled
+                                  :context (if numbered :code-view :text-area)))
       (core:push-clip list (+ x 1) (+ y 1) (- w 2) (- h 2))
       (when (and numbered (not plain-unfocused))
         (let ((gutter-w (- (+ numbers-right (floor (theme:theme-field-padding-x theme) 2)) x 1)))
@@ -278,7 +285,7 @@ is when its selection shows."
                                 (fit-text context font (text-widgets:area-state-placeholder area)
                                           (max 1f0 (- w (- left x) (theme:theme-field-padding-x theme))))
                                 left (+ y pad ascent) (theme:theme-dim-text theme)))
-      (when (and focused (not (text-widgets:area-state-read-only area))
+      (when (and focused (text-widgets:editable-caret-shown area) (not (text-widgets:area-state-read-only area))
                  (not (core:text-state-selection-p state)) (plusp (length lines)))
         (let* ((caret (core:text-state-caret state))
                (row (text-widgets:area-line-of lines caret))
@@ -321,12 +328,16 @@ is when its selection shows."
               :for i :from 0
               :do (let ((left (+ x (svref lefts i)))
                         (width (svref widths i)))
-                    (core:context-push-text context list font option
-                                            (+ left (/ (- width (core:context-measure context font option)) 2f0))
-                                            (+ y (/ (- h (+ ascent 4f0)) 2f0) ascent)
-                                            (cond ((not enabled) disabled-fg)
-                                                  ((= i selected) selected-fg)
-                                                  (t normal-fg)))))))))
+                    (multiple-value-bind (dx dy)
+                        (style:style-text-shift (current-style) :segment
+                                                :state (if enabled :normal :disabled)
+                                                :selected (= i selected))
+                      (core:context-push-text context list font option
+                                              (+ left (/ (- width (core:context-measure context font option)) 2f0) dx)
+                                              (+ y (/ (- h (+ ascent 4f0)) 2f0) ascent dy)
+                                              (cond ((not enabled) disabled-fg)
+                                                    ((= i selected) selected-fg)
+                                                    (t normal-fg))))))))))
 
 (defun draw-tabs (box context list x y)
   (let* ((font (widgets:ui-font context box))
@@ -349,12 +360,16 @@ is when its selection shows."
               :for i :from 0
               :do (let ((left (+ x (svref lefts i)))
                         (width (svref widths i)))
-                    (core:context-push-text context list font option
-                                            (+ left (/ (- width (core:context-measure context font option)) 2f0))
-                                            (+ y (/ (- h (+ ascent 4f0)) 2f0) ascent)
-                                            (cond ((not enabled) disabled-fg)
-                                                  ((= i selected) selected-fg)
-                                                  (t normal-fg)))))))))
+                    (multiple-value-bind (dx dy)
+                        (style:style-text-shift (current-style) :tab
+                                                :state (if enabled :normal :disabled)
+                                                :selected (= i selected))
+                      (core:context-push-text context list font option
+                                              (+ left (/ (- width (core:context-measure context font option)) 2f0) dx)
+                                              (+ y (/ (- h (+ ascent 4f0)) 2f0) ascent dy)
+                                              (cond ((not enabled) disabled-fg)
+                                                    ((= i selected) selected-fg)
+                                                    (t normal-fg))))))))))
 
 (defun draw-radio-choice (box context list x y)
   (let* ((font (widgets:ui-font context box))
@@ -376,10 +391,12 @@ is when its selection shows."
                     (style:paint-radio-indicator style list left top size
                                                  :selected (= i selected) :state look
                                                  :focused focused :enabled enabled)
-                    (core:context-push-text context list font option (+ left size 6f0)
-                                            (+ row (/ (- h (+ ascent 4f0)) 2f0) ascent)
-                                            (if enabled (theme:theme-text theme:*theme*)
-                                                (theme:theme-dim-text theme:*theme*)))))))))
+                    (multiple-value-bind (dx dy)
+                        (style:style-text-shift style :radio :state look :selected (= i selected))
+                      (core:context-push-text context list font option (+ left size 6f0 dx)
+                                              (+ row (/ (- h (+ ascent 4f0)) 2f0) ascent dy)
+                                              (if enabled (theme:theme-text theme:*theme*)
+                                                  (theme:theme-dim-text theme:*theme*))))))))))
 
 (defun draw-choice (box context list x y)
   (case (box:box-main-align box)
@@ -408,11 +425,14 @@ is when its selection shows."
                                       tick-color))))))
     (multiple-value-bind (height ascent) (line-metrics context box)
       (declare (ignore height))
-      (core:context-push-text context list (widgets:ui-font context box) (box:box-text box)
-                              (+ x size 6f0)
-                              (+ y (/ (- (box:box-h box) (+ ascent 4f0)) 2f0) ascent)
-                              (if enabled (theme:theme-text theme:*theme*)
-                                  (theme:theme-dim-text theme:*theme*))))))
+      (multiple-value-bind (dx dy)
+          (style:style-text-shift (current-style) :checkbox :state (look-state box)
+                                  :selected (eql (box:box-n3 box) 1))
+        (core:context-push-text context list (widgets:ui-font context box) (box:box-text box)
+                                (+ x size 6f0 dx)
+                                (+ y (/ (- (box:box-h box) (+ ascent 4f0)) 2f0) ascent dy)
+                                (if enabled (theme:theme-text theme:*theme*)
+                                    (theme:theme-dim-text theme:*theme*)))))))
 
 (defun draw-switch (box context list x y)
   (let* ((w widgets:+switch-width+)
@@ -425,11 +445,14 @@ is when its selection shows."
                                   :state state :focused focused :enabled enabled))
     (multiple-value-bind (height ascent) (line-metrics context box)
       (declare (ignore height))
-      (core:context-push-text context list (widgets:ui-font context box) (box:box-text box)
-                              (+ x w 8f0)
-                              (+ y (/ (- (box:box-h box) (+ ascent 4f0)) 2f0) ascent)
-                              (if enabled (theme:theme-text theme:*theme*)
-                                  (theme:theme-dim-text theme:*theme*))))))
+      (multiple-value-bind (dx dy)
+          (style:style-text-shift (current-style) :switch :state (look-state box)
+                                  :selected (eql (box:box-n3 box) 1))
+        (core:context-push-text context list (widgets:ui-font context box) (box:box-text box)
+                                (+ x w 8f0 dx)
+                                (+ y (/ (- (box:box-h box) (+ ascent 4f0)) 2f0) ascent dy)
+                                (if enabled (theme:theme-text theme:*theme*)
+                                    (theme:theme-dim-text theme:*theme*)))))))
 
 (defun draw-dropdown-common (box context list x y variant double-arrow)
   (let* ((w (box:box-w box)) (h (box:box-h box))
@@ -441,15 +464,19 @@ is when its selection shows."
           (style:paint-dropdown-chrome (current-style) list x y w h
                                        :variant variant :state state :focused focused
                                        :enabled enabled :open open :double-arrow double-arrow)
-        (multiple-value-bind (width ascent descent) (core:context-measure context font (box:box-text box))
-          (declare (ignore width))
-          (core:context-push-text context list font
-                                  (fit-text context font (box:box-text box) text-max-w)
-                                  text-x
-                                  (if (eq variant :plain)
-                                      (+ y 2f0 ascent)
-                                      (+ y (/ (- h (+ ascent descent)) 2f0) ascent))
-                                  fg))))))
+        (multiple-value-bind (dx dy)
+            (style:style-text-shift (current-style) (box:box-kind box)
+                                    :variant variant :state state :open open)
+          (multiple-value-bind (width ascent descent) (core:context-measure context font (box:box-text box))
+            (declare (ignore width))
+            (core:context-push-text context list font
+                                    (fit-text context font (box:box-text box) text-max-w)
+                                    (+ text-x dx)
+                                    (+ (if (eq variant :plain)
+                                           (+ y 2f0 ascent)
+                                           (+ y (/ (- h (+ ascent descent)) 2f0) ascent))
+                                       dy)
+                                    fg)))))))
 
 (defun draw-dropdown (box context list x y)
   (let ((variant (cond ((eql (box:box-n2 box) 1f0) :field)
@@ -518,7 +545,8 @@ is when its selection shows."
       (declare (ignore height))
       (style:paint-field-chrome style list x y w h
                                 :focused (nth-value 1 (look-state box))
-                                :invalid nil :enabled (box:box-enabled box))
+                                :invalid nil :enabled (box:box-enabled box)
+                                :context :list-box)
       (core:push-clip list (+ x 1f0) (+ y 1f0) (max 0f0 (- w 2f0)) (max 0f0 (- h 2f0)))
       (loop :for item :in (nthcdr top items)
             :for index :from top
@@ -683,16 +711,19 @@ live box count."
         (:scrim
          (style:paint-scrim (current-style) list x y (box:box-w box) (box:box-h box)))
         (:divider
-         (let* ((color (or (box:box-color box) (theme:theme-field-border theme:*theme*)))
+         (let* ((border (theme:theme-field-border theme:*theme*))
+                (default (eql (or (box:box-color box) border) border))
+                (color (if default
+                           (style:style-divider-color (current-style) theme:*theme*)
+                           (box:box-color box)))
                 (dash (box:box-border-dash box))
                 (w (box:box-w box))
                 (h (box:box-h box))
                 (vertical (= (box:box-n3 box) 1))
-                (default-thin (and (null dash)
-                                   (eql (box:box-color box) (theme:theme-field-border theme:*theme*))
+                (default-thin (and (null dash) (eql (box:box-color box) border)
                                    (<= (box:box-n1 box) 1.5f0))))
            (if default-thin
-               (style:paint-divider (current-style) list x y w h :vertical vertical :color color)
+               (style:paint-divider (current-style) list x y w h :vertical vertical :color border)
                (multiple-value-bind (on step) (and dash (divider-dash dash))
                  (let ((length (if vertical h w)))
                    (if (or (null on) (> (/ length step) +most-divider-dashes+))
@@ -792,28 +823,41 @@ live box count."
                                            :border-width (box:box-border-width box)
                                            :border-dash (box:box-border-dash box)
                                            :shadows (box:box-shadows box))))
-         (paint-contents ui box context list x y))
+         (multiple-value-bind (dx dy) (contents-shift box)
+           (paint-contents ui box context list x y dx dy)))
         ((:column :row :padding :sized :center :stack :context-area :grid :surface :drag-source :split)
          (paint-contents ui box context list x y))))))
 
-(defun paint-contents (ui box context list x y)
-  "Draw what is in the container BOX, clipping only when it overflows a bounded size."
+(defun contents-shift (box)
+  "How far the style of BOX's theme moves what is in BOX as it is drawn (STYLE:STYLE-TEXT-SHIFT), right
+and down, as two values: 0 and 0 for all but a pressable."
+  (if (eq (box:box-kind box) :pressable)
+      (style:style-text-shift (style:find-style (theme:theme-style (box:box-theme box))) :pressable
+                              :state (look-state box)
+                              :selected (= (box:box-n3 box) 2)
+                              :color (box:box-color box))
+      (values 0f0 0f0)))
+
+(defun paint-contents (ui box context list x y &optional (dx 0f0) (dy 0f0))
+  "Draw what is in the container BOX, DX to the right and DY down from where it is, clipping only when
+it overflows a bounded size."
   (if (and (or (>= (box:box-max-w box) 0f0) (>= (box:box-max-h box) 0f0))
            (box:box-overflows box))
       (progn
         (core:push-clip list x y (box:box-w box) (box:box-h box))
-        (paint-children ui box context list x y)
+        (paint-children ui box context list (+ x dx) (+ y dy))
         (core:push-unclip list))
-      (paint-children ui box context list x y)))
+      (paint-children ui box context list (+ x dx) (+ y dy))))
 
 (defun focused-inside (box x y)
   (loop :for child :across (box:box-children box)
         :do (when (nth-value 1 (look-state child))
               (return-from focused-inside (values child x y)))
             (unless (member (box:box-kind child) '(:scroll :lazy-list))
-              (multiple-value-bind (found fx fy)
-                  (focused-inside child (+ x (box:box-x child)) (+ y (box:box-y child)))
-                (when found (return-from focused-inside (values found fx fy))))))
+              (multiple-value-bind (dx dy) (contents-shift child)
+                (multiple-value-bind (found fx fy)
+                    (focused-inside child (+ x (box:box-x child) dx) (+ y (box:box-y child) dy))
+                  (when found (return-from focused-inside (values found fx fy)))))))
   nil)
 
 (defun paint-ring-past-edges (ui box context list x y)

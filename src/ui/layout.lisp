@@ -100,6 +100,10 @@
                              min-h max-h)))
       (set-box box w h (children-overflow-p box w h)))))
 
+(defun style-metric (box metric)
+  "The METRIC (STYLE:STYLE-METRIC) of the style of BOX's theme."
+  (float (style:style-metric (style:find-style (theme:theme-style (box:box-theme box))) metric) 1f0))
+
 (defun layout-choice (box context min-w max-w min-h max-h)
   "Lay out a :choice box (horizontal, vertical, segmented, or tabs)."
   (declare (type single-float min-w max-w min-h max-h))
@@ -118,10 +122,14 @@
          (top 0f0)
          (widest 0f0)
          (font (widgets:ui-font context box))
-         ;; A segment is as tall as a button, its words a button's padding from its sides.
-         (height (if segmented
-                     (+ (line-height context box) (* 2 (theme:theme-button-padding-y theme:*theme*)))
-                     (max (theme:theme-control-height theme:*theme*) widgets:+dot-size+))))
+         ;; A segment is as tall as a button, its words a button's padding from its sides; a tab is as
+         ;; tall as the style says.
+         (height (case (box:box-main-align box)
+                   (:segmented
+                    (+ (line-height context box) (* 2 (theme:theme-button-padding-y theme:*theme*))))
+                   (:tabs
+                    (+ (line-height context box) (* 2 (style-metric box :tab-padding-y))))
+                   (t (max (theme:theme-control-height theme:*theme*) widgets:+dot-size+)))))
     (loop :for option :in options
           :for i :from 0
           :do (let ((width (if segmented
@@ -195,8 +203,7 @@
 (defun scroll-bar-room (box)
   "The room at the right of the scroll container BOX that its bar is drawn in, with the gap before it:
 what is inside is kept out of it while not all of it shows. The style of BOX's theme says how much."
-  (float (style:style-metric (style:find-style (theme:theme-style (box:box-theme box))) :scrollbar-room)
-         1f0))
+  (style-metric box :scrollbar-room))
 
 (defun layout-scroll (box context min-w max-w min-h max-h)
   "Lay out a :scroll container: an unbounded vertical column viewed through a scrollable window."
@@ -455,7 +462,8 @@ them in the boxes, and return the width and height."
                (set-box box
                         (core:constrain (if (plusp (box:box-pref-w box)) (box:box-pref-w box) (float width 1f0))
                                         min-w max-w)
-                        (core:constrain (+ (float (+ ascent descent) 1f0) 4f0) min-h max-h))
+                        (core:constrain (+ (float (+ ascent descent) 1f0) (style-metric box :plain-dropdown-room))
+                                        min-h max-h))
            (set-box box
                     (core:constrain (if (plusp (box:box-pref-w box))
                                         (box:box-pref-w box)

@@ -5,7 +5,9 @@
            #:make-aqua-gallery
            #:make-system-6-gallery
            #:make-genera-gallery
-           #:make-studio-gallery))
+           #:make-studio-gallery
+           #:make-almighty-gallery
+           #:make-almighty-lisp-gallery))
 
 (in-package #:almighty-bolt-examples/gallery)
 
@@ -78,7 +80,8 @@ given by PIXEL, a function of its x and y from 0 to 1."
        (bolt:label ,title :id :title :size 18)
        ,@body)))
 
-(defparameter +gallery-themes+ '("System" "Dark" "Light" "Aqua" "System 6" "Genera" "Studio" "Studio paper"))
+(defparameter +gallery-themes+ '("System" "Dark" "Light" "Aqua" "System 6" "Genera" "Studio" "Studio paper"
+                                   "Almighty" "Almighty Lisp"))
 
 (defun note (text id &key live)
   "A line in a dimmer colour, for what a widget returned. LIVE is as for a label."
@@ -131,18 +134,19 @@ given by PIXEL, a function of its x and y from 0 to 1."
                             (5 :genera)
                             (6 :studio)
                             (7 :studio-paper)
+                            (8 :almighty)
+                            (9 :almighty-lisp)
                             (t (bolt:appearance)))))
         (bolt:with-theme (active-theme)
           (bolt:stack (:id :gallery)
             (bolt:scroll (:id :page)
               (bolt:padding (:all 24)
                 (bolt:column (:gap 20)
-                  (bolt:row (:id :gallery-header :gap 16 :cross-align :center :fill t)
-                    (bolt:label "Widget gallery" :id :heading :size 28)
-                    (bolt:spacer)
-                    (multiple-value-bind (index changed)
-                        (bolt:choice +gallery-themes+ theme-choice :id :gallery-theme :style :segmented)
-                      (when changed (setf theme-choice index))))
+                  ;; The themes have a row of their own: beside the heading there is no room for them all.
+                  (bolt:label "Widget gallery" :id :heading :size 28)
+                  (multiple-value-bind (index changed)
+                      (bolt:choice +gallery-themes+ theme-choice :id :gallery-theme :style :segmented)
+                    (when changed (setf theme-choice index)))
                   (bolt:paragraph "Every widget and container of almighty-bolt, each with what it gives back under it, and how it is called: its arguments and options, with their defaults. Every widget needs its :id. The calls can be selected and copied. The page is a scroll container; turn the wheel to see the rest."
                                   :id :intro :color :dim-text)
 
@@ -439,10 +443,10 @@ given by PIXEL, a function of its x and y from 0 to 1."
                     (bolt:image +sunset+ :id :sunset-faded :opacity 0.4))
                   (bolt:row (:id :tools :gap 4)
                     (when (bolt:pressable (:id :play :all 6 :tooltip "Play")
-                            (bolt:image +play-icon+ :id :icon :tint :text :label "Play"))
+                            (bolt:image +play-icon+ :id :icon :tint :foreground :label "Play"))
                       (incf presses))
                     (when (bolt:pressable (:id :stop :all 6 :tooltip "Stop")
-                            (bolt:image +stop-icon+ :id :icon :tint :accent :label "Stop"))
+                            (bolt:image +stop-icon+ :id :icon :tint :foreground :label "Stop"))
                       (incf presses)))
                   (call "(bolt:image source &key id label tooltip width height tint (opacity 1) (flex 0))"
                         :image-call))
@@ -496,3 +500,11 @@ given by PIXEL, a function of its x and y from 0 to 1."
 (defun make-studio-gallery ()
   "The widget gallery starting in the studio's own look."
   (%make-gallery 6))
+
+(defun make-almighty-gallery ()
+  "The widget gallery starting in the glossy Almighty theme."
+  (%make-gallery 8))
+
+(defun make-almighty-lisp-gallery ()
+  "The widget gallery starting in the glossy Almighty theme in the colors of almighty-lisp."
+  (%make-gallery 9))

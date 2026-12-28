@@ -3,7 +3,27 @@
   (:local-nicknames (#:core #:almighty-bolt/internals)
                     (#:theme #:almighty-bolt/ui/theme)
                     (#:style #:almighty-bolt/ui/style))
-  (:export #:genera-style))
+  (:export #:genera-style
+           ;; What a style built on this one draws with.
+           #:+bar-width+
+           #:ink
+           #:paper
+           #:shade
+           #:extra-color
+           #:outline
+           #:field-border
+           #:invalid-stipple
+           #:draw-stipple-shadow
+           #:draw-groove
+           #:draw-track
+           #:draw-grip
+           #:draw-diamond
+           #:draw-diamond-shade
+           #:draw-triangle-down
+           #:draw-chosen-tab
+           #:draw-ruler
+           #:draw-split-lines
+           #:draw-split-grooves))
 
 (in-package #:almighty-bolt/ui/genera)
 
@@ -25,8 +45,18 @@
 (defun paper (&optional (theme theme:*theme*))
   (theme:theme-panel theme))
 
+(defun extra-color (key &optional fallback (theme theme:*theme*))
+  "The color THEME's :EXTRA has for KEY, or FALLBACK, which is what is drawn there if it has none. Ink and
+paper alone will not do for a theme whose words are light on the page and dark on what is pressed: such a
+theme names the colors that it wants otherwise. docs/reference.md lists the keys."
+  (getf (theme:theme-extra theme) key fallback))
+
+(defun outline ()
+  "The color of the outline of a track, of what is pressed or dragged, and of what floats."
+  (extra-color :line (ink)))
+
 (defun draw-stipple-shadow (canvas x y w h offset)
-  (core:push-pattern canvas :checkerboard (+ x offset) (+ y offset) w h 0f0 #x00000000 (ink)))
+  (core:push-pattern canvas :checkerboard (+ x offset) (+ y offset) w h 0f0 #x00000000 (outline)))
 
 (defun shade (alpha)
   (theme:with-alpha (ink) alpha))
@@ -47,12 +77,13 @@ white highlight shows on it."
 
 (defun draw-inner-shade (canvas x y w h)
   "The shade of its top and left edges on the floor of something sunk, inside its outline."
-  (loop :for (inset alpha) :in '((1f0 84) (2f0 34))
+  (loop :for (inset alpha key) :in '((1f0 84 :track-shade) (2f0 34 :track-shade-soft))
+        :for color := (extra-color key (shade alpha))
         :for across := (- w (* 2f0 inset))
         :for down := (- h (* 2f0 inset) 1f0)
         :when (and (plusp across) (plusp down))
-          :do (core:push-rect canvas (+ x inset) (+ y inset) across 1f0 (shade alpha))
-              (core:push-rect canvas (+ x inset) (+ y inset 1f0) 1f0 down (shade alpha))))
+          :do (core:push-rect canvas (+ x inset) (+ y inset) across 1f0 color)
+              (core:push-rect canvas (+ x inset) (+ y inset 1f0) 1f0 down color)))
 
 (defun draw-raised (canvas x y w h &key (fill (face)) hover (shadow 3))
   "A face of the colour FILL that stands up from the page, lit from the top left."
@@ -87,10 +118,11 @@ white highlight shows on it."
 
 (defun draw-groove (canvas x y w h &key vertical)
   "A line cut into a face: dark, with the light on its far side."
-  (core:push-rect canvas x y w h (shade 170))
-  (if vertical
-      (core:push-rect canvas (+ x w) y 1f0 h (paper))
-      (core:push-rect canvas x (+ y h) w 1f0 (paper))))
+  (core:push-rect canvas x y w h (extra-color :groove (shade 170)))
+  (let ((lit (extra-color :groove-lit (paper))))
+    (if vertical
+        (core:push-rect canvas (+ x w) y 1f0 h lit)
+        (core:push-rect canvas x (+ y h) w 1f0 lit))))
 
 (defun draw-diamond (canvas cx cy radius color filled)
   (let ((r (max 1 (round radius))))
@@ -103,6 +135,16 @@ white highlight shows on it."
                     (core:push-rect canvas (- cx span) row-y 1f0 1f0 color)
                     (when (plusp span)
                       (core:push-rect canvas (+ cx span) row-y 1f0 1f0 color)))))))
+
+(defun draw-diamond-shade (canvas cx cy radius)
+  "The shade of its two upper edges on the floor of a sunk diamond, inside its outline."
+  (loop :with r := (round (1- radius))
+        :for dy :from (- r) :below 0
+        :for span := (- r (abs dy))
+        :do (core:push-rect canvas (- cx span) (- (+ cy dy) 0.5f0) (1+ (* 2 span)) 1f0
+                            (if (< dy (- 2 r))
+                                (extra-color :diamond-shade (shade 70))
+                                (extra-color :diamond-shade-soft (shade 18))))))
 
 (defun draw-triangle-down (canvas cx cy color)
   (loop :for i :from 0 :below 4
@@ -117,9 +159,54 @@ white highlight shows on it."
 
 (defun draw-track (canvas x y w h)
   "The sunken track that something is dragged along."
-  (core:push-pattern canvas :checkerboard x y w h 0f0 (paper) (theme:mix-colors (paper) (ink) 0.35))
-  (core:push-rounded-stroke canvas x y w h 0f0 1f0 (ink))
+  (core:push-pattern canvas :checkerboard x y w h 0f0 (extra-color :track-fill (paper))
+                     (extra-color :track-stipple (theme:mix-colors (paper) (ink) 0.35)))
+  (core:push-rounded-stroke canvas x y w h 0f0 1f0 (outline))
   (draw-inner-shade canvas x y w h))
+
+(defun draw-ruler (canvas x y w h filled)
+  "The sunken track of a slider, H tall, FILLED points of it, over a ruler's ticks at the quarters."
+  (let ((ink (ink)))
+    (core:push-pattern canvas :checkerboard x y w h 0f0 (paper)
+                       (extra-color :slider-stipple (theme:mix-colors (paper) ink 0.25)))
+    (when (> filled 0f0)
+      (core:push-rect canvas x y filled h (theme:theme-thumb theme:*theme*)))
+    (core:push-rounded-stroke canvas x y w h 0f0 1f0 (outline))
+    (draw-inner-shade canvas x y w h)
+    (dotimes (i 5)
+      (core:push-rect canvas (+ x (* (max 0f0 (- w 1f0)) (/ i 4f0))) (+ y h 1f0)
+                      1f0 (if (evenp i) 5f0 3f0) ink))))
+
+(defun draw-chosen-tab (canvas x y w h)
+  "The chosen tab of a bar with a rule, which stands through the rule and opens into the page."
+  (let ((line (extra-color :secondary (ink))))
+    (core:push-rect canvas x y w h (paper))
+    (core:push-rect canvas x y w 3f0 line)
+    (core:push-rect canvas x y 1f0 h line)
+    (core:push-rect canvas (+ x w -1f0) y 1f0 h line)))
+
+(defun draw-split-lines (canvas x y w h &key vertical strong)
+  "The line between two panes, in the middle of X, Y, W by H: two hairlines, or a heavy one if STRONG."
+  (let ((ink (extra-color (if strong :secondary :rule) (ink)))
+        (cx (+ x (/ w 2f0))) (cy (+ y (/ h 2f0))))
+    (if vertical
+        (if strong
+            (core:push-rect canvas (- cx 1f0) y 2f0 h ink)
+            (progn
+              (core:push-rect canvas (- cx 1.5f0) y 1f0 h ink)
+              (core:push-rect canvas (+ cx 0.5f0) y 1f0 h ink)))
+        (if strong
+            (core:push-rect canvas x (- cy 1f0) w 2f0 ink)
+            (progn
+              (core:push-rect canvas x (- cy 1.5f0) w 1f0 ink)
+              (core:push-rect canvas x (+ cy 0.5f0) w 1f0 ink))))))
+
+(defun draw-split-grooves (canvas cx cy vertical)
+  "The grooves of a splitter's handle whose middle is CX, CY, along the way it goes."
+  (dolist (at '(-5f0 -1f0 3f0))
+    (if vertical
+        (draw-groove canvas (- cx 1f0) (+ cy at) 2f0 1f0)
+        (draw-groove canvas (+ cx at) (- cy 1f0) 1f0 2f0 :vertical t))))
 
 (defun draw-genera-scrollbar (style canvas x y h shown-fraction position-fraction state)
   "The bar of a scroll container, a lazy list or a list box: a raised thumb with a grip in a sunken
@@ -142,8 +229,8 @@ track, as a switch's knob is in its own; darker while it is held."
       (draw-track canvas x (+ y track-top) w track))
     (multiple-value-bind (top bar)
         (style:scrollbar-thumb style h shown-fraction position-fraction :menu)
-      (core:push-rect canvas x (+ y top) w bar (paper))
-      (core:push-rounded-stroke canvas x (+ y top) w bar 0f0 1f0 (ink)))))
+      (core:push-rect canvas x (+ y top) w bar (extra-color :face-light-top (paper)))
+      (core:push-rounded-stroke canvas x (+ y top) w bar 0f0 1f0 (outline)))))
 
 (style:define-style genera-style (style:default-style))
 
@@ -165,13 +252,13 @@ track, as a switch's knob is in its own; darker while it is held."
 (defmethod style:paint-background ((style genera-style) canvas width height theme)
   (declare (ignore style))
   (let* ((bg (theme:theme-background theme))
-         (dot (theme:mix-colors bg (theme:theme-text theme) 0.04)))
+         (dot (extra-color :page-stipple (theme:mix-colors bg (theme:theme-text theme) 0.04) theme)))
     (core:push-rect canvas 0 0 width height bg)
     (core:push-pattern canvas :checkerboard 0 0 width height 0 bg dot)))
 
 (defmethod style:paint-scrim ((style genera-style) canvas x y w h)
   (declare (ignore style))
-  (core:push-pattern canvas :checkerboard x y w h 0 #x00000070 #x00000000))
+  (core:push-pattern canvas :checkerboard x y w h 0 (theme:theme-scrim theme:*theme*) #x00000000))
 
 (defmethod style:paint-focus ((style genera-style) canvas x y w h &key radius)
   (declare (ignore style radius))
@@ -211,38 +298,53 @@ track, as a switch's knob is in its own; darker while it is held."
                 ((:hover :pressed) (draw-key canvas x y w h state :shadow 2))
                 (:normal
                  (core:push-rounded-stroke canvas (+ x 2f0) (+ y h -2f0) (max 0f0 (- w 4f0)) 1f0
-                                           0f0 1f0 (theme:theme-dim-text theme) 1f0 2f0)))))
+                                           0f0 1f0 (extra-color :rule (theme:theme-dim-text theme))
+                                           1f0 2f0)))))
     ;; Over the shadow.
     (when focused
       (style:paint-focus style canvas x y w h :radius 0f0))
     (if (eq state :disabled) (theme:theme-dim-text theme) (ink theme))))
 
-(defmethod style:paint-field-chrome ((style genera-style) canvas x y w h &key focused invalid (enabled t))
+(defun field-border (context invalid)
+  "The color of the frame of a field of CONTEXT, as PAINT-FIELD-CHROME is given it."
+  (let ((border (theme:theme-field-border theme:*theme*)))
+    (cond (invalid (extra-color :field-invalid-border border))
+          ((eq context :code-view) (extra-color :secondary border))
+          (t border))))
+
+(defun invalid-stipple (fill enabled)
+  "The color that is stippled over FILL in a field that is refused."
+  (let ((stipple (theme:mix-colors fill (ink) 0.12)))
+    (if enabled (extra-color :field-invalid-stipple stipple) stipple)))
+
+(defmethod style:paint-field-chrome ((style genera-style) canvas x y w h &key focused invalid (enabled t) context)
   (let* ((theme theme:*theme*)
+         (border (field-border context invalid))
          (fill (cond ((not enabled) (theme:theme-field-disabled theme))
                      (invalid (theme:theme-field-invalid theme))
                      (t (theme:theme-field-fill theme)))))
     (when focused
       (style:paint-focus style canvas x y w h :radius 0f0))
     (if invalid
-        (core:push-pattern canvas :checkerboard x y w h 0f0 fill (theme:mix-colors fill (ink theme) 0.12))
+        (core:push-pattern canvas :checkerboard x y w h 0f0 fill (invalid-stipple fill enabled))
         (core:push-rect canvas x y w h fill))
     (cond ((not enabled)
            (core:push-rounded-stroke canvas x y w h 0f0 1f0 (theme:theme-button-disabled theme) 2f0 2f0))
           ((or focused invalid)
-           (core:push-rounded-stroke canvas x y w h 0f0 2f0 (theme:theme-field-border theme))
+           (core:push-rounded-stroke canvas x y w h 0f0 2f0 border)
            (when focused
-             (core:push-rect canvas x y 2f0 h (theme:theme-field-border theme))))
+             (core:push-rect canvas x y 2f0 h border)))
           (t
-           (core:push-rounded-stroke canvas x y w h 0f0 1f0 (theme:theme-field-border theme))))))
+           (core:push-rounded-stroke canvas x y w h 0f0 1f0 border)))))
 
 (defmethod style:paint-gutter-chrome ((style genera-style) canvas x y width height)
   (declare (ignore style))
-  (let ((theme theme:*theme*)
-        (rule-x (+ x width)))
+  (let* ((theme theme:*theme*)
+         (rule (extra-color :secondary (theme:theme-field-border theme)))
+         (rule-x (+ x width)))
     (core:push-rect canvas x y width height (theme:theme-background theme))
-    (core:push-rect canvas (- rule-x 2f0) y 1f0 height (theme:theme-field-border theme))
-    (core:push-rect canvas rule-x y 1f0 height (theme:theme-field-border theme))))
+    (core:push-rect canvas (- rule-x 2f0) y 1f0 height rule)
+    (core:push-rect canvas rule-x y 1f0 height rule)))
 
 (defmethod style:paint-slider ((style genera-style) canvas x y w h &key (value 0f0) (variant :bar) (state :normal) focused (enabled t))
   (let* ((theme theme:*theme*)
@@ -262,18 +364,7 @@ track, as a switch's knob is in its own; darker while it is held."
          (when focused
            (style:paint-focus style canvas tx ty bar tall :radius 0f0))))
       (t
-       (let ((track-top (- middle 4f0))
-             (track-h 5f0))
-         (core:push-pattern canvas :checkerboard x track-top w track-h 0f0
-                            (paper theme) (theme:mix-colors (paper theme) fg 0.25))
-         (when (> (- thumb-x x) 0f0)
-           (core:push-rect canvas x track-top (- thumb-x x) track-h (theme:theme-thumb theme)))
-         (core:push-rounded-stroke canvas x track-top w track-h 0f0 1f0 fg)
-         (draw-inner-shade canvas x track-top w track-h)
-         (dotimes (i 5)
-           (let* ((tx (+ x (* (max 0f0 (- w 1f0)) (/ i 4f0))))
-                  (th (if (or (zerop i) (= i 2) (= i 4)) 5f0 3f0)))
-             (core:push-rect canvas tx (+ track-top track-h 1f0) 1f0 th fg))))
+       (draw-ruler canvas x (- middle 4f0) w 5f0 (- thumb-x x))
        (let* ((tw 12f0) (th 18f0)
               (tx (- thumb-x (/ tw 2f0)))
               (ty (- middle (/ th 2f0) 1.5f0)))
@@ -292,11 +383,13 @@ track, as a switch's knob is in its own; darker while it is held."
   (let* ((filled (* w value))
          (theme theme:*theme*)
          (fg (ink theme))
-         (bg (paper theme)))
-    (core:push-pattern canvas :checkerboard x y w h 0f0 bg (theme:mix-colors bg fg 0.16))
-    (core:push-rounded-stroke canvas x y w h 0f0 1f0 fg)
+         (bg (paper theme))
+         (line (outline)))
+    (core:push-pattern canvas :checkerboard x y w h 0f0 bg
+                       (extra-color :progress-stipple (theme:mix-colors bg fg 0.16)))
+    (core:push-rounded-stroke canvas x y w h 0f0 1f0 line)
     (core:push-rounded-stroke canvas (+ x 2f0) (+ y 2f0) (max 0f0 (- w 4f0)) (max 0f0 (- h 4f0))
-                              0f0 1f0 fg)
+                              0f0 1f0 line)
     (when (> filled 0f0)
       (core:push-rect canvas (+ x 3f0) (+ y 3f0)
                       (max 0f0 (min (- w 6f0) (- filled 3f0)))
@@ -341,10 +434,7 @@ track, as a switch's knob is in its own; darker while it is held."
            (when chosen
              (draw-sunken canvas left y width h)))
           (chosen
-           (core:push-rect canvas left y width h bg)
-           (core:push-rect canvas left y width 3f0 fg)
-           (core:push-rect canvas left y 1f0 h fg)
-           (core:push-rect canvas (+ left width -1f0) y 1f0 h fg))
+           (draw-chosen-tab canvas left y width h))
           (t
            (core:push-rounded-gradient canvas left (+ y 2f0) width (max 0f0 (- h 4f0)) 0f0
                                        (face 0.06) (face 0.24))
@@ -363,12 +453,7 @@ track, as a switch's knob is in its own; darker while it is held."
     (when (and focused selected)
       (style:paint-focus style canvas x y size size :radius 0f0))
     (draw-diamond canvas cx cy (1- radius) (paper theme) t)
-    ;; The shade of its two upper edges.
-    (loop :with r := (round (- radius 2f0))
-          :for dy :from (- r) :below 0
-          :for span := (- r (abs dy))
-          :do (core:push-rect canvas (- cx span) (- (+ cy dy) 0.5f0) (1+ (* 2 span)) 1f0
-                              (shade (if (< dy (- 2 r)) 70 18))))
+    (draw-diamond-shade canvas cx cy (1- radius))
     (draw-diamond canvas cx cy (if (and selected (eq state :pressed)) (- radius 2f0) (1- radius)) fg nil)
     (when selected
       (draw-diamond canvas cx cy (max 2f0 (- radius 4f0)) fg t))))
@@ -491,8 +576,8 @@ track, as a switch's knob is in its own; darker while it is held."
   (let ((theme theme:*theme*))
     (draw-stipple-shadow canvas x y w h 2f0)
     (core:push-rect canvas x y w h (theme:theme-tooltip theme))
-    (core:push-rounded-stroke canvas x y w h 0f0 1f0 (ink theme))
-    (core:push-rect canvas x y 2f0 h (ink theme))
+    (core:push-rounded-stroke canvas x y w h 0f0 1f0 (outline))
+    (core:push-rect canvas x y 2f0 h (extra-color :secondary (ink theme)))
     (theme:theme-tooltip-text theme)))
 
 (defmethod style:paint-toast-chrome ((style genera-style) canvas x y w h)
@@ -511,7 +596,7 @@ track, as a switch's knob is in its own; darker while it is held."
          (radius (/ (- size dot) 2f0))
          (cx (+ x (/ w 2f0)))
          (cy (+ y (/ h 2f0)))
-         (fg (ink)))
+         (fg (extra-color :secondary (ink))))
     (dotimes (i steps)
       (let* ((angle (* 2 pi (/ i steps)))
              (behind (mod (- step i) steps))
@@ -524,28 +609,14 @@ track, as a switch's knob is in its own; darker while it is held."
   (declare (ignore style))
   (let* ((strong (or focused (member state '(:hover :pressed))))
          (cx (+ x (/ w 2f0)))
-         (cy (+ y (/ h 2f0)))
-         (fg (ink)))
-    (if vertical
-        (if strong
-            (core:push-rect canvas (- cx 1f0) y 2f0 h fg)
-            (progn
-              (core:push-rect canvas (- cx 1.5f0) y 1f0 h fg)
-              (core:push-rect canvas (+ cx 0.5f0) y 1f0 h fg)))
-        (if strong
-            (core:push-rect canvas x (- cy 1f0) w 2f0 fg)
-            (progn
-              (core:push-rect canvas x (- cy 1.5f0) w 1f0 fg)
-              (core:push-rect canvas x (+ cy 0.5f0) w 1f0 fg))))
+         (cy (+ y (/ h 2f0))))
+    (draw-split-lines canvas x y w h :vertical vertical :strong strong)
     ;; The handle to take it by, with grooves along the way it goes.
     (multiple-value-bind (across down) (if vertical (values 6f0 24f0) (values 24f0 6f0))
       (when (and (<= across w) (<= down h))
         (draw-raised canvas (- cx (/ across 2f0)) (- cy (/ down 2f0)) across down
                      :hover strong :shadow 1)
-        (dolist (at '(-5f0 -1f0 3f0))
-          (if vertical
-              (draw-groove canvas (- cx 1f0) (+ cy at) 2f0 1f0)
-              (draw-groove canvas (+ cx at) (- cy 1f0) 1f0 2f0 :vertical t)))))))
+        (draw-split-grooves canvas cx cy vertical)))))
 
 (defmethod style:paint-panel-chrome ((style genera-style) canvas x y w h &key radius color border-color (border-width 0f0) border-dash shadows)
   ;; Every corner is square, whatever radius the panel asks for.
@@ -563,7 +634,7 @@ track, as a switch's knob is in its own; darker while it is held."
            (style:paint-box-border canvas x y w h 0f0 border-color border-width border-dash)
            (progn
              (core:push-rounded-stroke canvas x y w h 0f0 1f0 (theme:theme-field-border theme))
-             (core:push-rect canvas x y w 2f0 (ink theme))))))))
+             (core:push-rect canvas x y w 2f0 (extra-color :rule (ink theme)))))))))
 
 (defmethod style:paint-pressable-chrome ((style genera-style) canvas x y w h &key radius color selected selected-color button-like
                                            (state :normal) focused (enabled t)
@@ -593,12 +664,11 @@ track, as a switch's knob is in its own; darker while it is held."
 
 (defmethod style:paint-popover-chrome ((style genera-style) canvas x y w h)
   (declare (ignore style))
-  (let ((fg (ink)) (bg (paper)))
-    (draw-stipple-shadow canvas x y w h 3f0)
-    (core:push-rect canvas x y w h bg)
-    (core:push-rounded-stroke canvas x y w h 0f0 1f0 fg)
-    (core:push-rounded-stroke canvas (+ x 2f0) (+ y 2f0) (max 0f0 (- w 4f0)) (max 0f0 (- h 4f0))
-                              0f0 1f0 fg)))
+  (draw-stipple-shadow canvas x y w h 3f0)
+  (core:push-rect canvas x y w h (paper))
+  (core:push-rounded-stroke canvas x y w h 0f0 1f0 (outline))
+  (core:push-rounded-stroke canvas (+ x 2f0) (+ y 2f0) (max 0f0 (- w 4f0)) (max 0f0 (- h 4f0))
+                            0f0 1f0 (extra-color :rule (ink))))
 
 (defmethod style:paint-dialog-chrome ((style genera-style) canvas x y w h)
   (declare (ignore style))
@@ -612,7 +682,13 @@ track, as a switch's knob is in its own; darker while it is held."
 
 (defmethod style:paint-divider ((style genera-style) canvas x y w h &key vertical color)
   (declare (ignore style vertical))
-  (core:push-rect canvas x y w h (or color (ink))))
+  (core:push-rect canvas x y w h
+                  (cond ((null color) (extra-color :rule (ink)))
+                        ((= color (theme:theme-field-border theme:*theme*)) (extra-color :rule color))
+                        (t color))))
+
+(defmethod style:style-divider-color ((style genera-style) theme)
+  (extra-color :rule (call-next-method) theme))
 
 (defmethod style:paint-tree-focus ((style genera-style) canvas x y w h)
   (style:paint-focus style canvas x y w h :radius 0f0))

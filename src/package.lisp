@@ -268,6 +268,8 @@
                 #:with-phase
                 #:context-now-ns
                 #:request-frame
+                #:request-frame-at
+                #:context-frame-at
                 #:take-frame-request
                 #:deliver-event
                 #:no-text-support
@@ -606,6 +608,8 @@
            #:with-phase
            #:context-now-ns
            #:request-frame
+           #:request-frame-at
+           #:context-frame-at
            #:take-frame-request
            #:deliver-event
            #:no-text-support

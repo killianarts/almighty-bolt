@@ -43,8 +43,8 @@ Links to reference documentation: [`symbol`](../reference/page.md#symbol).
 #### Rendering
 
 - Themes support a new `:style` setting (`+widget-styles+`: `:default`, `:aqua`, `:system-6`,
-  `:genera`, or `:studio`, read with `theme-style`), including built-in `:aqua`, `:system-6`,
-  `:genera`, `:studio`, and `:studio-paper` themes. `:aqua` renders every built-in widget in a
+  `:genera`, `:almighty`, or `:studio`, read with `theme-style`), including built-in `:aqua`, `:system-6`,
+  `:genera`, `:almighty`, `:studio`, and `:studio-paper` themes. `:aqua` renders every built-in widget in a
   classic Mac OS X Aqua look (pinstripes, glossy gel capsules, pearl buttons, blue-capped pop-up buttons, sunken wells with blue focus
   halos, diagonal-band progress bars, zebra-striped list boxes, and Aqua scrollbars). `:system-6`
   renders them in classic Macintosh System 6 1-bit QuickDraw style (checkerboard stipples, hard
@@ -54,17 +54,29 @@ Links to reference documentation: [`symbol`](../reference/page.md#symbol).
   on everything, light and shaded faces on whatever can be pressed or dragged, which stand over a
   shadow and sink when pressed, double-hairline frames round menus and dialogs, corner L-bracket focus indicators, diamond radio buttons,
   inset-square checkboxes, hollow block cursors, wide scrollbars with a gripped thumb, shade at an
-  edge that what scrolls goes on past, and Times/Courier typography). `:studio` draws them as the studio draws its own
+  edge that what scrolls goes on past, and Times/Courier typography).
+  `:almighty` is `:genera` with light, glossy, square faces on whatever can be pressed or dragged: a button looks raised or pressed by its light and shade alone, with no shadow
+  on the page, and its words go down with it; menus and the chosen row of a menu are glossy too, and
+  text fields are flat, with a shade inside their top and left edges, and a plain bar for a caret;
+  what has the keyboard has one thin line round it. It takes a color:
+  `(define-theme :my-almighty (:base :almighty) :accent "#1f6fd0")` has blue primary buttons, chosen
+  rows, ticks and switches. `:almighty-lisp` is the same style in the colors of almighty-lisp: a blue page,
+  navy fields, pale blue faces with navy words, yellow for what is primary or chosen, and cyan for what is
+  under the pointer, held or has the keyboard. It has colors that cannot be worked out from a theme's
+  `:text` and `:panel`, and names them in its `:extra`; your own themes in this style
+  [can too](../reference.md#the-extra-colors-of-almighty). They are not worked out from the seeds, so a theme
+  based on `:almighty-lisp` that changes `:accent` must also change the face colors. `:studio` draws them as the studio draws its own
   (hairline edges, small corners, inverted selections, line sliders, underlined tabs, and
   red-edged invalid fields), dark in the `:studio` theme and light in `:studio-paper`.
   [`push-rounded-gradient`](../reference.md#canvas) draws vertical rounded-rectangle gradients on
   both Metal and Direct3D 11.
 - A pure-CLOS Look-and-Feel Styling Protocol (`define-style`, `register-style`, `find-style`,
   `style-names`, `invalidate-styles`, `style-metric`, `with-alpha`, built-in classes
-  `default-style` / `aqua-style` / `system-6-style` / `genera-style` / `studio-style`, and the
+  `default-style` / `aqua-style` / `system-6-style` / `genera-style` / `almighty-style` /
+  `studio-style`, and the
   `paint-*` chrome generic functions taking `canvas`) separates invariant widget mechanics in
-  `paint.lisp` from visual chrome methods. `:default`, `:aqua`, `:system-6`, `:genera`, and
-  `:studio` all run on it, and every hook uses `style-generic-function`, so plain `defmethod`
+  `paint.lisp` from visual chrome methods. `:default`, `:aqua`, `:system-6`, `:genera`,
+  `:almighty`, and `:studio` all run on it, and every hook uses `style-generic-function`, so plain `defmethod`
   edits invalidate cached frames and repaint open windows automatically.
 - The scrollbar of a [`scroll`, a `lazy-list`](../reference.md#containers) and a `list-box` can be
   dragged by its thumb, in every style, and a press on its track moves by a windowful. The bar of a
@@ -72,9 +84,22 @@ Links to reference documentation: [`symbol`](../reference/page.md#symbol).
   be with `style-scrollbar-track`, and draws it where `scrollbar-thumb` says; one whose bar is wide
   gives the `:scrollbar-room` it needs from `style-metric`; and `paint-scroll-edges` draws what says
   that there is more past an edge.
+- The caret blinks, in every style, wherever text is typed. It stays while you type or move it. A window
+  with a caret in it draws about two frames a second for that, and rests between them.
+- A style can move the words of what is pressed: `style-text-shift` says how far the words of a button,
+  its icon, the words of a dropdown, a menu button, a segment, a tab, a check box, a radio or a switch,
+  or what is in a pressable, are drawn from where they would be. The layout, what a press finds and what a screen reader reads stay where
+  they were. `style-metric` also has the heights of a tab (`:tab-padding-y`) and of a plain dropdown
+  (`:plain-dropdown-room`), and `paint-field-chrome` is told what it is drawing (`:context`), so that a
+  list box or a code view can look different from a text field. A style that says nothing about these is drawn as
+  it was.
 - A style whose buttons are not the theme's `:button` colour gives the colour of the words on them, in
   a [`pressable`](../reference.md#containers) that looks like a button or is a toggle that is on, with
-  `style-button-text`.
+  `style-button-text`, and in any other pressable with `style-pressable-text`, for a style whose faces
+  are light on a dark page. `style-divider-color` is the color of a dashed or a thick divider that is given
+  none.
+- [`image`](../reference.md#widgets) takes `:tint :foreground`, the color that a label beside it would have:
+  an icon in a `pressable` can then be read wherever the words can.
 - Unified procedural fill pattern primitive `push-pattern` (`+fill-patterns+`: `:pinstripe`,
   `:diagonal-stripe`, `:checkerboard`, `:dots`, and `:crosshatch`) on both Metal and Direct3D 11,
   9-slice scalable image chrome (`make-nine-slice`, `nine-slice-p`, `push-nine-slice`,

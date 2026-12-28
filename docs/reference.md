@@ -38,7 +38,8 @@ is made (a letter, an accent made with a dead key, a character chosen in the
 Character Viewer), and what Japanese, Chinese or Korean composes is shown at the
 caret, underlined, until it is committed. Only committed text is the app's: the
 value the field returns, and what VoiceOver and the machine interface read.
-Committed text is undone as one edit. A replay script records them as its
+Committed text is undone as one edit. The caret blinks, and shows for as long
+as it moves or the text changes; between the two halves of a blink the window is idle. A replay script records them as its
 `:text` and `:composition` events. On Windows the input method's candidates open
 under the caret, and it is the window's only while something takes text, so an
 input method that is on never takes a key meant for a button or a shortcut.
@@ -99,7 +100,9 @@ copies made ahead, so one drawn at much less than half its size shimmers. With
 `:tint`, a colour or a theme's name for one, it is an icon: its own colours are
 not used, and the tint covers it as much as its alpha does, so
 `(bolt:image +play+ :id :play :tint :text :label "Play")` follows the theme.
-Without, it is drawn as it is, `:opacity` opaque. A screen reader reads an image
+With `:tint :foreground` it is in the color that a label beside it would have,
+which in a `pressable` is the one that can be read on what is drawn there.
+Without a tint, it is drawn as it is, `:opacity` opaque. A screen reader reads an image
 by its `:label`; one without is taken to be decoration and not read, and a
 `pressable` that holds only a labelled icon is called by the label. An image of
 more than 2048 pixels a side cannot be drawn yet (`image-too-large`).
@@ -795,13 +798,20 @@ The settings (`+theme-settings+`):
   whatever can be pressed or dragged, which stand over a shadow and sink when
   pressed, double-hairline frames round menus and dialogs, corner L-bracket focus indicators, diamond radio buttons,
   inset-square checkboxes, hollow block cursors, wide scrollbars with a
-  gripped thumb, and shade at an edge that what scrolls goes on past; or `:studio`, the look of the
-  library's own studio, with hairline edges, small corners, what is chosen
+  gripped thumb, and shade at an edge that what scrolls goes on past; `:almighty`, Genera with light,
+  glossy, square faces on whatever can be pressed or dragged, raised and pressed by their light and
+  shade alone, with no shadow on the page, glossy menus to match, flat text fields with a shade inside them, a plain bar for a
+  caret, and one thin line round what has the keyboard. In a theme made from it, a `:button` color that is not a
+  gray (`:accent` sets it) is drawn as it is on primary buttons, the chosen row of a menu, ticks, the marks
+  in check boxes and radio buttons, and switches that are on; the theme `:almighty-lisp` is this style on
+  a blue page, with navy fields and pale blue faces, yellow for what is primary or chosen and cyan for
+  what is live, see [the extra colors](#the-extra-colors-of-almighty); or `:studio`,
+  the look of the library's own studio, with hairline edges, small corners, what is chosen
   turned the other way round, sliders that are a line with an upright bar,
   tabs that are words over a line, chevrons, an edge in `:field-invalid` round
   what is wrong, and soft shadows only under what floats). Read with
   `(theme-style theme)`. The library ships built-in `:aqua`, `:system-6`,
-  `:genera`, `:studio` (dark) and `:studio-paper` (light) themes alongside
+  `:genera`, `:almighty`, `:almighty-lisp`, `:studio` (dark) and `:studio-paper` (light) themes alongside
   `:dark` and `:light`. Declarative chrome tokens let `:default` vary with
   zero code: `:border-width` (`0` to `8`, default `1`), `:shadow-style`
   (`+shadow-styles+`: `:none`, `:soft`, `:hard`, or `:stipple`), `:focus-style`
@@ -810,7 +820,7 @@ The settings (`+theme-settings+`):
   `:surface-pattern` (`+surface-patterns+`: `:solid`, `:pinstripe`,
   `:checkerboard`, `:dots`, or `:crosshatch`).
 - Custom styles are plain CLOS classes inheriting from `default-style`,
-  `aqua-style`, `system-6-style`, `genera-style`, or `studio-style`. Declare
+  `aqua-style`, `system-6-style`, `genera-style`, `almighty-style`, or `studio-style`. Declare
   one with `(define-style my-look (genera-style))` and customize any chrome
   hook with a normal `(defmethod paint-... ((style my-look) canvas ...) ...)`;
   every hook is a `style-generic-function`, so adding or redefining a method
@@ -826,15 +836,28 @@ The settings (`+theme-settings+`):
   `paint-splitter`, `paint-panel-chrome`, `paint-pressable-chrome`,
   `paint-popover-chrome`, `paint-dialog-chrome`, `paint-scrim`,
   `paint-divider`, `paint-tree-focus`, `paint-tree-row`, `style-metric`,
-  `style-scrollbar-inset`, and `style-scrollbar-track`. A bar is dragged where
+  `style-text-shift`, `style-scrollbar-inset`, and `style-scrollbar-track`. A bar is dragged where
   it is drawn: `style-scrollbar-track` returns where the track begins, how long
   it is and the least height of the thumb, `(scrollbar-thumb style h
   shown-fraction position-fraction context)` returns the thumb's top and height
   from it, `style-scrollbar-inset` is how far in from the right edge a press is
   the bar's, and the `:scrollbar-room` of `style-metric` is the width kept for
-  the bar beside what scrolls. `style-button-text` is the colour of the words,
+  the bar beside what scrolls. Two more metrics are heights: `:tab-padding-y`, the room above and
+  below the words of a tab (a button's, unless the style says otherwise), and `:plain-dropdown-room`,
+  how much taller a plain dropdown is than its words (4 points). `(style-text-shift style widget
+  &key variant state selected open color)` returns how far right and down the words of a `:button`,
+  its icon (`:button-icon`), the words of a `:dropdown`, a `:menu-button`, a `:segment`, a `:tab`, a
+  `:checkbox`, a `:radio` or a `:switch`, or all that is in a `:pressable`, are drawn from where they would be, so that they can go down with a face that is
+  pressed; it moves the drawing only, not the layout, what a press finds or what a screen reader is
+  told, and is 0 and 0 in the default style. A method of `paint-field-chrome` may take `:context`,
+  which is `:text-field`, `:combo-box`, `:text-area`, `:code-view` or `:list-box`. `style-button-text` is the colour of the words,
   given none of their own, in a pressable that looks like a button or is a toggle
-  that is on. Style helpers `register-style`, `find-style`,
+  that is on. `(style-pressable-text style theme outside &key color selected enabled)` is that of the words in
+  any other: a plain one, one of the app's own `color`, or, with `selected`, a toggle that is on and has
+  that color as its `:selected-color`. It returns `outside`, the color of words around the pressable
+  (`nil` for the theme's text), unless the style says otherwise, as one whose faces are light on a dark page must.
+  `(style-divider-color style theme)` is the color of a divider that is given none and is dashed or thicker
+  than a hairline (`paint-divider` draws a plain one). Style helpers `register-style`, `find-style`,
   `style-names`, `invalidate-styles`, `with-alpha`, `paint-box-shadows`,
   `paint-box-border`, `push-pattern` (`+fill-patterns+`), `make-nine-slice`,
   `nine-slice-p`, `push-nine-slice`, and `context-push-nine-slice` are exported
@@ -876,6 +899,51 @@ from any theme there is, and writes its `define-theme` form. `(contrast-ratio a 
 colours (text is easy to read at 4.5 or more), `(mix-colors a b fraction)` a
 colour between two, `(parse-color designator)` a packed colour, `(unpack-color color)` returns its four `0..255` channel values, and `(color-hex
 color)` its `"#rrggbb"`.
+
+### The extra colors of Almighty
+
+The `:almighty` style works out its lines, light, shade and faces from a theme's `:text` and `:panel`, and
+so does `:genera`. That suits a theme whose words are the same color everywhere. One with light words on a dark
+page and dark words on light faces has to name some colors itself, in its `:extra`. `:almighty-lisp` names
+all of these; a theme that leaves one out has the color that is worked out:
+
+- `:face-text`, words and marks on whatever can be pressed. With it, words on the page stay `:text`, words
+  that are not enabled are `:dim-text`, and what is in a pressable of the app's own color is in whichever of
+  `:text` and `:face-text` reads better there. A checked box is yellow, or whatever a primary button is.
+- `:line`, the outline of faces, tracks and what floats, and the stipple of shadows; `:rule`, dividers,
+  splitters and the heads of panels and dialogs; `:secondary`, what is live: the rule of tabs, a slider's
+  value on a line, a spinner, the frame of a code view, a splitter in hand, the bar of a tooltip.
+- `:light` and `:light-disabled`, the light on a face; `:shade`, its foot, and `:shade-warm`, the same on
+  primary and chosen faces; `:well-shade`, inside a field; `:groove` and `:groove-lit`; `:track-shade` and
+  `:track-shade-soft`; `:diamond-shade` and `:diamond-shade-soft`. The alpha of a groove's, a track's or a
+  diamond's is used as it is; of the others there is as much as the style has there.
+- The faces, each a `-top` and a `-foot`: `:face-light`, `:face-primary` and `:face-ink` (what is chosen, as a
+  tick's box or the row of a menu), and the same with `-hover`, `-pressed` or `-disabled`
+  (`:face-light-hover-top`; `:face-ink` has no `-hover`), `:face-held` (a thumb or a knob that is being
+  dragged) and `:menu`.
+- The diamonds of radio buttons, `:diamond`, `:diamond-chosen`, `:diamond-pressed` and `:diamond-disabled`,
+  each a `-top`, `-upper`, `-lower` and `-foot`: the ends of its upper half and of its lower.
+- The checkerboards: `:page-stipple` over `:background`, `:slider-stipple` and `:progress-stipple` over
+  `:panel`, `:track-stipple` over `:track-fill`, and `:field-invalid-stipple` over `:field-invalid`, with
+  `:field-invalid-border` round it.
+
+The extras are not worked out from the seeds. A theme based on `:almighty-lisp` that changes `:accent` must
+change the face colors too, or its buttons stay yellow:
+
+```lisp
+(bolt:define-theme :my-lisp (:base :almighty-lisp)
+  :accent "#ff9f6b"
+  :extra '(:face-primary-top "#ffb48a" :face-primary-foot "#f98f58"
+           :face-primary-hover-top "#ffc6a5" :face-primary-hover-foot "#ffa678"
+           :face-primary-pressed-top "#dd7d48" :face-primary-pressed-foot "#ea8c58"
+           :face-ink-top "#ff9f6b" :face-ink-foot "#ee8a55"
+           :face-ink-pressed-top "#d67844" :face-ink-pressed-foot "#e48853"
+           :diamond-chosen-top "#ffd9c4" :diamond-chosen-upper "#ffc9ad"
+           :diamond-chosen-lower "#ff9f6b" :diamond-chosen-foot "#ee8a55"
+           :diamond-pressed-top "#d67844" :diamond-pressed-upper "#dc7f4b"
+           :diamond-pressed-lower "#ec9a70" :diamond-pressed-foot "#f2a57d"
+           :rule "#ff9f6b"))
+```
 
 ## Time
 

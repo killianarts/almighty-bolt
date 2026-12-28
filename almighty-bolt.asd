@@ -157,6 +157,7 @@
                  (:file "aqua")
                  (:file "system-6")
                  (:file "genera")
+                 (:file "almighty")
                  (:file "studio")
                  (:file "paint")
                  (:file "immediate")

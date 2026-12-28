@@ -33,6 +33,7 @@
            #:area-gutter
            #:editable-marked-selection
            #:editable-marked-selection-length
+           #:editable-caret-shown
            #:shown-text-state
            #:marked-range))
 
@@ -107,13 +108,41 @@ made spaces if SINGLE-LINE and line feeds if not."
   ;; clause it is converting) starts at MARKED-SELECTION and is MARKED-SELECTION-LENGTH long.
   (marked nil :type (or null string))
   (marked-selection 0 :type fixnum)
-  (marked-selection-length 0 :type fixnum))
+  (marked-selection-length 0 :type fixnum)
+  ;; Whether the caret is in the half of its blink that shows it, the time the blink started, and the
+  ;; text and the caret it started with (see BLINK-CARET); NIL while it has no caret to show.
+  (caret-shown t :type boolean)
+  (blink-start 0 :type (unsigned-byte 62))
+  (blink-text nil)
+  (blink-caret 0 :type fixnum))
 
 (defun forget-edits (editable)
   (setf (editable-undo editable) '()
         (editable-redo editable) '()
         (editable-run editable) nil
         (editable-marked editable) nil))
+
+;;; --- the caret's blink ---
+
+(defconstant +blink-ns+ 530000000 "How long a caret shows, and then does not, as it blinks.")
+
+(defun blink-caret (ui editable state)
+  "Say whether the caret of EDITABLE, which has the keyboard and is shown as STATE, shows in this frame,
+and ask for a frame when that changes. It shows from when it comes and from each time it moves or the
+text changes, so that it is not out of sight while someone types; and then goes and comes back. STATE is
+NIL for an editable that has no caret to show."
+  (let ((text (and state (not (core:text-state-selection-p state)) (core:text-state-string state)))
+        (caret (if state (core:text-state-caret state) 0))
+        (now (core:now-ns)))
+    (unless (and text (eq text (editable-blink-text editable)) (= caret (editable-blink-caret editable)))
+      (setf (editable-blink-text editable) text
+            (editable-blink-caret editable) caret
+            (editable-blink-start editable) now))
+    (let ((halves (floor (max 0 (- now (editable-blink-start editable))) +blink-ns+)))
+      (setf (editable-caret-shown editable) (or (null text) (evenp halves)))
+      (when text
+        (core:request-frame-at (ui:ui-context ui)
+                               (+ (editable-blink-start editable) (* (1+ halves) +blink-ns+)))))))
 
 ;;; --- text from the input method ---
 ;;;
@@ -448,8 +477,10 @@ application passes something else, that is what is shown."
     (keep-caret-visible ui key state (float width 1f0))
     (when (and enabled (= (ui:ui-focus ui) key))
       (say-field-caret ui key state))
-    (setf (box:box-look box) (widgets:look-of ui key enabled)
-          (box:box-text box) (core:text-state-string (shown-text-state state (field-state-state state))))
+    (let ((shown (shown-text-state state (field-state-state state))))
+      (blink-caret ui state (and enabled (= (ui:ui-focus ui) key) shown))
+      (setf (box:box-look box) (widgets:look-of ui key enabled)
+            (box:box-text box) (core:text-state-string shown)))
     (ui:close-box ui)
     (values (core:text-state-string (field-state-state state)) changed submitted)))
 
@@ -878,9 +909,11 @@ is on."
             (setf (area-state-offset area) (max 0f0 (min (area-state-offset area) most))))))
     (when (and enabled (not read-only) (= (ui:ui-focus ui) key))
       (say-area-caret ui key area width))
-    (setf (box:box-look box) (widgets:look-of ui key enabled)
-          (box:box-text box) (core:text-state-string (shown-text-state area (area-state-state area)))
-          (box:box-n1 box) (area-state-offset area))
+    (let ((shown (shown-text-state area (area-state-state area))))
+      (blink-caret ui area (and enabled (not read-only) (= (ui:ui-focus ui) key) shown))
+      (setf (box:box-look box) (widgets:look-of ui key enabled)
+            (box:box-text box) (core:text-state-string shown)
+            (box:box-n1 box) (area-state-offset area)))
     (ui:close-box ui)
     (let ((state (area-state-state area)))
       (values (core:text-state-string state) changed

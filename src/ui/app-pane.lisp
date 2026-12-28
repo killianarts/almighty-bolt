@@ -675,9 +675,15 @@ into and the index among that container's widgets. The :id is required."
       ;; Not before the pane has been laid out, when its size is not known (its first frame), but in
       ;; the window's next, which it asks for.
       (if rect
-          (when (or moved (app-instance:context-frame-requested inner))
-            (settle-pane state)
-            (setf (ui:ui-consumed ui) t))
+          (let ((due (app-instance:context-frame-at inner)))
+            (when (or moved (app-instance:context-frame-requested inner)
+                      (and due (<= due (app-instance:context-now-ns outer))))
+              (settle-pane state)
+              (setf (ui:ui-consumed ui) t))
+            ;; When it wants a frame later (a caret that blinks), the window does.
+            (let ((next (app-instance:context-frame-at inner)))
+              (when next
+                (app-instance:request-frame-at outer next))))
           (app-instance:request-frame outer))
       (when (and hot (not design))
         (ui:want-cursor ui key (app-instance:context-cursor inner)))

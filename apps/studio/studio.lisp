@@ -288,9 +288,9 @@ a bar of three parts, the latest on the right, and the last in words."
                                    (separator 2)
                                    (word :canvas-theme-word "THEME")
                                    (setf look (setting :canvas-theme '(":SYSTEM" ":LIGHT" ":DARK" ":AQUA" ":SYSTEM-6" ":GENERA"
-                                                                       ":STUDIO" ":STUDIO-PAPER")
+                                                                       ":ALMIGHTY" ":ALMIGHTY-LISP" ":STUDIO" ":STUDIO-PAPER")
                                                        '(nil :light :dark :aqua :system-6 :genera
-                                                         :studio :studio-paper) look
+                                                         :almighty :almighty-lisp :studio :studio-paper) look
                                                        "The theme the app is drawn in"))
                                    (separator 3)
                                    (setf data (setting :canvas-data '("LIVE DATA" "SAMPLE DATA")
