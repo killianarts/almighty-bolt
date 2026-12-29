@@ -408,7 +408,8 @@ nothing clips."
       (field 'max-anisotropy 1)
       (field 'comparison-func +comparison-never+)
       (field 'min-lod 0f0)
-      (field 'max-lod 0f0))
+      ;; D3D11_FLOAT32_MAX: a backdrop blur reads the smaller copies of the frame.
+      (field 'max-lod 3.402823466f38))
     (let ((border (cffi:foreign-slot-pointer desc '(:struct sampler-desc) 'border-color)))
       (dotimes (i 4) (setf (cffi:mem-aref border :float i) 0f0)))
     (create device +device-create-sampler-state+ "ID3D11Device::CreateSamplerState" desc)))
