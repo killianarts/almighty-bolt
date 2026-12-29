@@ -2,7 +2,7 @@
 
 An immediate-mode, GPU-accelerated native GUI library for Common Lisp. Interfaces are plain functions run top-to-bottom on demand — with zero CPU usage when idle, instant `C-c C-c` hot-reloading, and swappable design systems.
 
-**Status:** 0.6 — macOS (Apple silicon, Metal) and Windows 11 (ARM64 and x64, Direct3D 11 & DirectWrite), on SBCL 2.6+. Linux (Wayland, OpenGL) is new, and tested only on Ubuntu 26.04 in virtual machines. iOS and Android shells, on ECL, are early: run in the Simulator and an emulator, not on a device.
+**Status:** 0.6 — macOS (Apple silicon, Metal) and Windows 11 (ARM64 and x64, Direct3D 11 & DirectWrite), on SBCL 2.6+. Linux (Wayland, OpenGL) is new (tested on Ubuntu 26.04 VMs). Early iOS and Android shells run on ECL (tested in the iOS Simulator and Android emulator, not yet on physical devices).
 
 ![Widget gallery rendered in the :almighty design system](docs/images/gallery.png)
 *The built-in [Widget gallery](examples/gallery.lisp) running in the `:almighty` design system.*
@@ -33,11 +33,11 @@ The library draws nothing by itself: visual style comes from a [design system](#
 
 ## Features
 
-- **Immediate mode, idle at 0% CPU.** Interfaces are ordinary Lisp functions — no retained widget trees, observers, or signal graphs. Unlike typical immediate-mode toolkits, layout and drawing are skipped whenever nothing changes; `bolt:spring` and `bolt:tween` move a number to its target, and other animations request frames with `(bolt:ask-for-frame)`.
+- **Immediate mode, idle at 0% CPU.** Interfaces are ordinary Lisp functions — no retained widget trees, observers, or signal graphs. Unlike typical immediate-mode toolkits, layout and drawing are skipped whenever nothing changes; animate values smoothly with `bolt:spring` and `bolt:tween` (see [Numbers that move](docs/reference.md#numbers-that-move)), or request frames directly with `(bolt:ask-for-frame)`.
 - **Live hot-reloading.** Compiling your UI constructor updates every open window in place. `bolt:session-let` preserves app state, while widget IDs preserve carets, selections, scroll positions, and keyboard focus.
 - **Rich widget & container library.** Text, paragraphs, buttons, text fields, combo boxes, text areas, code views, sliders, segmented choices, tabs, trees, dropdowns, menu buttons, checkboxes, switches, spinners, list boxes, progress bars, images, dividers, spacers, scrims, and canvases — plus flexible layout containers (`row`, `column`, `grid`, `stack`, `scroll`, `lazy-list`, `split`, `dock`, `pressable`, `app-pane`), floating overlays (menus, popovers, dialogs, tooltips, toasts), and native Open/Save dialogs.
-- **Native rendering, text, IME & accessibility.** Direct GPU rendering via Metal, Direct3D 11 or OpenGL, native text shaping with full CJK/dead-key IME composition, Undo/Redo in text controls, native clipboard and file panels, and real screen-reader trees for VoiceOver (macOS and iOS), Narrator (Windows), Orca (Linux) and TalkBack (Android).
-- **Touch & phones.** Taps and flicks that scroll as the system does, text selection with handles, pull to refresh, the safe area and the system's back, and screens, tabs and sheets that work with a mouse too. [iOS and Android shells](#phones-ios-and-android) run the same Lisp (early).
+- **Native rendering, text, IME & accessibility.** Direct GPU rendering via Metal, Direct3D 11, or OpenGL; native text shaping with full CJK/dead-key IME composition; Undo/Redo in text controls; native clipboard and file panels; and real screen-reader trees for VoiceOver (macOS and iOS), Narrator (Windows), Orca (Linux), and TalkBack (Android).
+- **Touch & phones.** Touch scrolling and momentum, text-selection handles, pull-to-refresh, safe-area insets, system back navigation, and mobile navigation (`nav-stack`, `tab-bar`, `bottom-sheet`) that aim to feel native (and work with a mouse too). Early [iOS and Android shells](#phones-ios-and-android) run the same Lisp.
 - **Swappable design systems & live themes.** Choose from standalone design systems (Almighty, Aqua, Genera) or define your own. Recompiling `define-theme` updates open windows immediately, following system dark/light mode automatically.
 - **Visual Views & Studio.** Lay out interfaces visually as `define-view` files and wire them with `bolt:view` with compile-time verification. The GUI designer, Theme designer, live inspector, and Emacs/Sly bridge live in the separate [`almighty-bolt-studio`](https://github.com/killianarts/almighty-bolt-studio) repository.
 - **Custom 2D Canvas.** GPU-accelerated drawing (rects, rounded gradients, procedural fill patterns, soft shadows, frosted glass, dashed borders, text, images, 9-slice) with direct pointer/keyboard events, cached when unchanged.
@@ -50,11 +50,11 @@ The library draws nothing by itself: visual style comes from a [design system](#
 
 - **macOS:** Apple silicon (or Mac with Metal support), SBCL 2.6+, and [`vend`](https://github.com/fosskers/vend) 0.4+ for fetching dependencies into `vendored/`.
 - **Windows:** Windows 11 (ARM64 or x64) and SBCL from sbcl.org (tested with 2.6.4 on ARM64 and 2.6.11 on x64). `vend` has not been tested on Windows yet; fetch `vendored/` on macOS or Linux and copy it over (replacing the `vendored/almighty-bolt-almighty` symlink with a real directory if present).
-- **Linux:** a Wayland session, SBCL 2.6+, and the system libraries listed in [On Linux](docs/reference.md#on-linux).
+- **Linux:** a Wayland session, SBCL 2.6+, `vend` 0.4+, and the system libraries listed in [On Linux](docs/reference.md#on-linux).
 
 ### Try it in 60 seconds
 
-**From the terminal (macOS):**
+**From the terminal (macOS / Linux):**
 
 ```sh
 git clone git@github.com:killianarts/almighty-bolt.git
@@ -77,7 +77,7 @@ make 7guis TASK=counter   # also try: temperature, flight, timer, crud, circles,
                         :title "Gallery" :width 960 :height 760)
 ```
 
-> **Note on macOS REPL threads:** On macOS, the window event loop must run on the main thread. `open-app` expects a threaded editor REPL like Sly (`C-u M-x sly` → `sbcl`) or SLIME; from a bare terminal `sbcl`, use `run-app` instead (the window owns the process until closed). On Windows, windows run on their own thread, so `open-app` works from any REPL.
+> **Note on REPL threads:** On macOS, the window event loop must run on the main thread, so `open-app` expects a threaded editor REPL like Sly (`C-u M-x sly` → `sbcl`) or SLIME; from a bare terminal `sbcl`, use `run-app` instead (the window owns the process until closed). On Windows and Linux, `open-app` works from any REPL, including a terminal `sbcl` (on GNOME, install `libdecor-0-plugin-1-cairo` for terminal-REPL title bars).
 
 **On Windows** (no `make`), run from the repository root:
 
@@ -170,7 +170,7 @@ Stateful widgets take your current value and return the updated value plus wheth
 
 For full signatures and options, either run the interactive [Widget gallery](examples/gallery.lisp) (which prints every callable lambda list right under each widget) or consult [Widgets](docs/reference.md#widgets) and [Containers](docs/reference.md#containers) in the reference.
 
-The last four dialogs are a phone's: on a desktop they show nothing and return NIL, and `open-photo-dialog` is the Open panel for images. See [Screens, tabs and sheets](docs/reference.md#screens-tabs-and-sheets) and [Numbers that move](docs/reference.md#numbers-that-move).
+`share-dialog`, `alert-dialog`, `date-dialog`, and `web-sign-in-dialog` are mobile-only (returning `NIL` on desktop); `open-photo-dialog` falls back to the desktop Open panel filtered to images. See [Screens, tabs and sheets](docs/reference.md#screens-tabs-and-sheets) for mobile navigation.
 
 ### Design systems and themes
 
@@ -217,22 +217,22 @@ Mismatched IDs, widget kinds, or options are caught at compile time, and saving 
 
 ### Phones (iOS and Android)
 
-The same app runs on iOS 15 and later, and on Android 12 and later (arm64), through ECL 26.5.5. This is early: it has run in the iOS Simulator and an Android emulator, not on a device. An app registers itself by name:
+The same Lisp runs on iOS 15+ and Android 12+ (arm64) via ECL 26.5.5 (early: tested in the iOS Simulator and Android emulator, not yet on physical devices). Register an app by name:
 
 ```lisp
 (almighty-bolt/mobile/c-api:register-app "counter" 'make-counter)
 ```
 
-Build on a Mac with Apple silicon, with ECL's source in `DIR/downloads/ecl/`. iOS needs Xcode; Android needs its SDK and NDK, Gradle, and the sources of HarfBuzz and FreeType.
+Build on an Apple silicon Mac with `ecl-26.5.5.tgz` in `DIR/downloads/ecl/`. iOS requires Xcode; Android requires the Android SDK, NDK, Gradle, and HarfBuzz/FreeType sources.
 
 ```sh
-native/build-ecl.sh DIR host        # then: ios-sim, or android
+native/build-ecl.sh DIR host        # then: ios-sim, or android (with ANDROID_NDK_HOME set)
 ECL=DIR/ecl-host/bin/ecl ECL_IOS_SIM=DIR/ecl-ios-sim native/ios/build.sh simulator
-native/android/build.sh             # reads ECL, ECL_ANDROID, ANDROID_HOME and others
-native/push.sh ios examples/counter.lisp   # new source into a running development build
+native/android/build.sh             # reads ECL, ECL_ANDROID, ANDROID_HOME, ANDROID_NDK_HOME, HARFBUZZ_SRC, FREETYPE_SRC
+native/push.sh ios examples/counter.lisp   # pushes new source into a running development build
 ```
 
-`BOLT_SYSTEM` names your own system in place of the sample's. The settings each script reads, and how to start a build so that it takes new source, are in [Phones and touch](docs/reference.md#phones-and-touch).
+Set `BOLT_SYSTEM` to package your own system instead of the sample app. See [Phones and touch](docs/reference.md#phones-and-touch) for script environment variables and live-reload launch flags.
 
 ### Automation & MCP server
 
