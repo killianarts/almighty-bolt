@@ -54,6 +54,7 @@ are not listed.
 - A style can draw the knobs under a selection (`paint-text-handle`) ([notes](docs/releases/0.6.md#touch-and-phones)).
 - A style can draw the screens, bars and sheets (`paint-page`, `paint-bar`, `paint-tab-item`, `style-tab-text`, `paint-sheet`, `paint-refresh`), bring menus up as sheets (`style-overlay-presentation`), and set `:tab-bar-height` and `:transition-ms` ([notes](docs/releases/0.6.md#screens-tabs-and-sheets)).
 - **Breaking:** Tab to a text field selects what is in it, as in the platforms' own fields ([notes](docs/releases/0.6.md#tab-to-a-field-selects-its-text)).
+- **Breaking:** on a Mac, a text field takes Up and Down where they move its caret, so a `shortcut` for them has to be called before the field ([notes](docs/releases/0.6.md#up-and-down-in-a-field)).
 - **Breaking:** a widget with the keyboard leaves a key held with Command, Control or Option (Alt) to the app, so `shortcut` hears it, and text takes its editing keys with just their own modifiers ([notes](docs/releases/0.6.md#keys-held-with-command-control-or-option)).
 
 ### Deprecated
