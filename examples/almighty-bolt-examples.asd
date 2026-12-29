@@ -1,5 +1,5 @@
 (defsystem "almighty-bolt-examples"
-  :version "0.5.0"
+  :version "0.6.0"
   :description "Small apps that use almighty-bolt through its public package and nothing else"
   :author "Micah Killian"
   :maintainer "Micah Killian <micah@almightylisp.com>"

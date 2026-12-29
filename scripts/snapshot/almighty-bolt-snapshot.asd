@@ -1,5 +1,5 @@
 (defsystem "almighty-bolt-snapshot"
-  :version "0.5.0"
+  :version "0.6.0"
   :description "Draw an app off-screen and write the pixels as a PNG, so that its look can be checked without a window"
   :author "Micah Killian"
   :maintainer "Micah Killian <micah@almightylisp.com>"

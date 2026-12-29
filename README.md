@@ -2,7 +2,7 @@
 
 An immediate-mode, GPU-accelerated native GUI library for Common Lisp. Interfaces are plain functions run top-to-bottom on demand — with zero CPU usage when idle, instant `C-c C-c` hot-reloading, and swappable design systems.
 
-**Status:** 0.5 — macOS (Apple silicon, Metal) and Windows 11 (ARM64 and x64, Direct3D 11 & DirectWrite). SBCL 2.6+ only. Linux (Wayland, OpenGL) is new since 0.5, and tested only on Ubuntu 26.04 on ARM64 in a virtual machine.
+**Status:** 0.6 — macOS (Apple silicon, Metal) and Windows 11 (ARM64 and x64, Direct3D 11 & DirectWrite), on SBCL 2.6+. Linux (Wayland, OpenGL) is new, and tested only on Ubuntu 26.04 in virtual machines. iOS and Android shells, on ECL, are early: run in the Simulator and an emulator, not on a device.
 
 ![Widget gallery rendered in the :almighty design system](docs/images/gallery.png)
 *The built-in [Widget gallery](examples/gallery.lisp) running in the `:almighty` design system.*

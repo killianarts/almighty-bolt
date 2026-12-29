@@ -14,33 +14,7 @@ are not listed.
 
 ### Added
 
-- Windows on Linux, under Wayland: `open-app` and `run-app` work, with the pointer, the keyboard (layouts, dead keys and Compose), the clipboard, cursor shapes, fractional scaling and hot reload ([notes](docs/releases/dev.md#windows-on-linux)).
-- On Linux, the desktop's dark and light, its file dialogs (through `xdg-desktop-portal`), input methods, and a menu bar drawn in the window for `app-menu` ([notes](docs/releases/dev.md#the-desktop-on-linux)). The library now needs `libdbus-1.so.3` on Linux.
-- On Linux, Orca and other AT-SPI clients read and work the window ([notes](docs/releases/dev.md#screen-readers-on-linux)).
-- A C interface for a phone app's native code to run the library through, `native/include/bolt_mobile.h`, checked on macOS with no screen ([notes](docs/releases/dev.md#the-c-interface-for-phones)).
-- An iOS shell, `native/ios/`: `BoltView`, a build script for an xcframework, and a sample app; run in the Simulator, not yet on a device ([notes](docs/releases/dev.md#an-ios-shell)).
-- An Android shell, `native/android/`: a library module with `BoltView`, a build script and a sample app, for Android 12 on arm64; run on an emulator, not yet on a device ([notes](docs/releases/dev.md#an-android-shell)).
-- The C interface has `bolt_glsl_source`, the shaders for a shell that draws with OpenGL, and `bolt_host_takes_back`, whether the frame would take the back gesture ([notes](docs/releases/dev.md#the-c-interface-for-phones)).
-- Widgets work with fingers: taps, drags that scroll, flicks and the ends of lists as iOS and Android do them ([notes](docs/releases/dev.md#touch-and-phones)).
-- `safe-area`, `safe-area-insets`, `keyboard-inset`, `font-scale`, `reduced-motion-p`, `high-contrast-p`, `haptic`, `back-pressed` and `back-gesture`, for a phone's screen and its person's settings ([notes](docs/releases/dev.md#touch-and-phones)).
-- `nav-stack`, `tab-bar` and `bottom-sheet`: screens that slide over one another, tabs along the bottom, and a sheet a finger drags ([notes](docs/releases/dev.md#screens-tabs-and-sheets)).
-- `scroll` and `lazy-list` take `:on-refresh` and `:refreshing`, to pull a list to refresh it ([notes](docs/releases/dev.md#screens-tabs-and-sheets)).
-- A finger selects text: knobs under the ends of a selection, and a bar with Cut, Copy, Paste and Select All, in fields, text areas and selectable text ([notes](docs/releases/dev.md#touch-and-phones)).
-- A finger held still on a `context-menu` opens its menu ([notes](docs/releases/dev.md#screens-tabs-and-sheets)).
-- `open-photo-dialog`, `share-dialog`, `alert-dialog`, `date-dialog` and `web-sign-in-dialog`: a phone's photo library, share sheet, alert, date picker and sign-in sheet ([notes](docs/releases/dev.md#the-systems-pickers-and-sheets)).
-- A development build of a phone app takes new code while it runs: `bolt_dev_reload` and `native/push.sh` ([notes](docs/releases/dev.md#changing-a-phone-app-while-it-runs)).
-- `spring` and `tween` for numbers that move over time ([notes](docs/releases/dev.md#numbers-that-move)).
-- `text-field` takes `:secure`, `:keyboard`, `:return-key` and `:autocorrect`, and `canvas` takes `:multi-touch` ([notes](docs/releases/dev.md#touch-and-phones)).
-- The part of the library that needs no system (apps, widgets, layout, painting, replay) loads and passes its tests on ECL, which iOS uses ([notes](docs/releases/dev.md#the-core-on-ecl)).
-
 ### Changed
-
-- A style can draw what an Android list shows past its end (`paint-overscroll`), and `style-metric` has `:min-touch-target` ([notes](docs/releases/dev.md#touch-and-phones)).
-- `push-backdrop-blur`: what is under a rounded rectangle, blurred and tinted, in a canvas or a style ([notes](docs/releases/dev.md#frosted-glass)).
-- A style can draw the knobs under a selection (`paint-text-handle`) ([notes](docs/releases/dev.md#touch-and-phones)).
-- A style can draw the screens, bars and sheets (`paint-page`, `paint-bar`, `paint-tab-item`, `style-tab-text`, `paint-sheet`, `paint-refresh`), bring menus up as sheets (`style-overlay-presentation`), and set `:tab-bar-height` and `:transition-ms` ([notes](docs/releases/dev.md#screens-tabs-and-sheets)).
-- Tab to a text field selects what is in it, as in the platforms' own fields ([notes](docs/releases/dev.md#tab-to-a-field-selects-its-text)).
-- A widget with the keyboard leaves a key held with Command, Control or Option (Alt) to the app, so `shortcut` hears it, and text takes its editing keys with just their own modifiers ([notes](docs/releases/dev.md#keys-held-with-command-control-or-option)).
 
 ### Deprecated
 
@@ -48,27 +22,67 @@ are not listed.
 
 ### Fixed
 
-- A press that arrives in the same frame as typed text, as when a phone's keyboard puts in the word it is composing as a button is tapped, no longer takes the keyboard from the field before the field has the text ([notes](docs/releases/dev.md#touch-and-phones)).
-- A replay script with typed text could be written as `#A((7) base-char . "…")`, which only SBCL reads. Strings are now written as `"…"` ([notes](docs/releases/dev.md#the-core-on-ecl)).
+### Security
+
+## [0.6.0] - 2026-12-29
+
+### Added
+
+- Windows on Linux, under Wayland: `open-app` and `run-app` work, with the pointer, the keyboard (layouts, dead keys and Compose), the clipboard, cursor shapes, fractional scaling and hot reload ([notes](docs/releases/0.6.md#windows-on-linux)).
+- On Linux, the desktop's dark and light, its file dialogs (through `xdg-desktop-portal`), input methods, and a menu bar drawn in the window for `app-menu` ([notes](docs/releases/0.6.md#the-desktop-on-linux)). The library now needs `libdbus-1.so.3` on Linux.
+- On Linux, Orca and other AT-SPI clients read and work the window ([notes](docs/releases/0.6.md#screen-readers-on-linux)).
+- A C interface for a phone app's native code to run the library through, `native/include/bolt_mobile.h`, checked on macOS with no screen ([notes](docs/releases/0.6.md#the-c-interface-for-phones)).
+- An iOS shell, `native/ios/`: `BoltView`, a build script for an xcframework, and a sample app; run in the Simulator, not yet on a device ([notes](docs/releases/0.6.md#an-ios-shell)).
+- An Android shell, `native/android/`: a library module with `BoltView`, a build script and a sample app, for Android 12 on arm64; run on an emulator, not yet on a device ([notes](docs/releases/0.6.md#an-android-shell)).
+- The C interface has `bolt_glsl_source`, the shaders for a shell that draws with OpenGL, and `bolt_host_takes_back`, whether the frame would take the back gesture ([notes](docs/releases/0.6.md#the-c-interface-for-phones)).
+- Widgets work with fingers: taps, drags that scroll, flicks and the ends of lists as iOS and Android do them ([notes](docs/releases/0.6.md#touch-and-phones)).
+- `safe-area`, `safe-area-insets`, `keyboard-inset`, `font-scale`, `reduced-motion-p`, `high-contrast-p`, `haptic`, `back-pressed` and `back-gesture`, for a phone's screen and its person's settings ([notes](docs/releases/0.6.md#touch-and-phones)).
+- `nav-stack`, `tab-bar` and `bottom-sheet`: screens that slide over one another, tabs along the bottom, and a sheet a finger drags ([notes](docs/releases/0.6.md#screens-tabs-and-sheets)).
+- `scroll` and `lazy-list` take `:on-refresh` and `:refreshing`, to pull a list to refresh it ([notes](docs/releases/0.6.md#screens-tabs-and-sheets)).
+- A finger selects text: knobs under the ends of a selection, and a bar with Cut, Copy, Paste and Select All, in fields, text areas and selectable text ([notes](docs/releases/0.6.md#touch-and-phones)).
+- A finger held still on a `context-menu` opens its menu ([notes](docs/releases/0.6.md#screens-tabs-and-sheets)).
+- `open-photo-dialog`, `share-dialog`, `alert-dialog`, `date-dialog` and `web-sign-in-dialog`: a phone's photo library, share sheet, alert, date picker and sign-in sheet ([notes](docs/releases/0.6.md#the-systems-pickers-and-sheets)).
+- A development build of a phone app takes new code while it runs: `bolt_dev_reload` and `native/push.sh` ([notes](docs/releases/0.6.md#changing-a-phone-app-while-it-runs)).
+- `spring` and `tween` for numbers that move over time ([notes](docs/releases/0.6.md#numbers-that-move)).
+- `text-field` takes `:secure`, `:keyboard`, `:return-key` and `:autocorrect`, and `canvas` takes `:multi-touch` ([notes](docs/releases/0.6.md#touch-and-phones)).
+- The part of the library that needs no system (apps, widgets, layout, painting, replay) loads and passes its tests on ECL, which iOS uses ([notes](docs/releases/0.6.md#the-core-on-ecl)).
+
+### Changed
+
+- A style can draw what an Android list shows past its end (`paint-overscroll`), and `style-metric` has `:min-touch-target` ([notes](docs/releases/0.6.md#touch-and-phones)).
+- `push-backdrop-blur`: what is under a rounded rectangle, blurred and tinted, in a canvas or a style ([notes](docs/releases/0.6.md#frosted-glass)).
+- A style can draw the knobs under a selection (`paint-text-handle`) ([notes](docs/releases/0.6.md#touch-and-phones)).
+- A style can draw the screens, bars and sheets (`paint-page`, `paint-bar`, `paint-tab-item`, `style-tab-text`, `paint-sheet`, `paint-refresh`), bring menus up as sheets (`style-overlay-presentation`), and set `:tab-bar-height` and `:transition-ms` ([notes](docs/releases/0.6.md#screens-tabs-and-sheets)).
+- **Breaking:** Tab to a text field selects what is in it, as in the platforms' own fields ([notes](docs/releases/0.6.md#tab-to-a-field-selects-its-text)).
+- **Breaking:** a widget with the keyboard leaves a key held with Command, Control or Option (Alt) to the app, so `shortcut` hears it, and text takes its editing keys with just their own modifiers ([notes](docs/releases/0.6.md#keys-held-with-command-control-or-option)).
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+- A press that arrives in the same frame as typed text, as when a phone's keyboard puts in the word it is composing as a button is tapped, no longer takes the keyboard from the field before the field has the text ([notes](docs/releases/0.6.md#touch-and-phones)).
+- A replay script with typed text could be written as `#A((7) base-char . "…")`, which only SBCL reads. Strings are now written as `"…"` ([notes](docs/releases/0.6.md#the-core-on-ecl)).
 - In a text area, the end of a wrapped line is on that line: Command-Right (End on Windows and Linux), a click past it and Up or Down into it drew the caret at the start of the next.
 - Lists and trees find a row by typing; lists take Home, End and the page keys, sliders the page keys, menus Home and End; Command-period cancels on a Mac; the menu key and Shift-F10 open a context menu on Windows and Linux.
 - An open context menu takes the keys, though a widget in its area has the keyboard (Return pressed that widget instead).
 - On a Mac, Command-period and Control-Tab never reached the app: AppKit kept them.
-- Text takes the keys each platform's own text fields do ([notes](docs/releases/dev.md#text-keys-as-each-platform-has-them)).
+- Text takes the keys each platform's own text fields do ([notes](docs/releases/0.6.md#text-keys-as-each-platform-has-them)).
 - On a Mac, a shortcut on Control and a letter is heard: the key arrived as a control character, so `(shortcut #\a :control)` was never true. A Control chord typed while the input method is composing goes to it.
-- Tab with Option (Alt), Control or Command held no longer moves the keyboard, so a window switcher's Option-Tab leaves the app alone; `shortcut` now hears these chords ([notes](docs/releases/dev.md#input)).
-- On macOS, Option-Shift-Tab in a text field no longer types an invisible control character into it ([notes](docs/releases/dev.md#input)).
-- On Linux, a click in the space that wide tracking leaves between letters goes to the nearer caret, where it could go several characters on ([notes](docs/releases/dev.md#text)).
-- On Linux, a line with a return or a line or paragraph separator in it keeps the text after it, and a line break in a line has no width, as on macOS ([notes](docs/releases/dev.md#text)).
-- On Linux, text can be measured and fonts loaded on any thread while another is using the text engine, which could corrupt memory ([notes](docs/releases/dev.md#text)).
+- Tab with Option (Alt), Control or Command held no longer moves the keyboard, so a window switcher's Option-Tab leaves the app alone; `shortcut` now hears these chords ([notes](docs/releases/0.6.md#input)).
+- On macOS, Option-Shift-Tab in a text field no longer types an invisible control character into it ([notes](docs/releases/0.6.md#input)).
+- On Linux, a click in the space that wide tracking leaves between letters goes to the nearer caret, where it could go several characters on ([notes](docs/releases/0.6.md#text)).
+- On Linux, a line with a return or a line or paragraph separator in it keeps the text after it, and a line break in a line has no width, as on macOS ([notes](docs/releases/0.6.md#text)).
+- On Linux, text can be measured and fonts loaded on any thread while another is using the text engine, which could corrupt memory ([notes](docs/releases/0.6.md#text)).
 - A click is no longer lost, or given to another widget, when the pointer moves on before the next
-  frame is drawn ([notes](docs/releases/dev.md#input)).
+  frame is drawn ([notes](docs/releases/0.6.md#input)).
 - A press of one mouse button is no longer judged where another went down when both arrive in one
-  frame ([notes](docs/releases/dev.md#input)).
+  frame ([notes](docs/releases/0.6.md#input)).
 - A composition from the input method no longer follows the keyboard from one text widget into
-  another. The text widget it was typed into keeps it, as native fields do ([notes](docs/releases/dev.md#input)).
+  another. The text widget it was typed into keeps it, as native fields do ([notes](docs/releases/0.6.md#input)).
 - On macOS and Windows, the input method's suggestions no longer move right as more is typed: they
-  stay under the start of what is composed ([notes](docs/releases/dev.md#input)).
+  stay under the start of what is composed ([notes](docs/releases/0.6.md#input)).
 
 ### Security
 
@@ -352,7 +366,8 @@ are not listed.
 - `state` reads a kept variable of the open app from the REPL.
 - Agents and tests: a semantic tree of the screen, a machine interface to work an app by name (`almighty-bolt/machine`), and an opt-in MCP server for the open app (`almighty-bolt/mcp`) ([0.1](docs/releases/0.1.md#the-screen-as-a-tree-and-a-machine-interface)).
 
-[Unreleased]: https://github.com/killianarts/almighty-bolt/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/killianarts/almighty-bolt/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/killianarts/almighty-bolt/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/killianarts/almighty-bolt/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/killianarts/almighty-bolt/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/killianarts/almighty-bolt/compare/v0.2.0...v0.3.0

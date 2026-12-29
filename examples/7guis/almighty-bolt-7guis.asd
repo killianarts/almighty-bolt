@@ -1,5 +1,5 @@
 (defsystem "almighty-bolt-7guis"
-  :version "0.5.0"
+  :version "0.6.0"
   :description "The logic of the seven 7GUIs tasks"
   :author "Micah Killian"
   :maintainer "Micah Killian <micah@almightylisp.com>"

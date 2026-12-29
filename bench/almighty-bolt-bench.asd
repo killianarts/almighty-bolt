@@ -1,5 +1,5 @@
 (defsystem "almighty-bolt-bench"
-  :version "0.5.0"
+  :version "0.6.0"
   :description "The example apps, timed: what a frame costs, startup, idle, memory, compile time"
   :author "Micah Killian"
   :maintainer "Micah Killian <micah@almightylisp.com>"
