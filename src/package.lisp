@@ -144,6 +144,7 @@
                 #:text-state-string
                 #:text-state-caret
                 #:text-state-anchor
+                #:text-state-upstream
                 #:text-state-selection-start
                 #:text-state-selection-end
                 #:text-state-selection-p
@@ -514,6 +515,7 @@
            #:text-state-string
            #:text-state-caret
            #:text-state-anchor
+           #:text-state-upstream
            #:text-state-selection-start
            #:text-state-selection-end
            #:text-state-selection-p

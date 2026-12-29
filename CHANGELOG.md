@@ -29,6 +29,7 @@ are not listed.
 
 ### Fixed
 
+- In a text area, the end of a wrapped line is on that line: Command-Right (End on Windows and Linux), a click past it and Up or Down into it drew the caret at the start of the next.
 - Lists and trees find a row by typing; lists take Home, End and the page keys, sliders the page keys, menus Home and End; Command-period cancels on a Mac; the menu key and Shift-F10 open a context menu on Windows and Linux.
 - An open context menu takes the keys, though a widget in its area has the keyboard (Return pressed that widget instead).
 - On a Mac, Command-period and Control-Tab never reached the app: AppKit kept them.

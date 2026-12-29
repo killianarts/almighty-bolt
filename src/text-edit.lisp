@@ -6,6 +6,7 @@
            #:text-state-string
            #:text-state-caret
            #:text-state-anchor
+           #:text-state-upstream
            #:text-state-selection-start
            #:text-state-selection-end
            #:text-state-selection-p
@@ -32,11 +33,15 @@
 ;;; see whether an edit did anything. Indexes are in characters. How wide anything is
 ;;; comes from the text engine, which a state knows nothing about.
 
-(defstruct (text-state (:constructor %make-text-state (string caret anchor))
+(defstruct (text-state (:constructor %make-text-state (string caret anchor &optional upstream))
                        (:copier nil))
   (string "" :type simple-string :read-only t)
   (caret 0 :type fixnum :read-only t)
-  (anchor 0 :type fixnum :read-only t))
+  (anchor 0 :type fixnum :read-only t)
+  ;; Where a long line goes on in the next, the end of the one and the start of the other are the same
+  ;; index. True if a caret there is at the end of the line before (Cocoa's upstream affinity). Every
+  ;; move and edit that does not say so leaves it false.
+  (upstream nil :type boolean :read-only t))
 
 (defun make-text-state (string &key (caret (length string)) (anchor caret))
   "A state holding STRING, with the caret at CARET (by default the end) and no selection
@@ -134,14 +139,16 @@ on Windows the start of the next one."
   "Where the paragraph that INDEX is in ends, before its line feed."
   (or (position #\Linefeed string :start index) (length string)))
 
-(defun text-place-caret (state index &key extend)
+(defun text-place-caret (state index &key extend upstream)
   "STATE with the caret at INDEX, and with the anchor moved there too unless EXTEND,
-which makes a selection from the old anchor."
+which makes a selection from the old anchor. With UPSTREAM, a caret where a long line goes on is at
+the end of the line before."
   (let* ((index (max 0 (min index (length (text-state-string state)))))
          (anchor (if extend (text-state-anchor state) index)))
-    (if (and (= index (text-state-caret state)) (= anchor (text-state-anchor state)))
+    (if (and (= index (text-state-caret state)) (= anchor (text-state-anchor state))
+             (eq (and upstream t) (text-state-upstream state)))
         state
-        (%make-text-state (text-state-string state) index anchor))))
+        (%make-text-state (text-state-string state) index anchor (and upstream t)))))
 
 (defun text-move (state direction &key extend word)
   "STATE with the caret moved: DIRECTION is :left, :right, :start or :end. With EXTEND

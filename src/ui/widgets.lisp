@@ -896,11 +896,13 @@ appended. The :id is required."
                 (text-press-to press) to)
           (text-edit:text-select-units state character unit from to)))))
 
-(defun drag-text (press state index character)
+(defun drag-text (press state index character &optional upstream)
   "The text STATE with the button still down after a press, and the pointer at INDEX (over
-CHARACTER): the selection goes from the press to there, by what the press selected by."
+CHARACTER): the selection goes from the press to there, by what the press selected by. UPSTREAM is
+TEXT-PLACE-CARET's; the frame that takes a press looks at the button still down, so it says it for
+the press as well."
   (if (eq (text-press-unit press) :char)
-      (core:text-place-caret state index :extend t)
+      (core:text-place-caret state index :extend t :upstream upstream)
       (text-edit:text-select-units state character (text-press-unit press)
                                    (text-press-from press) (text-press-to press))))
 

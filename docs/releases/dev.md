@@ -67,6 +67,10 @@ by paragraph, and Page Up and Page Down; on Windows a move or delete by a word g
 the next one. `edit-text` does the same, so a canvas that edits text with it follows.
 `+key-insert+` and `+key-menu+` name two more keys.
 
+Where a long line of a text area goes on in the next, Command-Right (End elsewhere), a click past the
+end and Up or Down now leave the caret at the end of the line, as native text does. It was drawn at
+the start of the next one, so Command-Right seemed to go down a line.
+
 On a Mac, `(shortcut #\a :control)` and its like are now heard.
 
 A text widget described before your `shortcut` takes these keys first. To bind one of them yourself,

@@ -242,6 +242,7 @@ counting its children."
                       (state (text-widgets:area-state-state area)))
                  (hash-numbers (marks-hash paint (text-widgets:area-state-marks area))
                                (core:text-state-caret state) (core:text-state-anchor state)
+                               (if (core:text-state-upstream state) 1 0)
                                (text-widgets:editable-marked-selection area)
                                (text-widgets:editable-marked-selection-length area)
                                (sxhash (text-widgets:area-state-placeholder area))

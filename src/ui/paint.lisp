@@ -289,7 +289,7 @@ is when its selection shows."
       (when (and focused (text-widgets:editable-caret-shown area) (not (text-widgets:area-state-read-only area))
                  (not (core:text-state-selection-p state)) (plusp (length lines)))
         (let* ((caret (core:text-state-caret state))
-               (row (text-widgets:area-line-of lines caret))
+               (row (text-widgets:area-line-of lines caret (core:text-state-upstream state)))
                (line (svref lines row))
                (top (- (+ y pad (* row height)) offset)))
           (style:paint-caret style list

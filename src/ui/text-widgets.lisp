@@ -617,15 +617,20 @@ feed, end in an empty line, where the caret can be."
       (incf (area-state-generation state))))
   (area-state-lines state))
 
-(defun area-line-of (lines index)
-  "The number of the line that the caret at INDEX is on: the last that starts at or before it (so
-that a caret where a long line goes on is at the start of the next)."
+(defun area-line-of (lines index &optional upstream)
+  "The number of the line that the caret at INDEX is on: the last that starts at or before it. Where
+a long line goes on, that is the next line, unless the caret is UPSTREAM: at the end of the one
+before."
   (let ((found 0))
     (loop :for line :across lines
           :for i :from 0
           :while (<= (car line) index)
           :do (setf found i))
-    found))
+    (if (and upstream (plusp found)
+             (= (car (svref lines found)) index)
+             (= (cdr (svref lines (1- found))) index))
+        (1- found)
+        found)))
 
 (defun area-inner-width (state width)
   (if (plusp (area-state-inner-width state))
@@ -657,8 +662,8 @@ lines are numbered (as wide as the widest number, and as two digits at the least
   (1+ (count #\Linefeed string :end index)))
 
 (defun area-index-at (ui key area x y)
-  "Two values: the index in the text of the area KEY that the pointer at X, Y is nearest, and the
-index of the character it is over."
+  "Three values: the index in the text of the area KEY that the pointer at X, Y is nearest, the
+index of the character it is over, and true if that nearest place is the end of the line there."
   (let* ((rect (ui:rect-of ui key))
          (context (ui:ui-context ui))
          (state (area-state-state area))
@@ -674,7 +679,8 @@ index of the character it is over."
           (multiple-value-bind (index character)
               (widgets:index-at context (widgets:ui-font context) (subseq string (car line) (cdr line))
                                 (- x (ui:rect-x rect) (area-left area)))
-            (values (+ (car line) index) (+ (car line) character)))))))
+            (values (+ (car line) index) (+ (car line) character)
+                    (= (+ (car line) index) (cdr line))))))))
 
 (defun area-move-vertically (context area lines down extend)
   "The text state of AREA with the caret a line up (or DOWN), at the x it was at when Up or Down
@@ -683,7 +689,7 @@ was first pressed; at the first or last line, to the start or the end."
          (string (core:text-state-string state))
          (caret (core:text-state-caret state))
          (font (widgets:ui-font context))
-         (row (area-line-of lines caret))
+         (row (area-line-of lines caret (core:text-state-upstream state)))
          (line (svref lines row))
          (x (or (area-state-goal-x area)
                 (setf (area-state-goal-x area)
@@ -693,12 +699,12 @@ was first pressed; at the first or last line, to the start or the end."
          (target (+ row (if down 1 -1))))
     (cond ((< target 0) (core:text-place-caret state 0 :extend extend))
           ((>= target (length lines)) (core:text-place-caret state (length string) :extend extend))
-          (t (let ((line (svref lines target)))
-               (core:text-place-caret state
-                                      (+ (car line)
-                                         (core:context-index-at-x context font
-                                                                  (subseq string (car line) (cdr line)) x))
-                                      :extend extend))))))
+          (t (let* ((line (svref lines target))
+                    (index (+ (car line)
+                              (core:context-index-at-x context font
+                                                       (subseq string (car line) (cdr line)) x))))
+               (core:text-place-caret state index
+                                      :extend extend :upstream (= index (cdr line))))))))
 
 (defun area-page (ui area)
   "How many lines a page of the text AREA is: those it shows, but one."
@@ -765,7 +771,8 @@ key was one for the area."
            (line-at (state)
              (let ((lines (area-lines context area (core:text-state-string state)
                                       (area-inner-width area width))))
-               (svref lines (area-line-of lines (core:text-state-caret state))))))
+               (svref lines (area-line-of lines (core:text-state-caret state)
+                                          (core:text-state-upstream state))))))
       (cond
         ((not down) (values state nil))
         ;; Return, or on a Mac Option-Return as well, as in its own text views.
@@ -797,11 +804,10 @@ key was one for the area."
                  t))
         ;; The start or the end of the line the caret is on.
         (to-line-ends
-         (let ((line (line-at state)))
-           (values (core:text-place-caret state (if (member key (list core:+key-left+ core:+key-home+))
-                                                    (car line)
-                                                    (cdr line))
-                                          :extend shift)
+         (let ((line (line-at state))
+               (start (member key (list core:+key-left+ core:+key-home+))))
+           (values (core:text-place-caret state (if start (car line) (cdr line))
+                                          :extend shift :upstream (not start))
                    t)))
         #+darwin
         ((and (eql key #\Backspace) (eql held core:+modifier-super+)
@@ -839,7 +845,8 @@ lay the lines out with."
              (inner (if (plusp (area-state-inner-height area))
                         (area-state-inner-height area)
                         (* rows height)))
-             (top (* height (area-line-of lines (core:text-state-caret state))))
+             (top (* height (area-line-of lines (core:text-state-caret state)
+                                          (core:text-state-upstream state))))
              (offset (area-state-offset area)))
         (cond ((< top offset) (setf offset top))
               ((> (+ top height) (+ offset inner)) (setf offset (- (+ top height) inner))))
@@ -857,7 +864,8 @@ window, from where the area was laid out last."
                (string (core:text-state-string shown))
                (lines (area-lines context area string (area-inner-width area width)))
                (height (area-line-height context))
-               (row (area-line-of lines (core:text-state-caret shown)))
+               (row (area-line-of lines (core:text-state-caret shown)
+                                  (core:text-state-upstream shown)))
                (line (svref lines row))
                (x (core:context-caret-x context (widgets:ui-font context)
                                         (subseq string (car line) (cdr line))
@@ -967,8 +975,8 @@ is on."
                   (widgets:press-text area (area-state-state area) index character
                                       (ui:ui-click-count ui)))))
         (when (and (= (ui:ui-active ui) key) (ui:ui-down ui))
-          (let ((new (multiple-value-bind (index character) (area-index-at ui key area x y)
-                       (widgets:drag-text area (area-state-state area) index character))))
+          (let ((new (multiple-value-bind (index character upstream) (area-index-at ui key area x y)
+                       (widgets:drag-text area (area-state-state area) index character upstream))))
             (unless (eq new (area-state-state area))
               (setf (area-state-state area) new
                     moved t))))
