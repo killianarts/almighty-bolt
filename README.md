@@ -234,6 +234,17 @@ native/push.sh ios examples/counter.lisp   # pushes new source into a running de
 
 Set `BOLT_SYSTEM` to package your own system instead of the sample app. See [Phones and touch](docs/reference.md#phones-and-touch) for script environment variables and live-reload launch flags.
 
+### Shipping an app
+
+A `bundle.sexp` describes an app once. The bundler makes it into a macOS `.app` in a `.dmg`, a Windows program with an installer, a Linux Flatpak, an iOS archive, or an Android `.aab` and `.apk`, each built on the system that can build it:
+
+```sh
+sbcl --script scripts/bundle.lisp macos path/to/bundle.sexp   # or windows, linux, ios, android
+sbcl --script scripts/assistant.lisp path/to/bundle.sexp      # the same, in a window
+```
+
+See [Bundling](docs/bundling.md) for what each needs, signing, and the GitHub Actions workflow it can write.
+
 ### Automation & MCP server
 
 Every widget emits a **semantic tree** (role, label, value, bounds, state) used by VoiceOver, Narrator, Orca, TalkBack, tests, and agents:
