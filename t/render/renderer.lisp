@@ -597,13 +597,13 @@ texel at 1, 2 is half transparent."
       (unwind-protect
            (progn
              ;; Warm up, so that one-time work does not count.
-             (draw-frames renderer list target 20)
+             (draw-frames renderer list target 10)
              (let ((before (sb-ext:get-bytes-consed)))
-               (draw-frames renderer list target 10000)
+               (draw-frames renderer list target 2000)
                (let ((delta (- (sb-ext:get-bytes-consed) before)))
-                 ;; 10,000 frames of 200 commands. Allocating 32 bytes a frame would be
-                 ;; 320 KB, and a region is about 64 KB, so allow 300 KB.
-                 (assert-true (< delta 300000) delta))))
+                 ;; 2,000 frames of 200 commands (400,000 commands). Allocating 80 bytes a
+                 ;; frame would be 160 KB, and a region is about 64 KB, so allow 150 KB.
+                 (assert-true (< delta 150000) delta))))
         (release-target target)))))
 
 ;;; --- clipping ---

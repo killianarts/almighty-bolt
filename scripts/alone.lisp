@@ -4,7 +4,7 @@
 
 (require :asdf)
 (asdf:initialize-source-registry
- (list :source-registry (list :tree (uiop:getcwd)) :ignore-inherited-configuration))
+ (list :source-registry (list :exclude ".claude") (list :tree (uiop:getcwd)) :ignore-inherited-configuration))
 (asdf:load-system "almighty-bolt/test-support")
 
 (defun check (what true)

@@ -20,6 +20,7 @@
       (record (let ((path (uiop:getenv "RECORD"))) (and path (plusp (length path)) path))))
   (asdf:load-system "almighty-bolt-7guis/launcher")
   (asdf:load-system "almighty-bolt-7guis/apps")
-  (asdf:load-system "almighty-bolt-stress/apps")
+  (unless (funcall (intern "FIND-APP" "ALMIGHTY-BOLT-7GUIS/COMMON/REGISTRY") task)
+    (asdf:load-system "almighty-bolt-stress/apps"))
   ;; Runs the event loop on this, the main, thread, and returns when the window closes.
   (funcall (intern "RUN" "ALMIGHTY-BOLT-7GUIS/LAUNCHER") task :log log :smoke smoke :record record :hot hot))

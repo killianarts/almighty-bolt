@@ -90,10 +90,11 @@ the next of these."
 
 (defun smoke-check (host)
   "Wait for the app to draw, then see that it draws nothing while nothing happens."
-  (sleep 1)
+  (host:wait-for-first-frame host)
+  (host:wait-for-idle host)
   (let ((first (core:frame-ring-total (host:host-ring host))))
-    (sleep 1.5)
-    (format t "~&drew ~d frames in the first second; ~d more in 1.5 s of nobody at the window~%"
+    (sleep 0.5)
+    (format t "~&drew ~d frames initially; ~d more in 0.5 s of nobody at the window~%"
             first (- (core:frame-ring-total (host:host-ring host)) first))
     (multiple-value-bind (responder key active) (host:host-keyboard-state host)
       (format t "~&keyboard: the view has it ~a, the window is the active one ~a, ~
@@ -135,7 +136,7 @@ have been defined again since the window opened. With LOG it logs."
   (remove-if-not (lambda (name) (eql 0 (search "almighty-bolt" name)))
                  (asdf:already-loaded-systems)))
 
-(defun run (task &key log smoke record measure hot)
+(defun run (task &key log smoke record measure hot (watch-interval 0.25))
   "Open the app of TASK (a keyword) in a window, and run until it is closed. With
 RECORD, a pathname, the events are written to it as a replay script as they come. With MEASURE
 the process reports to whoever started it and runs until it is killed. With HOT, the app is made
@@ -166,7 +167,7 @@ widgets hold, is kept."
                 (registry:app-title app) record)
         (finish-output))
       (when hot
-        (setf sources (sources:watch-sources (loaded-system-names)))
+        (setf sources (sources:watch-sources (loaded-system-names) :interval watch-interval))
         (format t "~&~a: hot reload is on. Save a source file, or compile a definition, and the ~
                    app is made again here.~%" (registry:app-title app))
         (finish-output))

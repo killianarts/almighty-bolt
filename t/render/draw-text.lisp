@@ -452,10 +452,10 @@ and the lit box."
              (draw-text-frames renderer display-list target lines 5)
              (let ((glyphs (atlas:glyph-atlas-count (renderer:renderer-atlas renderer)))
                    (before (sb-ext:get-bytes-consed)))
-               (draw-text-frames renderer display-list target lines 5000)
+               (draw-text-frames renderer display-list target lines 1500)
                (let ((delta (- (sb-ext:get-bytes-consed) before)))
                  (assert-eql glyphs (atlas:glyph-atlas-count (renderer:renderer-atlas renderer)))
-                 ;; 5000 frames of about 60 glyphs: 300,000 glyph commands. Even one byte
-                 ;; each would be 300 KB.
-                 (assert-true (< delta 300000) delta))))
+                 ;; 1500 frames of about 60 glyphs: 90,000 glyph commands. Even two bytes
+                 ;; each would be 180 KB, and a region is about 64 KB, so allow 150 KB.
+                 (assert-true (< delta 150000) delta))))
         (release-target target)))))

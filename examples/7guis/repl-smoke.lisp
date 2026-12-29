@@ -98,7 +98,8 @@ looks for the words and not for the code."
 (let ((task (keyword-from-environment "TASK")))
   (asdf:load-system "almighty-bolt-7guis/launcher")
   (asdf:load-system "almighty-bolt-7guis/apps")
-  (asdf:load-system "almighty-bolt-stress/apps")
+  (unless (funcall (intern "FIND-APP" "ALMIGHTY-BOLT-7GUIS/COMMON/REGISTRY") task)
+    (asdf:load-system "almighty-bolt-stress/apps"))
   (let* ((output *standard-output*)
          (editor (sb-thread:make-thread
                   (lambda ()

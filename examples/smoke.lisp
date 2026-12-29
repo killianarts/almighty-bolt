@@ -263,7 +263,7 @@ that wants a pipe, through netcat."
            #-win32
            (let ((answers (uiop:run-program
                            (list "sh" "-c"
-                                 (format nil "(printf '%s\\n%s\\n' '~a' '~a'; sleep 2) | nc -w 4 127.0.0.1 ~d"
+                                 (format nil "(printf '%s\\n%s\\n' '~a' '~a'; sleep 0.2) | nc -w 2 127.0.0.1 ~d"
                                          "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}"
                                          "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}"
                                          port))
@@ -281,7 +281,7 @@ that wants a pipe, through netcat."
     (check "a screenshot taken the moment a session is opened is of the whole window"
            (equal size (window-pixels)) (list size (window-pixels))))
   (wait-for (lambda () (plusp (core:frame-ring-total (host:host-ring host)))) 20)
-  (sleep 1.0)
+  (host:wait-for-idle host)
   (check "the window shows the example's button" (present-p host :count-button))
   (check "the count starts at 0" (eql 0 (the-count host)) (the-count host))
   (click host :count-button)
@@ -311,7 +311,7 @@ that wants a pipe, through netcat."
     (let ((wrong 0))
       (dotimes (i 30)
         (click host :count-button)
-        (sleep (* 0.001 (random 45)))
+        (sleep (* 0.001 (random 25)))
         (host:wait-for-idle host)
         (unless (eql (+ 4 i) (the-count host))
           (incf wrong)))

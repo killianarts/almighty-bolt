@@ -67,37 +67,48 @@
                                 :capacity 1024 :scale 2))
 
 #+(or darwin linux)
-(defun play (path &key measure)
+(defvar *play-host* nil "Shared headless host reused across property replays.")
+
+#+(or darwin linux)
+(defun play-host ()
+  (or *play-host* (setf *play-host* (make-play-host))))
+
+#+(or darwin linux)
+(defun play-once (script task &key measure)
+  "Play SCRIPT once into a new app instance of TASK on the shared headless host."
+  (with-platform
+    (let ((context (host:host-context (play-host))))
+      (when measure (sb-ext:gc :full t))
+      (core:replay script
+                   (registry:make-app-object (registry:find-app task))
+                   context :measure measure))))
+
+#+(or darwin linux)
+(defun play (path &key measure (warmups 1))
   "Play the script at PATH into a new app of its task, with the real text engine. Returns the
-replay result. The first two plays of a script are warm-ups, and the third is returned: the app
-builds its tables in the first frame of its first play."
+replay result after WARMUPS warm-up plays."
   (let* ((script (core:load-script path))
          (task (getf (core:script-header script) :app)))
-    (with-platform
-      (let ((context (host:host-context (make-play-host))))
-        (flet ((once (measure)
-                 (core:replay script
-                              (registry:make-app-object (registry:find-app task))
-                              context :measure measure)))
-          (once nil)
-          (once nil)
-          ;; Garbage from what ran before, such as a compile in this process, is not the
-          ;; frames' to pay for.
-          (when measure (sb-ext:gc :full t))
-          (once measure))))))
+    (dotimes (i warmups)
+      (play-once script task))
+    (play-once script task :measure measure)))
 
 (defun mean-bytes-after-the-first-frame (result)
   (let ((frames (rest (coerce (core:replay-result-samples result) 'list))))
     (/ (reduce #'+ (mapcar #'third frames)) (max 1 (length frames)) 1.0)))
 
 #+(or darwin linux)
-(defun least-bytes-per-frame (path)
-  "The bytes a frame conses after the first, the least of three plays. What the frames cons they
-cons in every play; a stray allocation of something else (a thread of the system, a collection)
-lands in one, and counts as a whole allocation region, which a dozen frames cannot tell from a
-frame that allocates."
-  (loop :repeat 3
-        :minimize (mean-bytes-after-the-first-frame (play path :measure t))))
+(defun measured-bytes-per-frame (path allowed)
+  "The bytes a frame conses after the first. Stops on the first play within ALLOWED, retrying up to
+two more times only if a stray allocation pushed the mean over ALLOWED."
+  (let* ((script (core:load-script path))
+         (task (getf (core:script-header script) :app)))
+    (play-once script task)
+    (loop :repeat 3
+          :for bytes := (mean-bytes-after-the-first-frame (play-once script task :measure t))
+          :minimize bytes
+          :when (<= bytes allowed)
+            :return bytes)))
 
 (defun hashes (result)
   (map 'vector #'cdr (core:replay-result-hashes result)))
@@ -105,26 +116,30 @@ frame that allocates."
 #+(or darwin linux)
 (define-test every-script-settles ()
   (loop :for (system relative) :in +scripts+
-        :do (let ((result (play (script-path system relative))))
+        :do (let ((result (play (script-path system relative) :warmups 0)))
               (assert-eql 0 (core:replay-result-capped result) relative)
               (assert-true (core:replay-ok-p result) relative))))
 
 #+(or darwin linux)
 (define-test every-script-replays-to-the-same-frames-every-time ()
   (loop :for (system relative) :in +scripts+
-        :do (let ((first (play (script-path system relative)))
-                  (second (play (script-path system relative))))
-              (assert-true (plusp (length (core:replay-result-hashes first))) relative)
-              (assert-equalp (hashes first) (hashes second) relative))))
+        :do (let* ((path (script-path system relative))
+                   (script (core:load-script path))
+                   (task (getf (core:script-header script) :app)))
+              (play-once script task)
+              (let ((first (play-once script task))
+                    (second (play-once script task)))
+                (assert-true (plusp (length (core:replay-result-hashes first))) relative)
+                (assert-equalp (hashes first) (hashes second) relative)))))
 
 #+(or darwin linux)
 (define-test the-scripts-allocate-what-they-did-after-the-first-frame ()
   (loop :for (system relative) :in +scripts+
         :do (let* ((name (pathname-name relative))
-                   (allowed (cdr (assoc name +bytes-per-frame-allowed+ :test #'string=)))
-                   (bytes (least-bytes-per-frame (script-path system relative))))
+                   (allowed (cdr (assoc name +bytes-per-frame-allowed+ :test #'string=))))
               (assert-true allowed name)
-              (assert-true (<= bytes allowed) name bytes allowed))))
+              (let ((bytes (measured-bytes-per-frame (script-path system relative) allowed)))
+                (assert-true (<= bytes allowed) name bytes allowed)))))
 
 (define-test an-app-that-is-not-animating-asks-for-no-frame ()
   (dolist (task '(:counter :temperature :flight :crud :circles :cells :layout :dialog))

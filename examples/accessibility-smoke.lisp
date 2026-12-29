@@ -294,7 +294,7 @@ them, and what pressing and adjusting them does."
 may not use the API, or when the screen is locked (it then answers with the application and its menu
 bar and nothing else). Sets *SKIPPED* to say why if not."
   (wait-for (lambda () (plusp (core:frame-ring-total (host:host-ring host)))) 20)
-  (sleep 1.0)
+  (host:wait-for-idle host)
   (cond ((not (trusted-p))
          (setf *skipped* "this process may not use the system's accessibility API, which it must to be read as VoiceOver reads it. Allow the terminal in System Settings, Privacy & Security, Accessibility.")
          nil)

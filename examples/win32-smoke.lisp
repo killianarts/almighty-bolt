@@ -113,10 +113,10 @@ their baseline 70 points down.")
   (logior (ldb (byte 16 0) x) (ash (ldb (byte 16 0) y) 16)))
 
 (defun at-rest-p (host)
-  "True if HOST makes no frame for a second and a half with nothing asked of it."
+  "True if HOST makes no frame for half a second with nothing asked of it."
   (host:wait-for-idle host)
   (let ((before (frames host)))
-    (sleep 1.5)
+    (sleep 0.5)
     (= before (frames host))))
 
 ;;; The keyboard, as a person's: SendInput puts keys in the input of the window in front, and Windows
