@@ -3883,11 +3883,11 @@ left, left to right. What is as wide as the control is the shade inside its edge
 
 #+darwin
 
-(defun ns-key-down (characters key-code)
-  "An NSEvent of a key going down that typed CHARACTERS, with no modifier."
+(defun ns-key-down (characters key-code &optional (flags 0))
+  "An NSEvent of a key going down that typed CHARACTERS, with the NSEventModifierFlags FLAGS held."
   (objc:msg-send :id (objc:objc-class "NSEvent")
                  "keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"
-                 (:ulong 10) (:point 0 0) (:ulong 0) (:double 0d0) (:long 0) (:id 0)
+                 (:ulong 10) (:point 0 0) (:ulong flags) (:double 0d0) (:long 0) (:id 0)
                  (:id (objc:ns-string characters)) (:id (objc:ns-string characters)) (:bool nil)
                  (:ushort key-code)))
 
@@ -3929,6 +3929,116 @@ left, left to right. What is as wide as the control is the shade inside its edge
         (setf seen '())
         (objc:msg-send :void object "keyDown:" (:id (ns-key-down "b" 11)))
         (assert-true (typep (first seen) 'core:key-event) (first seen))))))
+
+;;; Tab moves the keyboard alone or with Shift. With Option (Alt), Control or Command it is not the
+;;; library's: on a Mac, Option-Tab is a window switcher's, and an app must not move under it.
+
+(defparameter *tab-chords*
+  '((:option) (:option :shift) (:control) (:control :shift) (:command)))
+
+(defun make-tabbing ()
+  "Two fields, and which of *TAB-CHORDS* the app heard, by their places, oldest first."
+  (session-let ((first "") (second "") (heard '()))
+    (lambda ()
+      (column (:gap 6)
+        (setf first (text-field first :id :first :width 200))
+        (setf second (text-field second :id :second :width 200))
+        (dolist (chord *tab-chords*)
+          (when (apply #'shortcut #\Tab chord)
+            (setf heard (append heard (list (position chord *tab-chords*))))))
+        (label (format nil "~{~a~}" heard) :id :heard)))))
+
+(defun modifier-bits (modifiers)
+  ;; Not REDUCE with a :KEY, whose result SBCL 2.6.10 takes to be one of the key's values.
+  (let ((bits 0))
+    (dolist (modifier modifiers bits)
+      (setf bits (logior bits (ecase modifier
+                                (:option core:+modifier-alt+)
+                                (:control core:+modifier-control+)
+                                (:command core:+modifier-super+)
+                                (:shift core:+modifier-shift+)))))))
+
+(defun tab (screen &rest modifiers)
+  (send screen (core:make-key-event :timestamp 0 :kind :down :logical-key #\Tab
+                                    :modifiers (modifier-bits modifiers))))
+
+(define-test only-tab-and-shift-tab-move-the-keyboard ()
+  (let ((screen (show 'make-tabbing)))
+    (click screen :first)
+    (dolist (chord *tab-chords*)
+      (apply #'tab screen chord))
+    ;; The keyboard is where it was, and nothing was typed.
+    (typed screen "a")
+    (assert-equal "a" (value-of screen :first))
+    (assert-equal "" (value-of screen :second))
+    ;; The app heard each of them.
+    (assert-equal "01234" (text-in screen :heard))
+    (tab screen)
+    (typed screen "b")
+    (assert-equal "b" (value-of screen :second))
+    (tab screen :shift)
+    (typed screen "c")
+    (assert-equal "ac" (value-of screen :first))))
+
+#+darwin
+
+(define-test option-tab-pressed-in-a-window-does-nothing-to-a-field-or-a-button ()
+  ;; A field's keys go through the input method and AppKit's key bindings, which make commands of
+  ;; their own of these chords; a button's go to the app as they are.
+  (objc:with-masked-float-traps
+    (objc:with-autorelease-pool
+      (objc:msg-send :id (objc:objc-class "NSApplication") "sharedApplication")
+      (let* ((screen (show 'make-composing))
+             (context (screen-context screen))
+             (view (view:make-metal-view
+                    :width 200 :height 100
+                    :event-handler (lambda (event)
+                                     (core:handle-event (screen-app screen) event)
+                                     (draw screen))
+                    :text-input (lambda ()
+                                  (values (core:context-text-input-p context) 0d0 0d0 1d0 1d0))))
+             (object (view:metal-view-object view))
+             (window (window:make-window :title "test" :width 200 :height 100))
+             ;; NSEventModifierFlagShift and NSEventModifierFlagOption.
+             (shift (ash 1 17))
+             (option (ash 1 19)))
+        (window:set-content-view window object)
+        (labels ((press (characters key-code &optional (flags 0))
+                   (objc:msg-send :void object "keyDown:"
+                                  (:id (ns-key-down characters key-code flags))))
+                 (press-tab (&optional (flags 0))
+                   ;; AppKit types U+0019 for Tab with Shift.
+                   (press (string (if (logtest flags shift) (code-char #x19) #\Tab)) 48 flags)))
+          (click screen :first)
+          ;; One at a time: a move there and a move back would look like none.
+          (press-tab option)
+          (press "a" 0)
+          (assert-equal "a" (value-of screen :first))
+          (press-tab (logior option shift))
+          (press "f" 3)
+          (assert-equal "af" (value-of screen :first))
+          (assert-equal "" (value-of screen :second))
+          (press-tab)
+          (press "b" 11)
+          (assert-equal "b" (value-of screen :second))
+          (press-tab shift)
+          (press "c" 8)
+          (assert-equal "afc" (value-of screen :first))
+          ;; From the first field to the button, past the second field and the notes. Option-Tab leaves
+          ;; the keyboard there: the next key is typed nowhere, and Tab goes round to the first.
+          (press-tab)
+          (press-tab)
+          (press-tab)
+          (press-tab option)
+          (press "d" 2)
+          (press-tab (logior option shift))
+          (press "g" 5)
+          (assert-equal "afc" (value-of screen :first))
+          (assert-equal "b" (value-of screen :second))
+          (assert-equal "" (value-of screen :notes))
+          (press-tab)
+          (press "e" 14)
+          (assert-equal "afce" (value-of screen :first)))))))
 
 (defun make-only-a-dialog ()
   (lambda ()

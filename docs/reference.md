@@ -271,7 +271,11 @@ Command key, which is the Windows key on Windows).
 The modifiers must be the ones held, no more; the key is a character or a
 `+key-...+` code. A widget described before it that has the keyboard takes the
 keys it uses first (a text field, the shortcut key with A, C, V, X and Z), and
-the menu bar's (Command-H, -M, -Q and -W; Windows has none of these) never reach the app. In a pane of a `dock`, a shortcut is heard only
+the menu bar's (Command-H, -M, -Q and -W; Windows has none of these) never reach the app.
+Tab and Shift-Tab move the keyboard and are not heard; Tab with Option (Alt), Control
+or Command held moves nothing and is a key like any other, so `(bolt:shortcut #\Tab
+:control)` hears it (where the system passes it on: Command-Tab on a Mac and Alt-Tab
+on Windows and Linux are the window switcher's). In a pane of a `dock`, a shortcut is heard only
 while the pane is the active one, so two editors side by side do not both undo.
 
 The window has the menu bar of a Mac app: the application's menu (Hide, Hide

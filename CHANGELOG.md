@@ -26,6 +26,8 @@ are not listed.
 
 ### Fixed
 
+- Tab with Option (Alt), Control or Command held no longer moves the keyboard, so a window switcher's Option-Tab leaves the app alone; `shortcut` now hears these chords ([notes](docs/releases/dev.md#input)).
+- On macOS, Option-Shift-Tab in a text field no longer types an invisible control character into it ([notes](docs/releases/dev.md#input)).
 - On Linux, a click in the space that wide tracking leaves between letters goes to the nearer caret, where it could go several characters on ([notes](docs/releases/dev.md#text)).
 - On Linux, a line with a return or a line or paragraph separator in it keeps the text after it, and a line break in a line has no width, as on macOS ([notes](docs/releases/dev.md#text)).
 - On Linux, text can be measured and fonts loaded on any thread while another is using the text engine, which could corrupt memory ([notes](docs/releases/dev.md#text)).

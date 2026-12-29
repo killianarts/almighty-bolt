@@ -1659,8 +1659,10 @@ MODIFIERS held: :shortcut, the platform's key of shortcuts (Command on macOS, Co
 Linux), and :shift, :option (Alt), :control and :command (the Windows key elsewhere). The key is taken,
 so nothing described after this sees it. A widget described before it that has the keyboard takes the
 keys it uses first (a text field takes the shortcut key with A, C, V, X and Z). The menu bar's keys
-(Command-H, -M, -Q and -W) never reach the app. In a pane of a dock, it is heard only while the pane is the active one: the one last
-pressed in, or that has the keyboard."
+(Command-H, -M, -Q and -W) never reach the app, and neither do Tab and Shift-Tab, which move the
+keyboard; Tab with Option (Alt), Control or Command held is a key like any other. In a pane of a
+dock, it is heard only while the pane is the active one: the one last pressed in, or that has the
+keyboard."
   (let ((ui ui:*ui*)
         ;; LOGIOR, not a sum: :shortcut and :control are the same key on Windows.
         (want (reduce #'logior modifiers

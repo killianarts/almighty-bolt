@@ -189,7 +189,13 @@ high-contrast dark appearance is dark too.)"
          (key (ns-event:key-event-from-ns-event event :down)))
     (if (and (funcall (metal-view-text-input view))
              (not (or (event:modifier-down-p (event:key-event-modifiers key) event:+modifier-super+)
-                      (event:modifier-down-p (event:key-event-modifiers key) event:+modifier-control+))))
+                      (event:modifier-down-p (event:key-event-modifiers key) event:+modifier-control+)))
+             ;; Option-Tab types nothing: with Shift AppKit's key bindings have no command for it and
+             ;; insert U+0019 as text. It is the app's as a key, unless a composition is going on,
+             ;; which is the input method's to end.
+             (not (and (eql (event:key-event-logical-key key) #\Tab)
+                       (event:modifier-down-p (event:key-event-modifiers key) event:+modifier-alt+)
+                       (not (metal-view-marked view)))))
         ;; The app takes text. The key goes to the input method, which answers by inserting text,
         ;; composing, or, for a key that is a command (an arrow, Return), by calling
         ;; DOCOMMANDBYSELECTOR:, which gives the app the key as it is.

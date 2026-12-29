@@ -78,6 +78,11 @@ menu bar. A menu item's shortcut is not said. See
 
 #### Input
 
+- Only Tab and Shift-Tab move the keyboard. Tab with Option (Alt), Control or Command held did too,
+  so Option-Tab, which window switchers such as AltTab use, moved the focus of the app under it. Those
+  chords now go to the app as any key does, and `(shortcut #\Tab :control)` hears them.
+- On macOS, Option-Shift-Tab in a text field typed an invisible control character (U+0019) into it.
+  It types nothing now.
 - A click is no longer lost, or given to another widget, when the pointer moves or leaves the window,
   or the wheel turns, before the next frame is drawn. The same goes for a secondary press, so its menu
   opens where the press was.

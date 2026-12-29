@@ -580,13 +580,22 @@ over nothing in particular is not, and everything that a widget could use is."
     (core:pointer-event (member (core:pointer-event-kind event) '(:move :enter :leave)))
     (core:wheel-event t)))
 
+;;; Tab moves the keyboard with nothing held, or Shift alone. With anything else it is a key like any
+;;; other, which the app may hear: Option-Tab is what window switchers use on a Mac, and Control-Tab
+;;; is what programs use to go between their tabs.
+
+(defun focus-key-p (event)
+  "True if the key EVENT is one that moves the keyboard: Tab or Shift-Tab."
+  (and (eql (core:key-event-logical-key event) #\Tab)
+       (zerop (logandc2 (core:key-event-modifiers event) core:+modifier-shift+))))
+
 (defun begin-frame-input (ui)
   "Turn the events that have arrived into the input of this frame: where the pointer is, an
 edge for a button that went down or up, the keys, the wheel. At most one change of the
 primary button or press of another is taken a frame, and nothing that moves the pointer after
-it, so that the frame finds the pointer where the button changed, and a Tab only when no key
-was taken before it, so that what happened first is seen first; the rest wait for the next
-frame. Returns true if some were left."
+it, so that the frame finds the pointer where the button changed, and a Tab that moves the
+keyboard only when no key was taken before it, so that what happened first is seen first; the
+rest wait for the next frame. Returns true if some were left."
   (let ((changed-button nil)
         (queue (ui-queue ui)))
     (setf (ui-pressed ui) nil
@@ -636,10 +645,9 @@ frame. Returns true if some were left."
              (incf (ui-wheel-dx ui) (float dx 1f0))
              (incf (ui-wheel-dy ui) (float dy 1f0))))
           (core:key-event
-           (when (and (eql (core:key-event-logical-key event) #\Tab)
-                      (ui-keys ui))
+           (when (and (focus-key-p event) (ui-keys ui))
              (return))
-           (if (eql (core:key-event-logical-key event) #\Tab)
+           (if (focus-key-p event)
                (setf (ui-tab-pending ui) (if (core:modifier-down-p (core:key-event-modifiers event)
                                                                    core:+modifier-shift+)
                                              :backward
