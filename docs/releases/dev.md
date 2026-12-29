@@ -57,6 +57,21 @@ toasts. It has been tried with Orca under GNOME: the widgets, their changes, ann
 menu bar. A menu item's shortcut is not said. See
 [Orca](../reference.md#orca).
 
+### Text keys as each platform has them
+
+A text field and a text area take what the platform's own do. On a Mac that adds Cocoa's Control
+keys (A and E, B, F, N and P, D and H, K and Y, T and O), Command-Backspace back to the start of the
+line, Up and Down to the ends of a one-line field, and Option-Up and Option-Down by paragraph. On
+Windows and Linux it adds Control-Insert, Shift-Insert and Shift-Delete, Control-Up and Control-Down
+by paragraph, and Page Up and Page Down; on Windows a move or delete by a word goes to the start of
+the next one. `edit-text` does the same, so a canvas that edits text with it follows.
+`+key-insert+` and `+key-menu+` name two more keys.
+
+On a Mac, `(shortcut #\a :control)` and its like are now heard.
+
+A text widget described before your `shortcut` takes these keys first. To bind one of them yourself,
+call `shortcut` before the widget.
+
 ### Minor features
 
 #### Windowing
@@ -112,10 +127,12 @@ This covers buttons, pressables, checkboxes, switches, sliders, choices, tabs, l
 dividers, dropdowns, menus, combo boxes, Escape in dialogs and popovers, and the menu bar drawn on
 Linux, whose F10 takes no Shift either.
 
-Text, `edit-text` too, takes its editing keys with just their own modifiers: the shortcut key with A,
-C, X, V and Z (with Shift as well only to redo), Option on a Mac or Control elsewhere with an arrow,
-Backspace or Delete, and Command with them on a Mac. Command-Option-C and Command-Shift-A no longer
-copy or select all.
+Text, `edit-text` too, takes its editing keys with just their own modifiers (they are listed
+[above](#text-keys-as-each-platform-has-them)). Command-Option-C and Command-Shift-A no longer copy
+or select all.
+
+On a Mac, Home and End in text now show the start and the end and leave the caret where it is, as
+in the system's own fields. Command with Left or Right moves it to an end.
 
 Two are kept as the platforms have them: Alt-Down opens a dropdown or a combo box on Windows and
 Linux, and Option-Return adds a line to a text area on a Mac.

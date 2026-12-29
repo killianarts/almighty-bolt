@@ -445,10 +445,11 @@ INVALID, PLAIN, PLACEHOLDER and FOCUS behave as for TEXT-FIELD; MAX-ROWS caps th
           (setf taken (nth chosen suggestions)))))
     (let ((index (ui:ui-count ui)))
       (multiple-value-bind (text changed submitted)
-          (text-widgets:text-field (or taken string) :id id :tooltip tooltip :labelled-by labelled-by
-                                                     :width width :enabled enabled :flex flex :font font
-                                                     :invalid invalid :plain plain :placeholder placeholder
-                                                     :focus focus)
+          (let ((text-widgets:*leaves-up-and-down* (and suggestions t)))
+            (text-widgets:text-field (or taken string) :id id :tooltip tooltip :labelled-by labelled-by
+                                                       :width width :enabled enabled :flex flex :font font
+                                                       :invalid invalid :plain plain
+                                                       :placeholder placeholder :focus focus))
         (let ((field (svref (ui:ui-boxes ui) index)))
           (setf (box:box-kind field) :combo-box
                 (ui:float-spec-anchor spec) field

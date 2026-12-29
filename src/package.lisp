@@ -65,6 +65,8 @@
                 #:+key-end+
                 #:+key-page-up+
                 #:+key-page-down+
+                #:+key-insert+
+                #:+key-menu+
                 #:+key-delete-forward+
                 #:+modifier-shift+
                 #:+modifier-control+
@@ -76,6 +78,8 @@
                 #:shortcut-modifiers-p
                 #:command-modifiers-p
                 #:plain-modifiers-p
+                #:clipboard-key
+                #:cancel-key-p
                 #:modifier-down-p
                 #:pointer-event
                 #:make-pointer-event
@@ -434,6 +438,8 @@
            #:+key-end+
            #:+key-page-up+
            #:+key-page-down+
+           #:+key-insert+
+           #:+key-menu+
            #:+key-delete-forward+
            #:+modifier-shift+
            #:+modifier-control+
@@ -445,6 +451,8 @@
            #:shortcut-modifiers-p
            #:command-modifiers-p
            #:plain-modifiers-p
+           #:clipboard-key
+           #:cancel-key-p
            #:modifier-down-p
            #:pointer-event
            #:make-pointer-event

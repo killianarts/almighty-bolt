@@ -188,8 +188,11 @@ high-contrast dark appearance is dark too.)"
   (let* ((view (view-of self))
          (key (ns-event:key-event-from-ns-event event :down)))
     (if (and (funcall (metal-view-text-input view))
-             (not (or (event:modifier-down-p (event:key-event-modifiers key) event:+modifier-super+)
-                      (event:modifier-down-p (event:key-event-modifiers key) event:+modifier-control+)))
+             (not (event:modifier-down-p (event:key-event-modifiers key) event:+modifier-super+))
+             ;; A Control chord is a command of the text's, or the app's, except while something is
+             ;; being composed: then it is the input method's first (Control-K makes katakana).
+             (not (and (event:modifier-down-p (event:key-event-modifiers key) event:+modifier-control+)
+                       (not (metal-view-marked view))))
              ;; Option-Tab types nothing: with Shift AppKit's key bindings have no command for it and
              ;; insert U+0019 as text. It is the app's as a key, unless a composition is going on,
              ;; which is the input method's to end.

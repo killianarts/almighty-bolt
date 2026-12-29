@@ -184,7 +184,10 @@ library names it, or NIL."
         ((= virtual-key win32:+vk-up+) event:+key-up+)
         ((= virtual-key win32:+vk-right+) event:+key-right+)
         ((= virtual-key win32:+vk-down+) event:+key-down+)
-        ((= virtual-key win32:+vk-delete+) event:+key-delete-forward+)))
+        ((= virtual-key win32:+vk-delete+) event:+key-delete-forward+)
+        ((= virtual-key win32:+vk-insert+) event:+key-insert+)
+        ((= virtual-key win32:+vk-apps+) event:+key-menu+)
+        ((= virtual-key win32:+vk-f10+) event:+key-f10+)))
 
 (defun typed-character (text)
   "The first character of TEXT if it is one a key puts into text, or NIL."

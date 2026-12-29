@@ -3642,11 +3642,15 @@ released unless RELEASE."
     (key screen core:+key-end+)
     (key screen #\Backspace :word)
     (assert-equal "hello brave " (value-of screen :line))
-    (key screen core:+key-home+)
+    ;; To the start of the line: a Mac's Home only shows it.
+    #+darwin (send screen (core:make-key-event :timestamp 0 :kind :down :logical-key core:+key-left+
+                                               :modifiers core:+modifier-super+))
+    #-darwin (key screen core:+key-home+)
     (key screen core:+key-delete-forward+ :word)
-    (assert-equal " brave " (value-of screen :line))
+    ;; On Windows a word is deleted with the space after it.
+    (assert-equal #-win32 " brave " #+win32 "brave " (value-of screen :line))
     (key screen #\Backspace :word)
-    (assert-equal " brave " (value-of screen :line))))
+    (assert-equal #-win32 " brave " #+win32 "brave " (value-of screen :line))))
 
 (define-test command-z-undoes-a-run-of-typing-a-run-of-deleting-and-a-paste-each-as-one ()
   (let ((screen (show 'make-selecting)))
@@ -3925,12 +3929,13 @@ left, left to right. What is as wide as the control is the shade inside its edge
 
 #+darwin
 
-(defun ns-key-down (characters key-code &optional (flags 0))
-  "An NSEvent of a key going down that typed CHARACTERS, with the NSEventModifierFlags FLAGS held."
+(defun ns-key-down (characters key-code &optional (flags 0) (own characters))
+  "An NSEvent of a key going down that typed CHARACTERS, with the NSEventModifierFlags FLAGS held;
+OWN is what the key types with none of them but Shift."
   (objc:msg-send :id (objc:objc-class "NSEvent")
                  "keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"
                  (:ulong 10) (:point 0 0) (:ulong flags) (:double 0d0) (:long 0) (:id 0)
-                 (:id (objc:ns-string characters)) (:id (objc:ns-string characters)) (:bool nil)
+                 (:id (objc:ns-string characters)) (:id (objc:ns-string own)) (:bool nil)
                  (:ushort key-code)))
 
 #+darwin
@@ -4243,14 +4248,19 @@ left, left to right. What is as wide as the control is the shade inside its edge
         (text-area "Fixed" :id :fixed :width 200 :rows 2 :read-only t)
         (label "Words to copy" :id :words :selectable t)
         (hear-chords (append *chords* '((:command :shift) (:command :option)
-                                        (:control :shift) (:control :option))))))))
+                                        (:control :shift) (:control :option)
+                                        (:command :control))))))))
 
 (define-test text-takes-the-editing-chords-and-leaves-the-others-to-the-app ()
   (let* ((screen (show 'make-chorded-text :height 500f0))
          ;; What the shortcut key is here, and what moves and deletes by a word.
          (shortcut #+darwin :command #-darwin :control)
          (left core:+key-left+))
-    (flet ((leaves (id key &rest modifiers)
+    (flet ((to-the-end ()
+             ;; A Mac's End only shows the end.
+             #+darwin (chord screen core:+key-right+ :command)
+             #-darwin (chord screen core:+key-end+))
+           (leaves (id key &rest modifiers)
              (let ((*chords-watched* (list key))
                    (before (value-of screen id)))
                (assert-true (heard-p screen key modifiers) id key modifiers)
@@ -4265,7 +4275,7 @@ left, left to right. What is as wide as the control is the shade inside its edge
       (assert-equal "2" (text-in screen :submitted))
       ;; The editing keys with more than their own modifiers are not editing keys. There is something
       ;; to undo, something to paste, and the whole line selected.
-      (chord screen core:+key-end+)
+      (to-the-end)
       (typed screen "!")
       (leaves :line #\z shortcut :option)
       (core:context-set-clipboard-text (screen-context screen) "zz")
@@ -4274,14 +4284,14 @@ left, left to right. What is as wide as the control is the shade inside its edge
         (dolist (letter '(#\c #\x #\v))
           (leaves :line letter shortcut more)))
       (assert-equal "zz" (core:context-clipboard-text (screen-context screen)))
-      (chord screen core:+key-end+)
+      (to-the-end)
       (leaves :line #\a shortcut :shift)
       (leaves :line #\a shortcut :option)
       #+darwin (progn (leaves :line left :command :option)
-                      (leaves :line left :control)
+                      (leaves :line left :command :control)
                       (leaves :line core:+key-home+ :command)
-                      (leaves :line #\Backspace :control)
-                      (leaves :line core:+key-delete-forward+ :control))
+                      (leaves :line #\Backspace :command :control)
+                      (leaves :line core:+key-delete-forward+ :command :control))
       #-darwin (progn (leaves :line left :option)
                       (leaves :line left :command)
                       (leaves :line core:+key-home+ :option)
@@ -4299,11 +4309,12 @@ left, left to right. What is as wide as the control is the shade inside its edge
       (assert-equal "zz" (core:context-clipboard-text (screen-context screen)))
       ;; A text area: Return adds a line, and Up and Down move.
       (click screen :notes)
-      (chord screen core:+key-end+)
+      (to-the-end)
       (leaves :notes #\Return :command)
       (leaves :notes #\Return :control)
       #-darwin (leaves :notes #\Return :option)
-      (dolist (held '((:control) #+darwin (:option) #-darwin (:command)))
+      (dolist (held '(#+darwin (:control) #+darwin (:command :option)
+                      #-darwin (:option) #-darwin (:command)))
         (apply #'leaves :notes core:+key-up+ held))
       (typed screen "!")
       (assert-equal "one!" (value-of screen :notes))
@@ -4319,6 +4330,168 @@ left, left to right. What is as wide as the control is the shade inside its edge
         (assert-equal "zz" (core:context-clipboard-text (screen-context screen))))
       (chord screen #\c shortcut)
       (assert-equal "Words to copy" (core:context-clipboard-text (screen-context screen))))))
+
+;;; --- the keys of text, as each platform has them ---
+
+(defun make-native-text ()
+  (session-let ((line "one two three")
+              (notes (format nil "alpha beta~%gamma~%delta"))
+              (city "Oslo"))
+    (lambda ()
+      (column (:gap 6)
+        (setf line (text-field line :id :line :width 200))
+        (setf notes (text-area notes :id :notes :width 200 :rows 3))
+        (text-area "Fixed" :id :fixed :width 200 :rows 2 :read-only t)
+        (setf city (combo-box city '("Oslo" "Rome") :id :city))
+        (hear-chords '(() (:command) (:control) (:option) (:shift)))))))
+
+(defun at-end-of (id)
+  "A screen of MAKE-NATIVE-TEXT with the keyboard in ID and the caret after all of its text."
+  (let ((screen (show 'make-native-text :height 500f0)))
+    (click screen id)
+    #+darwin (chord screen core:+key-down+ :command)
+    #-darwin (chord screen core:+key-end+ :control)
+    screen))
+
+(defun after (id &rest keys)
+  "The text of ID, with a bar where the caret is, after KEYS (each a key and its modifiers) are
+pressed with the caret at its end."
+  (let ((screen (at-end-of id)))
+    (dolist (key keys)
+      (apply #'chord screen key))
+    (typed screen "|")
+    (value-of screen id)))
+
+(defun lines (&rest lines)
+  (format nil "~{~a~^~%~}" lines))
+
+#+darwin
+(define-test a-mac-field-takes-the-text-keys-a-mac-field-does ()
+  (let ((up core:+key-up+) (left core:+key-left+) (home core:+key-home+))
+    (assert-equal "|one two three" (after :line '(#\a :control)))
+    (assert-equal "one two three|" (after :line '(#\a :control) '(#\e :control)))
+    (assert-equal "o|ne two three" (after :line '(#\a :control) '(#\f :control)))
+    (assert-equal "one two thre|e" (after :line '(#\b :control)))
+    (assert-equal "|ne two three" (after :line '(#\a :control) '(#\d :control)))
+    (assert-equal "one two thre|" (after :line '(#\h :control)))
+    (assert-equal "one two |three" (after :line '(#\b :control :option)))
+    (assert-equal "no|e two three" (after :line '(#\a :control) '(#\f :control) '(#\t :control)))
+    ;; Control-K keeps what it deletes for Control-Y, apart from the clipboard.
+    (assert-equal "o|" (after :line '(#\a :control) '(#\f :control) '(#\k :control)))
+    (assert-equal "one two three|" (after :line '(#\a :control) '(#\f :control) '(#\k :control)
+                                        '(#\y :control)))
+    ;; Command-Backspace deletes back to the start.
+    (assert-equal "|" (after :line '(#\Backspace :command)))
+    ;; Up and Down go to the ends, as with Command or Option.
+    (assert-equal "|one two three" (after :line (list up)))
+    (assert-equal "|one two three" (after :line (list up :command)))
+    (assert-equal "|one two three" (after :line (list up :option)))
+    (assert-equal "one two three|" (after :line (list up) (list core:+key-down+)))
+    (assert-equal "|one two three" (after :line (list left :control)))
+    ;; Home and End show the ends and leave the caret; with Shift, Home selects back to the start.
+    (assert-equal "one two three|" (after :line (list home)))
+    (assert-equal "|" (after :line (list home :shift)))
+    ;; With nowhere to go, Up is the app's.
+    (let ((screen (at-end-of :line))
+          (*chords-watched* (list up)))
+      (chord screen #\a :control)
+      (assert-true (heard-p screen up '())))))
+
+#+darwin
+(define-test a-mac-text-area-takes-the-text-keys-a-mac-text-area-does ()
+  (let ((up core:+key-up+) (home core:+key-home+) (page-up core:+key-page-up+))
+    (assert-equal (lines "alpha beta" "gamma" "|delta") (after :notes '(#\a :control)))
+    (assert-equal (lines "alpha beta" "|gamma" "delta")
+                  (after :notes '(#\p :control) '(#\a :control)))
+    (assert-equal (lines "alpha beta" "gamma|" "delta")
+                  (after :notes '(#\p :control) '(#\n :control) '(#\p :control) '(#\e :control)))
+    (assert-equal (lines "alpha beta" "|gamma" "delta")
+                  (after :notes (list up :option) (list up :option)))
+    (assert-equal (lines "|alpha beta" "gamma" "delta")
+                  (after :notes (list up :command) '(#\o :control) '(#\d :control)))
+    (assert-equal (lines "|" "alpha beta" "gamma" "delta")
+                  (after :notes (list up :command) '(#\o :control)))
+    (assert-equal (lines "alpha beta" "gamma" "|") (after :notes '(#\Backspace :command)))
+    ;; Control-K to the end of the paragraph, then the line feed; two together are put back together.
+    (assert-equal (lines "alpha beta" "|gamma" "delta")
+                  (after :notes (list up :command) '(#\k :control) '(#\k :control) '(#\y :control)))
+    ;; Home and Page Up scroll; with Option, Page Up moves the caret a page.
+    (assert-equal (lines "alpha beta" "gamma" "delta|") (after :notes (list home)))
+    (assert-equal (lines "alpha beta" "gamma" "delta|") (after :notes (list page-up)))
+    (assert-equal (lines "alpha| beta" "gamma" "delta") (after :notes (list page-up :option)))
+    (assert-equal (lines "alpha|") (after :notes (list page-up :shift)))
+    ;; What read-only text is given by Control-K does not replace what was deleted before it.
+    (let ((screen (at-end-of :line)))
+      (chord screen #\a :control)
+      (chord screen #\k :control)
+      (click screen :fixed)
+      (chord screen #\a :control)
+      (chord screen #\k :control)
+      (click screen :line)
+      (chord screen #\y :control)
+      (assert-equal "one two three" (value-of screen :line)))))
+
+#+darwin
+(define-test the-clipboard-keys-of-windows-are-the-apps-on-a-mac ()
+  (let ((screen (at-end-of :line))
+        (*chords-watched* (list core:+key-insert+)))
+    (assert-true (heard-p screen core:+key-insert+ '(:control)))
+    (assert-true (heard-p screen core:+key-insert+ '(:shift)))))
+
+#-darwin
+(define-test text-takes-the-older-clipboard-keys-and-moves-by-paragraph-and-page ()
+  (let ((screen (at-end-of :line))
+        (insert core:+key-insert+))
+    (chord screen core:+key-home+ :shift)
+    (chord screen insert :control)
+    (assert-equal "one two three" (core:context-clipboard-text (screen-context screen)))
+    (chord screen core:+key-delete-forward+ :shift)
+    (assert-equal "" (value-of screen :line))
+    (chord screen insert :shift)
+    (assert-equal "one two three" (value-of screen :line))
+    (assert-equal (lines "alpha beta" "gamma" "|delta")
+                  (after :notes (list core:+key-up+ :control)))
+    (assert-equal (lines "alpha beta" "|gamma" "delta")
+                  (after :notes (list core:+key-up+ :control) (list core:+key-up+ :control)))
+    (assert-equal (lines "alpha| beta" "gamma" "delta") (after :notes (list core:+key-page-up+)))))
+
+(define-test down-opens-suggestions-wherever-the-caret-is ()
+  (let ((screen (at-end-of :city)))
+    #+darwin (chord screen #\a :control)
+    #-darwin (chord screen core:+key-home+)
+    (chord screen core:+key-down+)
+    (assert-true (menu-of screen))))
+
+#+darwin
+(define-test control-and-a-letter-pressed-in-a-window-is-that-letter ()
+  ;; AppKit gives the control character as what is typed (U+000B for Control-K).
+  (objc:with-masked-float-traps
+    (objc:with-autorelease-pool
+      (objc:msg-send :id (objc:objc-class "NSApplication") "sharedApplication")
+      (let* ((screen (show 'make-composing))
+             (context (screen-context screen))
+             (seen '())
+             (view (view:make-metal-view
+                    :width 200 :height 100
+                    :event-handler (lambda (event)
+                                     (push event seen)
+                                     (core:handle-event (screen-app screen) event)
+                                     (draw screen))
+                    :text-input (lambda ()
+                                  (values (core:context-text-input-p context) 0d0 0d0 0d0 0d0))))
+             (object (view:metal-view-object view))
+             (window (window:make-window :title "test" :width 200 :height 100)))
+        (window:set-content-view window object)
+        (click screen :first)
+        (typed screen "one")
+        (objc:msg-send :void object "keyDown:"
+                       (:id (ns-key-down (string (code-char 1)) 0 (ash 1 18) "a")))
+        (let ((key (first seen)))
+          (assert-true (typep key 'core:key-event) key)
+          (assert-eql #\a (core:key-event-logical-key key))
+          (assert-eql core:+modifier-control+ (core:key-event-modifiers key)))
+        (typed screen "|")
+        (assert-equal "|one" (value-of screen :first))))))
 
 (defun make-only-a-dialog ()
   (lambda ()

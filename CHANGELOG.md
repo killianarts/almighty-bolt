@@ -28,6 +28,8 @@ are not listed.
 
 ### Fixed
 
+- Text takes the keys each platform's own text fields do ([notes](docs/releases/dev.md#text-keys-as-each-platform-has-them)).
+- On a Mac, a shortcut on Control and a letter is heard: the key arrived as a control character, so `(shortcut #\a :control)` was never true. A Control chord typed while the input method is composing goes to it.
 - Tab with Option (Alt), Control or Command held no longer moves the keyboard, so a window switcher's Option-Tab leaves the app alone; `shortcut` now hears these chords ([notes](docs/releases/dev.md#input)).
 - On macOS, Option-Shift-Tab in a text field no longer types an invisible control character into it ([notes](docs/releases/dev.md#input)).
 - On Linux, a click in the space that wide tracking leaves between letters goes to the nearer caret, where it could go several characters on ([notes](docs/releases/dev.md#text)).

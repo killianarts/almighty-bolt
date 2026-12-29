@@ -18,19 +18,32 @@ have an id; containers keep an optional `:id`. In a loop over data the id is the
 item's own (`:id (task-id task)`), so that state follows the item when the list
 is re-sorted.
 
-A text field takes the keys a Mac text field does: the arrows (with Shift to
-select and Option to move by a word), Home, End, Backspace, forward delete,
-Command-A to select everything, Command-Z and Command-Shift-Z to undo and redo
-(a run of typing, or of deleting, is one edit), and Command-C, Command-X and
-Command-V to copy, cut and paste through the system's clipboard. A line break
-that is pasted into it becomes a space. The pointer selects as in a Mac text
+Text takes the keys the platform's own text fields do. On a Mac: the arrows (with
+Shift to select, Option to move by a word, Command to go to an end), Backspace and
+forward delete (with Option, a word), Command-Backspace back to the start of the
+line, Up and Down (in a one-line field, to the start and the end; with Option, by a
+paragraph), Command-A, Command-Z and Command-Shift-Z (a run of typing, or of
+deleting, is one edit), Command-C, Command-X and Command-V, and Cocoa's Control
+keys: A and E (the ends of the paragraph), B, F, N and P (move), D and H (delete),
+K and Y (delete to the end of the paragraph, and put it back), T (swap two
+characters) and O (open a line). Home, End, Page Up and Page Down scroll and leave
+the caret where it is; with Shift, or Option for a page, they move it. Your own
+`DefaultKeyBinding.dict` is not read.
+
+On Windows and Linux Control does what Command does above, Control with an arrow,
+Backspace or Delete moves or deletes by a word (on Windows to the start of the next
+word), Control-Up and Control-Down move by a paragraph, Control-Y redoes too,
+Control-Insert, Shift-Insert and Shift-Delete copy, paste and cut, Home and End go
+to the ends of the line, and Page Up and Page Down move the caret by a page (see
+[On Windows](#on-windows)).
+
+A field takes Up and Down only when they move the caret, so one with nowhere to go
+is the app's; a combo box with suggestions takes neither from them. A line break
+that is pasted into a field becomes a space. The pointer selects as in a Mac text
 field: a press puts the caret, a drag selects, a double-click selects a word and
 a triple-click all of the field, and a drag after a double- or triple-click goes
 on by whole words or lines. A host made without a window (in a test or a replay)
-keeps what is copied to itself, and never touches the clipboard. On Windows,
-Control does what Command does here and Control with an arrow moves by a word,
-Control-Y redoes too, and Home and End go to the ends of the line in a text area
-(see [On Windows](#on-windows)).
+keeps what is copied to itself, and never touches the clipboard.
 
 While a text field, a combo box or a text area has the keyboard, what is typed
 goes through the system's input method, as in a Mac text field. Text comes as it
@@ -279,10 +292,9 @@ these) never reach the app.
 A widget takes a key only as it is, or with Shift. With Command, Control or
 Option (Alt) held it is the app's: `(bolt:shortcut #\Return :shortcut)` is heard
 with the keyboard on a button, which it does not press, or in a field, which it
-does not submit. In text, the keys that edit keep their modifiers, and no others:
-the shortcut key with A, C, V, X and Z (with Shift as well only to redo), Option
-on a Mac or Control elsewhere with an arrow, Backspace or Delete, and Command
-with them on a Mac. Two more are the platforms' own: Alt-Down opens a dropdown or
+does not submit. In text, the keys that edit (listed
+under `text-field` above) are taken with just their own modifiers. Two more are the
+platforms' own: Alt-Down opens a dropdown or
 a combo box on Windows and Linux, and Option-Return puts a line in a text area on
 a Mac. A `canvas` with the keyboard is given every key.
 
@@ -339,8 +351,9 @@ A `text-area` is a text field of several lines: `:rows` lines tall (6 if not
 given) and `:width` wide (320), with the lines that are too long going on in the
 next. It returns the text and whether it changed; its lines end in a line feed.
 Return puts one in. Up and Down move a line, keeping to where across the first
-of them started; Command-Up and Command-Down go to the start and the end of the
-text, and Command-Left and Command-Right to the start and the end of the line.
+of them started; on a Mac, Command-Up and Command-Down go to the start and the end
+of the text, and Command-Left and Command-Right to the start and the end of the
+line.
 The other keys, the pointer, and copy, cut and paste, are a text field's (a
 triple-click selects the paragraph, up to and with its line feed); a pasted line
 break stays one (a return, or a return and a line feed, becomes a line feed). It
