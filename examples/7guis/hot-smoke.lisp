@@ -12,7 +12,6 @@
 
 (asdf:load-system "almighty-bolt-7guis/launcher")
 (asdf:load-system "almighty-bolt-7guis/apps")
-(asdf:load-system "almighty-bolt-stress/apps")
 
 (defpackage #:almighty-bolt-7guis/hot-smoke
   (:use #:cl)
@@ -55,8 +54,7 @@
   (or (find-symbol name package) (error "No ~a in ~a." name package)))
 
 (defun deliver (host event)
-  (host:call-on-ui-thread host:*platform* (lambda () (host:host-deliver-event host event)))
-  (sleep 0.05))
+  (host:call-on-ui-thread host:*platform* (lambda () (host:host-deliver-event host event))))
 
 (defun click (host id)
   (multiple-value-bind (x y w h) (core:lookup-target (host:host-app host) id)
@@ -66,12 +64,14 @@
       (deliver host (core:make-pointer-event :timestamp 0 :kind :down :x px :y py :button 0
                                              :buttons 1 :click-count 1))
       (deliver host (core:make-pointer-event :timestamp 0 :kind :up :x px :y py :button 0
-                                             :buttons 0 :click-count 1)))))
+                                             :buttons 0 :click-count 1))
+      (host:wait-for-idle host))))
 
 (defun type-text (host string)
   (loop :for character :across string
         :do (deliver host (core:make-key-event :timestamp 0 :kind :down :logical-key character
-                                               :modifiers 0))))
+                                               :modifiers 0)))
+  (host:wait-for-idle host))
 
 (defun entries (host)
   "How the app's entries are shown, read from the state the host keeps for it."
@@ -83,7 +83,7 @@
 (defun caret (host)
   "What has the keyboard and where its caret is: the key of the focused widget, the caret's index
 and the text of its field, as a list, or (NIL) if no field has the keyboard."
-  (sleep 0.2)
+  (host:wait-for-idle host)
   (let* ((ui (funcall (symbol-in "ALMIGHTY-BOLT/UI/IMMEDIATE" "IMMEDIATE-APP-UI")
                       (host:host-app host)))
          (key (funcall (symbol-in "ALMIGHTY-BOLT/UI/UI" "UI-FOCUS") ui))
@@ -121,7 +121,7 @@ and the text of its field, as a list, or (NIL) if no field has the keyboard."
     (let ((took (wait-for (lambda () (present-p host :probe)) 90)))
       (check "the saved file changed the app" took (and took (format nil "~,2f s" took))))
     (check "the app was made again" (not (eq before-app (host:host-app host))))
-    (sleep 1)
+    (host:wait-for-idle host)
     (let ((after-entries (entries host))
           (after-caret (caret host)))
       (check "the entries are the same" (equal before-entries after-entries)
@@ -146,13 +146,13 @@ and the text of its field, as a list, or (NIL) if no field has the keyboard."
         (entries (entries host)))
     ;; A file that does not read: the parenthesis is not closed.
     (save-with "(bolt:label \"Filter prefix:\" :id :filter-label")
-    (sleep 3)
+    (sleep 0.6)
     (check "a file that does not read changes nothing"
            (and (eq instance (host:host-app host)) (present-p host :name)))
     ;; Code that compiles and fails when the app runs: the new app is made, fails in its first
     ;; frame, and the old one is put back.
     (save-with "(bolt:label (error \"broken on purpose\") :id :filter-label)")
-    (sleep 4)
+    (sleep 0.8)
     (check "an edit that fails when the app runs leaves the old app"
            (and (eq instance (host:host-app host)) (present-p host :name)))
     (check "and the entries are still there" (equal entries (entries host)))
@@ -161,7 +161,7 @@ and the text of its field, as a list, or (NIL) if no field has the keyboard."
     (let ((took (wait-for (lambda () (not (eq instance (host:host-app host)))) 90)))
       (check "the file put back is made into the app again" took
              (and took (format nil "~,2f s" took))))
-    (sleep 1)
+    (host:wait-for-idle host)
     (check "and the entries are still there" (equal entries (entries host)))))
 
 (defun drive ()
@@ -174,7 +174,7 @@ and the text of its field, as a list, or (NIL) if no field has the keyboard."
                                  (check "the check runs to its end" nil
                                         (princ-to-string condition)))))
            (wait-for (lambda () (plusp (core:frame-ring-total (host:host-ring host)))) 20)
-           (sleep 1.5)
+           (host:wait-for-idle host)
            (use-the-app host)
            (what-saving-does host)
            (what-a-bad-save-does host))
@@ -202,4 +202,4 @@ and the text of its field, as a list, or (NIL) if no field has the keyboard."
                          (sb-ext:exit :code 2 :abort t))
                        :name "hot smoke watchdog")
 ;; The event loop runs on this, the main, thread, and returns when the window is closed.
-(funcall (intern "RUN" "ALMIGHTY-BOLT-7GUIS/LAUNCHER") :crud :hot t)
+(funcall (intern "RUN" "ALMIGHTY-BOLT-7GUIS/LAUNCHER") :crud :hot t :watch-interval 0.05)

@@ -65,6 +65,8 @@
                 #:+key-end+
                 #:+key-page-up+
                 #:+key-page-down+
+                #:+key-insert+
+                #:+key-menu+
                 #:+key-delete-forward+
                 #:+modifier-shift+
                 #:+modifier-control+
@@ -75,6 +77,9 @@
                 #:+modifier-secondary-press+
                 #:shortcut-modifiers-p
                 #:command-modifiers-p
+                #:plain-modifiers-p
+                #:clipboard-key
+                #:cancel-key-p
                 #:modifier-down-p
                 #:pointer-event
                 #:make-pointer-event
@@ -176,6 +181,7 @@
                 #:text-state-string
                 #:text-state-caret
                 #:text-state-anchor
+                #:text-state-upstream
                 #:text-state-selection-start
                 #:text-state-selection-end
                 #:text-state-selection-p
@@ -497,6 +503,8 @@
            #:+key-end+
            #:+key-page-up+
            #:+key-page-down+
+           #:+key-insert+
+           #:+key-menu+
            #:+key-delete-forward+
            #:+modifier-shift+
            #:+modifier-control+
@@ -507,6 +515,9 @@
            #:+modifier-secondary-press+
            #:shortcut-modifiers-p
            #:command-modifiers-p
+           #:plain-modifiers-p
+           #:clipboard-key
+           #:cancel-key-p
            #:modifier-down-p
            #:pointer-event
            #:make-pointer-event
@@ -605,6 +616,7 @@
            #:text-state-string
            #:text-state-caret
            #:text-state-anchor
+           #:text-state-upstream
            #:text-state-selection-start
            #:text-state-selection-end
            #:text-state-selection-p

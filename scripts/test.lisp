@@ -32,7 +32,7 @@ PATH does not matter) with no init files, that runs ARGUMENTS and exits, and ent
 (defun test-system-command (system)
   "The command that tests SYSTEM, with ASDF looking only in this tree (as the Makefile's REGISTRY)."
   (lisp "--eval" "(require :asdf)"
-        "--eval" "(asdf:initialize-source-registry (list :source-registry (list :tree (uiop:getcwd)) :ignore-inherited-configuration))"
+        "--eval" "(asdf:initialize-source-registry (list :source-registry (list :exclude \".claude\") (list :tree (uiop:getcwd)) :ignore-inherited-configuration))"
         "--eval" (format nil "(asdf:test-system ~s)" system)))
 
 (defun on-path (name)

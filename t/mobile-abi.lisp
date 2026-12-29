@@ -84,10 +84,15 @@
     (assert-true (saw "label=Sell milk 🥛" (said shell "key return" "frame" "dump")))
     ;; What an input method composes is drawn and not yet in the field, its caret where the input
     ;; method has it, counted in UTF-16 units: after two glasses of milk, four of them.
+    ;; On Linux and Android the input method is told the caret inside what is composed; on a Mac and
+    ;; an iPhone where the composition starts, which has not moved, so the keyboard is not told again.
     (let ((composing (said shell "compose-at 4 🥛🥛ab" "frame")))
-      (assert-true (saw "caret=42," composing))
-      (assert-true (saw "text=" composing))
-      (assert-false (saw "text=🥛" composing)))
+      #+linux (progn
+                (assert-true (saw "caret=42," composing))
+                (assert-true (saw "text=" composing))
+                (assert-false (saw "text=🥛" composing)))
+      #-linux (assert-false (saw "keyboard show" composing))
+      (assert-false (saw "value=🥛" (said shell "dump"))))
     (assert-false (saw "text=に" (said shell "compose にほん" "frame")))
     (assert-true (saw "text=日本" (said shell "commit 日本" "frame")))
     (let ((copied (said shell "chord a" "frame" "chord c" "frame")))

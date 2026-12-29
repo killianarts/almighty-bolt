@@ -39,6 +39,8 @@ are not listed.
 - `push-backdrop-blur`: what is under a rounded rectangle, blurred and tinted, in a canvas or a style ([notes](docs/releases/dev.md#frosted-glass)).
 - A style can draw the knobs under a selection (`paint-text-handle`) ([notes](docs/releases/dev.md#touch-and-phones)).
 - A style can draw the screens, bars and sheets (`paint-page`, `paint-bar`, `paint-tab-item`, `style-tab-text`, `paint-sheet`, `paint-refresh`), bring menus up as sheets (`style-overlay-presentation`), and set `:tab-bar-height` and `:transition-ms` ([notes](docs/releases/dev.md#screens-tabs-and-sheets)).
+- Tab to a text field selects what is in it, as in the platforms' own fields ([notes](docs/releases/dev.md#tab-to-a-field-selects-its-text)).
+- A widget with the keyboard leaves a key held with Command, Control or Option (Alt) to the app, so `shortcut` hears it, and text takes its editing keys with just their own modifiers ([notes](docs/releases/dev.md#keys-held-with-command-control-or-option)).
 
 ### Deprecated
 
@@ -48,6 +50,14 @@ are not listed.
 
 - A press that arrives in the same frame as typed text, as when a phone's keyboard puts in the word it is composing as a button is tapped, no longer takes the keyboard from the field before the field has the text ([notes](docs/releases/dev.md#touch-and-phones)).
 - A replay script with typed text could be written as `#A((7) base-char . "…")`, which only SBCL reads. Strings are now written as `"…"` ([notes](docs/releases/dev.md#the-core-on-ecl)).
+- In a text area, the end of a wrapped line is on that line: Command-Right (End on Windows and Linux), a click past it and Up or Down into it drew the caret at the start of the next.
+- Lists and trees find a row by typing; lists take Home, End and the page keys, sliders the page keys, menus Home and End; Command-period cancels on a Mac; the menu key and Shift-F10 open a context menu on Windows and Linux.
+- An open context menu takes the keys, though a widget in its area has the keyboard (Return pressed that widget instead).
+- On a Mac, Command-period and Control-Tab never reached the app: AppKit kept them.
+- Text takes the keys each platform's own text fields do ([notes](docs/releases/dev.md#text-keys-as-each-platform-has-them)).
+- On a Mac, a shortcut on Control and a letter is heard: the key arrived as a control character, so `(shortcut #\a :control)` was never true. A Control chord typed while the input method is composing goes to it.
+- Tab with Option (Alt), Control or Command held no longer moves the keyboard, so a window switcher's Option-Tab leaves the app alone; `shortcut` now hears these chords ([notes](docs/releases/dev.md#input)).
+- On macOS, Option-Shift-Tab in a text field no longer types an invisible control character into it ([notes](docs/releases/dev.md#input)).
 - On Linux, a click in the space that wide tracking leaves between letters goes to the nearer caret, where it could go several characters on ([notes](docs/releases/dev.md#text)).
 - On Linux, a line with a return or a line or paragraph separator in it keeps the text after it, and a line break in a line has no width, as on macOS ([notes](docs/releases/dev.md#text)).
 - On Linux, text can be measured and fonts loaded on any thread while another is using the text engine, which could corrupt memory ([notes](docs/releases/dev.md#text)).
@@ -55,8 +65,10 @@ are not listed.
   frame is drawn ([notes](docs/releases/dev.md#input)).
 - A press of one mouse button is no longer judged where another went down when both arrive in one
   frame ([notes](docs/releases/dev.md#input)).
-- On macOS and Linux, a composition from the input method no longer follows the keyboard from one
-  text widget into another ([notes](docs/releases/dev.md#input)).
+- A composition from the input method no longer follows the keyboard from one text widget into
+  another. The text widget it was typed into keeps it, as native fields do ([notes](docs/releases/dev.md#input)).
+- On macOS and Windows, the input method's suggestions no longer move right as more is typed: they
+  stay under the start of what is composed ([notes](docs/releases/dev.md#input)).
 
 ### Security
 

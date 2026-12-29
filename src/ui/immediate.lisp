@@ -324,6 +324,7 @@ counting its children."
                       (state (text-widgets:area-state-state area)))
                  (hash-numbers (marks-hash paint (text-widgets:area-state-marks area))
                                (core:text-state-caret state) (core:text-state-anchor state)
+                               (if (core:text-state-upstream state) 1 0)
                                (text-widgets:editable-marked-selection area)
                                (text-widgets:editable-marked-selection-length area)
                                (sxhash (text-widgets:area-state-placeholder area))
@@ -514,7 +515,8 @@ keyboard: it goes there when the dialog comes, and Tab goes round inside it."
           (setf (ui:ui-focus ui)
                 (if (eq direction :forward)
                     (if position (nth (mod (1+ position) (length keys)) keys) (first keys))
-                    (if position (nth (mod (1- position) (length keys)) keys) (car (last keys))))))))))
+                    (if position (nth (mod (1- position) (length keys)) keys) (car (last keys)))))
+          (setf (ui:ui-tabbed-to ui) (ui:ui-focus ui)))))))
 
 ;;; --- what floats above the screen ---
 
@@ -750,8 +752,8 @@ error over it (SHOW-FAILURE), and the window goes on: the next frame is made as 
 
 (defun note-text-focus (ui context)
   "Say in CONTEXT if the input method has gone from one widget to another since the last frame: what
-it was composing was for the first one, which has dropped it, so the input method is to drop it too
-rather than go on with it in the second."
+it was composing was for the first one, which keeps it (see COMMIT-COMPOSITION), so the input method
+is to drop it rather than go on with it in the second."
   (let ((now (if (core:context-text-input-p context) (ui:ui-focus ui) 0))
         (before (ui:ui-text-focus ui)))
     (when (and (/= now 0) (/= before 0) (/= now before))

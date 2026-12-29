@@ -3,9 +3,9 @@
 ;;;; while nothing is asked for, and one when another thread asks; the mouse's presses, clicks and
 ;;;; wheel at the right points; a resize; keys pressed (through SendInput, as a keyboard would) in a
 ;;;; text field, with Control as the key of shortcuts and of moving by a word, and AltGr typing; an
-;;;; input method's composition (Japanese, which the person signed in must have as an input language); copy
-;;;; and paste through the system's clipboard; the pointer's shape over a field and off it; an image
-;;;; file read; the Save and Open dialogs, answered with keys; the app's menus in the window's menu
+;;;; input method's composition (Japanese, which the person signed in must have as an input language),
+;;;; also left behind by the keyboard going to another field; copy and paste through the system's
+;;;; clipboard; the pointer's shape over a field and off it; an image file read;the Save and Open dialogs, answered with keys; the app's menus in the window's menu
 ;;;; bar, chosen by their shortcuts, the mouse's message and the keyboard; what UI Automation reads of
 ;;;; a window and does to it, from another process, as Narrator does; the app
 ;;;; made again when code is compiled; work handed to the windows' thread; and the loop stopping when
@@ -33,6 +33,7 @@
                     (#:win32 #:almighty-bolt/platform/windows/win32)
                     (#:window #:almighty-bolt/platform/windows/window)
                     (#:clipboard #:almighty-bolt/platform/windows/clipboard)
+                    (#:ime #:almighty-bolt/platform/windows/ime)
                     (#:device #:almighty-bolt/render/d3d11/device)
                     (#:renderer #:almighty-bolt/render/d3d11/renderer)
                     (#:windows-host #:almighty-bolt/platform/windows/host)
@@ -112,10 +113,10 @@ their baseline 70 points down.")
   (logior (ldb (byte 16 0) x) (ash (ldb (byte 16 0) y) 16)))
 
 (defun at-rest-p (host)
-  "True if HOST makes no frame for a second and a half with nothing asked of it."
+  "True if HOST makes no frame for half a second with nothing asked of it."
   (host:wait-for-idle host)
   (let ((before (frames host)))
-    (sleep 1.5)
+    (sleep 0.5)
     (= before (frames host))))
 
 ;;; The keyboard, as a person's: SendInput puts keys in the input of the window in front, and Windows
@@ -797,6 +798,109 @@ area, as a list of pixels."
 (defun caret-rect (context)
   (coerce (app-instance:context-text-input-rect context) 'list))
 
+(defun composed-width (host)
+  "How wide the lines under what is being composed are, in points, in HOST's last frame: 0 while
+nothing is."
+  (ui (lambda ()
+        (let ((list (host:host-display-list host)))
+          (loop :for i :below (dl:display-list-count list)
+                :when (and (= (dl:display-list-kind list i) dl:+command-rect+)
+                           (<= (dl:display-list-height list i) 2f0)
+                           ;; The field's own edges are as wide as it is.
+                           (< (dl:display-list-width list i) 250f0))
+                  :sum (dl:display-list-width list i))))))
+
+(defvar *first-text* "" "What the first field of the two holds, as of its last frame.")
+(defvar *second-text* "" "What the second field of the two holds, as of its last frame.")
+
+(defun make-two-fields-app ()
+  (let ((first "") (second ""))
+    (lambda ()
+      (bolt:column (:gap 30)
+        (setf first (bolt:text-field first :id :first :width 300))
+        (setf second (bolt:text-field second :id :second :width 300))
+        (setf *first-text* first
+              *second-text* second)))))
+
+(defun commit-instead (cancel hwnd)
+  "In place of CANCEL-COMPOSITION, on the windows' thread: the input method commits, as Microsoft's
+did now and then when told to cancel."
+  (declare (ignore cancel))
+  (let ((context (cffi:foreign-funcall "ImmGetContext" :pointer hwnd :pointer)))
+    (cffi:foreign-funcall "ImmNotifyIME" :pointer context :uint32 #x15 :uint32 1 :uint32 0 :int32)
+    (cffi:foreign-funcall "ImmReleaseContext" :pointer hwnd :pointer context :int32)))
+
+(defun check-composition-left-behind (what)
+  "The keyboard goes from one field to another while the input method composes: the first field keeps
+what was composed, once, nothing of it reaches the second, and what is composed next does. WHAT says
+how the input method is made to stop."
+  (let* ((host (bolt:open-window #'make-two-fields-app :title "Win32 fields" :width 400 :height 200))
+         (hwnd (hwnd host))
+         (context (host:host-context host))
+         (te (string (code-char #x3066)))
+         (ka (string (code-char #x304b))))
+    (labels ((press (id)
+               (multiple-value-bind (x y width height) (app-instance:lookup-target (host:host-app host) id)
+                 (let* ((scale (app-instance:context-scale context))
+                        (at (lparam (round (* (+ x (/ width 2)) scale)) (round (* (+ y (/ height 2)) scale)))))
+                   (win32:post-message hwnd win32:+wm-lbuttondown+ win32:+mk-lbutton+ at)
+                   (win32:post-message hwnd win32:+wm-lbuttonup+ 0 at))))
+             (composing (text)
+               "Compose TEXT, and wait until the field shows it."
+               (compose hwnd text)
+               (and (wait-for (lambda () (> (composed-width host) 5)) 3)
+                    (progn (host:wait-for-idle host) t)))
+             (settle ()
+               (sleep 0.3)
+               (host:wait-for-idle host)))
+      (setf *first-text* "" *second-text* "")
+      (host:wait-for-first-frame host)
+      (bring-to-front hwnd)
+      (host:wait-for-idle host)
+      (press :first)
+      (wait-for (lambda () (not (with-input-context hwnd #'cffi:null-pointer-p))) 3)
+      (host:wait-for-idle host)
+      ;; Composed at once, Microsoft's IME committed it by itself in 2 tries of 4 (as if its keys had
+      ;; been typed the moment it was given the window); after 0.3 seconds, in none of 24.
+      (sleep 0.5)
+      (check (format nil "~a: a composition is going on in the first field" what)
+             (and (composing te)
+                  (progn (settle) (equal (composition-text hwnd) te))
+                  (string= *first-text* ""))
+             (format nil "~s, ~s" (composition-text hwnd) *first-text*))
+      (let ((line (second (caret-rect context))))
+        (press :second)
+        (check (format nil "~a: the keyboard goes to the second field" what)
+               (wait-for (lambda () (> (second (caret-rect context)) (+ line 10))) 3)))
+      (settle)
+      (check (format nil "~a: the input method composes nothing any more" what)
+             (equal (composition-text hwnd) "")
+             (format nil "~s" (composition-text hwnd)))
+      ;; As Return would, were it still composing.
+      (notify-composition hwnd 1)
+      (settle)
+      (check (format nil "~a: the first field keeps it, once, and nothing of it reaches the second" what)
+             (and (string= *first-text* te) (string= *second-text* ""))
+             (format nil "~s and ~s" *first-text* *second-text*))
+      (composing ka)
+      (notify-composition hwnd 1)
+      (check (format nil "~a: what is composed next goes into the second field" what)
+             (wait-for (lambda () (string= *second-text* ka)) 3)
+             (format nil "~s" *second-text*)))
+    (bolt:close-window host)
+    (wait-for (lambda () (not (host:host-open-p host))))))
+
+(defun check-composition-moving ()
+  (check-composition-left-behind "dropped")
+  (let ((told 0))
+    (sb-int:encapsulate 'ime:cancel-composition 'commit-instead
+                        (lambda (cancel hwnd)
+                          (incf told)
+                          (commit-instead cancel hwnd)))
+    (unwind-protect (check-composition-left-behind "committed instead")
+      (sb-int:unencapsulate 'ime:cancel-composition 'commit-instead))
+    (check "the input method was told to stop once, and committed" (= told 1) told)))
+
 (defun check-input-method ()
   (let* ((host (bolt:open-window #'make-typing-app :title "Win32 input method" :width 400 :height 120))
          (hwnd (hwnd host))
@@ -833,11 +937,14 @@ area, as a list of pixels."
           (let ((before (caret-rect context))
                 (scale (window:window-scale window)))
             (compose hwnd (coerce (list japanese (code-char #x307b) (code-char #x3093)) 'string))
-            (check "what is being composed is shown in the field, the caret after it, and is not its text yet"
-                   (and (wait-for (lambda () (> (first (caret-rect context)) (+ (first before) 10))) 3)
+            (check "what is being composed is shown in the field, underlined, and is not its text yet"
+                   (and (wait-for (lambda () (> (composed-width host) 10)) 3)
                         (string= *field-text* ""))
-                   (format nil "~a to ~a, ~s" before (caret-rect context) *field-text*))
+                   (format nil "~a under it, ~s" (composed-width host) *field-text*))
             (host:wait-for-idle host)
+            (check "the input method is told of the start of what is composed, as a Windows field tells it"
+                   (= (first (caret-rect context)) (first before))
+                   (format nil "~a, ~a before composing" (caret-rect context) before))
             (destructuring-bind (x y width height) (caret-rect context)
               (let ((left (round (* x scale))) (top (round (* y scale)))
                     (right (round (* (+ x (max width 1)) scale))) (bottom (round (* (+ y height) scale))))
@@ -860,11 +967,13 @@ area, as a list of pixels."
                      (loop :repeat 3
                            :do (compose hwnd (string (code-char #x304b)))
                                (wait-for (lambda () (and (equal (composition-text hwnd) (string (code-char #x304b)))
-                                                         (> (first (caret-rect context)) (+ (first committed) 5))))
+                                                         (> (composed-width host) 5)))
                                          3)
                                (host:wait-for-idle host)
                                (compose hwnd "")
-                               (let ((dropped (wait-for (lambda () (equal (caret-rect context) committed)) 3)))
+                               (let ((dropped (wait-for (lambda () (and (zerop (composed-width host))
+                                                                        (equal (caret-rect context) committed)))
+                                                        3)))
                                  (push (list *field-text* (caret-rect context)) tries)
                                  (when (and dropped (string= *field-text* before))
                                    (return t))
@@ -895,7 +1004,8 @@ area, as a list of pixels."
               (check "and none of it comes back when the field takes the keyboard again"
                      (and (equal (composition-text hwnd) "")
                           (progn (sleep 0.3) (host:wait-for-idle host) (string= *field-text* left)))
-                     (format nil "~s, ~s, was ~s" (composition-text hwnd) *field-text* left)))))
+                     (format nil "~s, ~s, was ~s" (composition-text hwnd) *field-text* left))))
+          (check-composition-moving))
         (ui (lambda () (cffi:foreign-funcall "ActivateKeyboardLayout" :pointer previous :uint32 0 :pointer))))
       (bolt:close-window host)
       (check "the input method's window closes" (wait-for (lambda () (not (host:host-open-p host))))))))

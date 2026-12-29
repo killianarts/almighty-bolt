@@ -177,6 +177,8 @@ or NIL."
     ((#xff0d #xff8d) #\Return)          ; Return, KP_Enter
     (#xff1b #\Escape)
     (#xffc7 event:+key-f10+)
+    ((#xff63 #xff9e) event:+key-insert+)
+    (#xff67 event:+key-menu+)
     ((#xff50 #xff95) event:+key-home+)
     ((#xff51 #xff96) event:+key-left+)
     ((#xff52 #xff97) event:+key-up+)

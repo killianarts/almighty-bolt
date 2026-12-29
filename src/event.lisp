@@ -11,6 +11,8 @@
            #:+key-end+
            #:+key-page-up+
            #:+key-page-down+
+           #:+key-insert+
+           #:+key-menu+
            #:+key-delete-forward+
            #:+key-f10+
            #:+modifier-shift+
@@ -22,6 +24,9 @@
            #:+modifier-secondary-press+
            #:shortcut-modifiers-p
            #:command-modifiers-p
+           #:plain-modifiers-p
+           #:clipboard-key
+           #:cancel-key-p
            #:modifier-down-p
            #:pointer-event
            #:make-pointer-event
@@ -138,6 +143,8 @@
 (defconstant +key-end+ (code-char #xF72B))
 (defconstant +key-page-up+ (code-char #xF72C))
 (defconstant +key-page-down+ (code-char #xF72D))
+(defconstant +key-insert+ (code-char #xF727))
+(defconstant +key-menu+ (code-char #xF735))
 ;; Opens the menu bar the library draws where the system shows none (menu-bar.lisp).
 (defconstant +key-f10+ (code-char #xF70D))
 
@@ -183,6 +190,12 @@ characters there), elsewhere Control, Alt or the Windows key (a key's character 
 arrives without them)."
   (modifier-down-p modifiers #+darwin (logior +modifier-super+ +modifier-control+)
                              #-darwin (logior +modifier-control+ +modifier-alt+ +modifier-super+)))
+
+(defun plain-modifiers-p (modifiers)
+  "True if MODIFIERS hold nothing, or Shift alone: a widget that has the keyboard may take a key so
+held. With Command, Control, Option (Alt) or the Windows key it is the app's, unless it is one that
+edits text on the platform."
+  (zerop (logandc2 modifiers +modifier-shift+)))
 
 (defstruct (event (:constructor nil))
   "Base of every event."
@@ -279,6 +292,29 @@ committed. SELECTION-START and SELECTION-LENGTH are in characters of TEXT."
 (defstruct (focus-event (:include event))
   "The window gained or lost keyboard focus."
   (focused-p (required 'focused-p) :type boolean :read-only t))
+
+(defun clipboard-key (event)
+  "What the key EVENT asks of the clipboard, :COPY, :CUT or :PASTE, or NIL: the shortcut key with C, X
+or V, and on Windows and Linux Control-Insert, Shift-Delete and Shift-Insert as well."
+  (let ((key (key-event-logical-key event))
+        (modifiers (key-event-modifiers event)))
+    (when (and (eq (key-event-kind event) :down) (characterp key))
+      (cond ((eql modifiers +modifier-shortcut+)
+             (cond ((char-equal key #\c) :copy)
+                   ((char-equal key #\x) :cut)
+                   ((char-equal key #\v) :paste)
+                   #-darwin ((eql key +key-insert+) :copy)))
+            #-darwin
+            ((eql modifiers +modifier-shift+)
+             (cond ((eql key +key-insert+) :paste)
+                   ((eql key +key-delete-forward+) :cut)))))))
+
+(defun cancel-key-p (event)
+  "True if the key EVENT cancels what is being asked: Escape, or on a Mac Command-period as well."
+  (let ((key (key-event-logical-key event))
+        (modifiers (key-event-modifiers event)))
+    (or (and (eql key #\Escape) (plain-modifiers-p modifiers))
+        #+darwin (and (eql key #\.) (eql modifiers +modifier-super+)))))
 
 ;;; --- what phones and tablets send ---
 

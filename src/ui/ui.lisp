@@ -92,6 +92,7 @@
            #:ui-last-list
            #:ui-saved-geometry
            #:ui-tab-pending
+           #:ui-tabbed-to
            #:rect
            #:make-rect
            #:rect-x
@@ -146,6 +147,7 @@
            #:consume-release
            #:consume-secondary-press
            #:consume-key
+           #:plain-keys
            #:consume-wheel
            #:rect-of
            #:rect-contains-p
@@ -309,6 +311,8 @@ pointer has gone far enough from there; DROPPING in the frame it is let go of, w
   ;; pane of it is made again too.
   (made-again 0 :type fixnum)
   (tab-pending nil)
+  ;; The widget Tab or Shift-Tab has just brought the keyboard to, until it has seen so, or 0.
+  (tabbed-to 0 :type fixnum)
   ;; True if the keyboard is where it is because the pointer pressed there (a field), so that
   ;; a press anywhere else takes it away; a button the keyboard went to by Tab keeps it.
   (click-focused nil)
@@ -705,6 +709,15 @@ anything."
     (core:pointer-event (member (core:pointer-event-kind event) '(:move :enter :leave)))
     (core:wheel-event t)))
 
+;;; Tab moves the keyboard with nothing held, or Shift alone. With anything else it is a key like any
+;;; other, which the app may hear: Option-Tab is what window switchers use on a Mac, and Control-Tab
+;;; is what programs use to go between their tabs.
+
+(defun focus-key-p (event)
+  "True if the key EVENT is one that moves the keyboard: Tab or Shift-Tab."
+  (and (eql (core:key-event-logical-key event) #\Tab)
+       (core:plain-modifiers-p (core:key-event-modifiers event))))
+
 ;;; --- a finger ---
 ;;;
 ;;; The first finger down is the pointer: it presses, drags and releases as a mouse's primary button
@@ -1078,10 +1091,9 @@ it was taken away), once; else NIL."
   "Turn the events that have arrived into the input of this frame: where the pointer is, an
 edge for a button that went down or up, the keys, the wheel. At most one change of the
 primary button or press of another is taken a frame, nothing that moves the pointer after it,
-so that the frame finds the pointer where the button changed, a Tab only when no key was
-taken before it, and a press only when no key or text was, so that what happened first is
-seen first; the rest wait for the next
-frame. Returns true if some were left."
+so that the frame finds the pointer where the button changed, a Tab that moves the keyboard only
+when no key was taken before it, and a press only when no key or text was, so that what happened
+first is seen first; the rest wait for the next frame. Returns true if some were left."
   (let ((changed-button nil)
         (queue (ui-queue ui)))
     (setf (ui-pressed ui) nil
@@ -1135,10 +1147,9 @@ frame. Returns true if some were left."
              (incf (ui-wheel-dx ui) (float dx 1f0))
              (incf (ui-wheel-dy ui) (float dy 1f0))))
           (core:key-event
-           (when (and (eql (core:key-event-logical-key event) #\Tab)
-                      (ui-keys ui))
+           (when (and (focus-key-p event) (ui-keys ui))
              (return))
-           (if (eql (core:key-event-logical-key event) #\Tab)
+           (if (focus-key-p event)
                (setf (ui-tab-pending ui) (if (core:modifier-down-p (core:key-event-modifiers event)
                                                                    core:+modifier-shift+)
                                              :backward
@@ -1251,6 +1262,13 @@ on it is held."
   (setf (ui-keys ui) (delete event (ui-keys ui) :test #'eq :count 1)
         (ui-consumed ui) t)
   event)
+
+(defun plain-keys (ui)
+  "The frame's keys that a widget may take, in a list of their own: those held with nothing, or with
+Shift (see CORE:PLAIN-MODIFIERS-P). The rest are left for the app's SHORTCUT."
+  (loop :for event :in (ui-keys ui)
+        :when (core:plain-modifiers-p (core:key-event-modifiers event))
+          :collect event))
 
 (defun consume-input (ui event)
   "Take EVENT, a text or composition event, from what was typed this frame."

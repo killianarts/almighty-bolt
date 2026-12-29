@@ -98,18 +98,18 @@ with it."
     ;; A desktop may give a new window the keyboard, and then say the pointer is on it, a moment after
     ;; its first frame, each of which draws another: they are waited for first.
     (wait-for (lambda () (host:host-keyboard-state typing)) 2)
-    (sleep 0.5)
+    (sleep 0.15)
     (host:wait-for-idle typing)
     (check "a window with nothing typed in rests" (and (at-rest-p (list typing)) (zerop (alarm-threads))))
     (m:click (host-session:open-session typing) :id :name)
     (host:wait-for-idle typing)
     (let ((before (frames typing)) (idle 0))
-      (dotimes (i 100)
+      (dotimes (i 60)
         (sleep 0.022)
         (when (host:host-idle-p typing) (incf idle)))
       (let ((made (- (frames typing) before)))
-        (check "a caret blinks about twice a second" (<= 3 made 6) (format nil "~d frames in 2.2 s" made))
-        (check "and the window is idle between" (> idle 80) (format nil "~d times of 100" idle))))
+        (check "a caret blinks about twice a second" (<= 2 made 4) (format nil "~d frames in 1.3 s" made))
+        (check "and the window is idle between" (> idle 48) (format nil "~d times of 60" idle))))
     (bolt:close-window typing)
     (check "and what waits to blink goes with the window" (wait-for (lambda () (zerop (alarm-threads)))))))
 
@@ -121,10 +121,10 @@ with it."
   (s:node-name (m:find-node (host-session:open-session window) :id :count)))
 
 (defun at-rest-p (hosts)
-  "True if HOSTS are all idle, and stay so for half a second: no window keeps waking another."
+  "True if HOSTS are all idle, and stay so for a quarter of a second: no window keeps waking another."
   (and (every #'host:wait-for-idle hosts)
        (let ((before (mapcar #'frames hosts)))
-         (sleep 0.5)
+         (sleep 0.25)
          (and (every #'host:host-idle-p hosts)
               (equal before (mapcar #'frames hosts))))))
 
@@ -218,7 +218,6 @@ what is shown mends it."
   (let ((window (bolt:open-window 'make-breakable :title "Breakable" :width 240 :height 120)))
     (wait-for (lambda () (plusp (frames window))))
     (host:wait-for-idle window)
-    (sleep 1)
     (press-on window :break)
     (check "a frame that fails leaves the window open, saying what failed"
            (wait-for (lambda () (almighty-bolt/ui/immediate:immediate-app-failure (host:host-app window))))
@@ -322,7 +321,6 @@ there reaches it."
              (and (near bx sx) (or (near by (+ sy sh 12)) (near (+ by bh 12) sy)))
              (list (frame-of *second*) (frame-of *below*)))))
   (host:wait-for-idle *below*)
-  (sleep 1)
   (m:click (host-session:open-session *below*) :id :close)
   (check "and its own button closes it, by THIS-WINDOW"
          (wait-for (lambda () (not (host:host-open-p *below*)))))

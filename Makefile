@@ -1,9 +1,9 @@
-.PHONY: deps third-party test test-ecl test-mobile ios test-ios bench-portable compile-clean bench-null image bench-run bench-overhead bench-app bench-compile bench-report snapshots replay 7guis 7guis-smoke 7guis-repl-smoke 7guis-hot-smoke examples-smoke windows-smoke accessibility-smoke smoke clean
+.PHONY: deps third-party test test-ecl test-mobile ios test-ios bench-portable compile-clean mutate bench-null image bench-run bench-overhead bench-app bench-compile bench-report snapshots replay 7guis 7guis-smoke 7guis-repl-smoke 7guis-hot-smoke examples-smoke windows-smoke accessibility-smoke smoke clean
 
 # ASDF looks only in this tree (project and vendored/), never in ~/common-lisp/.
 SBCL = sbcl --noinform --non-interactive --no-sysinit --no-userinit
 REGISTRY = --eval '(require :asdf)' \
-	--eval '(asdf:initialize-source-registry (list :source-registry (list :tree (uiop:getcwd)) :ignore-inherited-configuration))'
+	--eval '(asdf:initialize-source-registry (list :source-registry (list :exclude ".claude") (list :tree (uiop:getcwd)) :ignore-inherited-configuration))'
 
 # Optional runtime heap size, for example HEAP='--dynamic-space-size 4096'.
 HEAP =
@@ -48,6 +48,11 @@ test:
 # kind (scripts/compile-clean.lisp). make test starts with it.
 compile-clean:
 	sbcl --noinform --non-interactive --no-sysinit --no-userinit --load scripts/compile-clean.lisp
+
+# Run deliberate-defect mutations in one SBCL process without touching source files or ASDF fasls:
+#   make mutate SPEC=path/to/mutations.sexp   (or pipe a spec on stdin)
+mutate:
+	$(SBCL) --load scripts/mutate.lisp -- $(SPEC)
 
 # The window checks, which need a window server (a logged-in Mac) and nobody at the keyboard: the
 # app opens, draws and rests; the REPL entry; a saved file made into the app again with its state.
@@ -150,7 +155,7 @@ image:
 # FREEZE plays the script twice, and if the frames are the same, writes a copy with a checkpoint
 # after each event that holds the hash of the frame there, to check later runs against.
 replay:
-	SCRIPT=$(SCRIPT) FREEZE=$(FREEZE) sbcl $(HEAP) --noinform --non-interactive --no-sysinit --no-userinit --eval '(require :asdf)' --eval '(asdf:initialize-source-registry (list :source-registry (list :tree (uiop:getcwd)) :ignore-inherited-configuration))' --load scripts/replay.lisp
+	SCRIPT=$(SCRIPT) FREEZE=$(FREEZE) sbcl $(HEAP) --noinform --non-interactive --no-sysinit --no-userinit --eval '(require :asdf)' --eval '(asdf:initialize-source-registry (list :source-registry (list :exclude ".claude") (list :tree (uiop:getcwd)) :ignore-inherited-configuration))' --load scripts/replay.lisp
 
 7guis-smoke:
 	SMOKE=1 TASK=$(TASK) $(SBCL_APP) $(REGISTRY) --load examples/7guis/run.lisp

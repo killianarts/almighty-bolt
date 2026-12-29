@@ -18,31 +18,51 @@ have an id; containers keep an optional `:id`. In a loop over data the id is the
 item's own (`:id (task-id task)`), so that state follows the item when the list
 is re-sorted.
 
-A text field takes the keys a Mac text field does: the arrows (with Shift to
-select and Option to move by a word), Home, End, Backspace, forward delete,
-Command-A to select everything, Command-Z and Command-Shift-Z to undo and redo
-(a run of typing, or of deleting, is one edit), and Command-C, Command-X and
-Command-V to copy, cut and paste through the system's clipboard. A line break
-that is pasted into it becomes a space. The pointer selects as in a Mac text
+Text takes the keys the platform's own text fields do. On a Mac: the arrows (with
+Shift to select, Option to move by a word, Command to go to an end), Backspace and
+forward delete (with Option, a word), Command-Backspace back to the start of the
+line, Up and Down (in a one-line field, to the start and the end; with Option, by a
+paragraph), Command-A, Command-Z and Command-Shift-Z (a run of typing, or of
+deleting, is one edit), Command-C, Command-X and Command-V, and Cocoa's Control
+keys: A and E (the ends of the paragraph), B, F, N and P (move), D and H (delete),
+K and Y (delete to the end of the paragraph, and put it back), T (swap two
+characters) and O (open a line). Home, End, Page Up and Page Down scroll and leave
+the caret where it is; with Shift, or Option for a page, they move it. Your own
+`DefaultKeyBinding.dict` is not read.
+
+On Windows and Linux Control does what Command does above, Control with an arrow,
+Backspace or Delete moves or deletes by a word (on Windows to the start of the next
+word), Control-Up and Control-Down move by a paragraph, Control-Y redoes too,
+Control-Insert, Shift-Insert and Shift-Delete copy, paste and cut, Home and End go
+to the ends of the line, and Page Up and Page Down move the caret by a page (see
+[On Windows](#on-windows)).
+
+A field takes Up and Down only when they move the caret, so one with nowhere to go
+is the app's; a combo box with suggestions takes neither from them. A line break
+that is pasted into a field becomes a space. The pointer selects as in a Mac text
 field: a press puts the caret, a drag selects, a double-click selects a word and
 a triple-click all of the field, and a drag after a double- or triple-click goes
 on by whole words or lines. A host made without a window (in a test or a replay)
-keeps what is copied to itself, and never touches the clipboard. On Windows,
-Control does what Command does here and Control with an arrow moves by a word,
-Control-Y redoes too, and Home and End go to the ends of the line in a text area
-(see [On Windows](#on-windows)).
+keeps what is copied to itself, and never touches the clipboard.
 
 While a text field, a combo box or a text area has the keyboard, what is typed
 goes through the system's input method, as in a Mac text field. Text comes as it
 is made (a letter, an accent made with a dead key, a character chosen in the
 Character Viewer), and what Japanese, Chinese or Korean composes is shown at the
-caret, underlined, until it is committed. Only committed text is the app's: the
-value the field returns, and what VoiceOver and the machine interface read.
+caret, underlined, until it is committed. As in the system's own fields, it is
+also committed, where it was typed, when the keyboard goes elsewhere or a press
+moves the caret; a field that is disabled or made read-only drops it. Only
+committed text is the app's: the value the field returns, and what VoiceOver and
+the machine interface read.
 Committed text is undone as one edit. The caret blinks, and shows for as long
 as it moves or the text changes; between the two halves of a blink the window is idle. A replay script records them as its
-`:text` and `:composition` events. On Windows the input method's candidates open
-under the caret, and it is the window's only while something takes text, so an
-input method that is on never takes a key meant for a button or a shortcut.
+`:text` and `:composition` events. While something is composed, the input
+method's candidates open where the platform's own fields have them: on a Mac and
+on Windows under the start of what is composed, or of the clause being
+converted, so they stay put as more is typed, and on Linux at the caret, as in
+GTK's. On Windows the input method is the window's only while something takes
+text, so an input method that is on never takes a key meant for a button or a
+shortcut.
 
 Every widget that draws text takes `:font`: `label`, `paragraph`, `button`,
 `text-field`, `text-area`, `code-view`, `combo-box`, `checkbox`, `switch`,
@@ -125,7 +145,8 @@ select by domain keys instead of raw indices: `:label` maps each option to its
 display string and `:key` extracts the key compared with `:test` (`equal` by
 default).
 
-`slider` takes `:step`: when positive, dragging and arrow keys snap to multiples
+`slider` moves by the arrows, by Page Up and Page Down (a fifth of its range) and
+by Home and End. It takes `:step`: when positive, dragging and the keys snap to multiples
 of `:step` from `minimum`, and when `minimum`, `maximum`, and `step` are integers
 the returned value is an integer.
 
@@ -179,7 +200,7 @@ press on a row selects its item; a press on the mark, or two on the row, opens
 or closes it too. The tree takes the keyboard as one thing, so Tab goes past its
 rows: Up and Down move the selection, Home and End go to the first and the last
 row, Right opens what is selected or goes into it, and Left closes it or goes
-out to its parent. Everything is open until it is closed, and what is closed is
+out to its parent; typing the start of a row's words selects it. Everything is open until it is closed, and what is closed is
 kept by the tree's id. It is an `:outline` of `:row`s in the semantic tree, each
 with its `:level` (from 0), whether it is `:selected` and, for one with
 children, whether it is `:expanded`; to VoiceOver it is an outline of rows. In a
@@ -223,7 +244,8 @@ not undone by a pointer that is still. The machine interface's `set-value` on a
 dropdown reaches any of its options, typing the start of it and going down or up
 to it as a person would.
 
-A `menu-button` is a button that opens a menu of commands, of which none is
+In an open menu Home and End go to its first and last row, and Escape closes it
+(on a Mac, Command-period too). A `menu-button` is a button that opens a menu of commands, of which none is
 marked; it returns the one chosen, on the frame it is chosen. Its menu works as
 a dropdown's does.
 
@@ -231,7 +253,9 @@ A `context-menu` (`:id :items`) is a container: what is in it is laid out as a
 column, and a press of the secondary button anywhere on it (or of the primary
 button with Control down, as a Mac takes it) opens a menu of `:items` where the
 pointer is. It returns the item chosen, on the frame it is chosen. A context
-menu inside another's area takes the press first. What can be pressed in its
+menu inside another's area takes the press first. On Windows and Linux the menu
+key or Shift-F10 opens it under what has the keyboard in its area. While it is
+open the keys are its own. What can be pressed in its
 area says `:menu t` in the semantic tree, and VoiceOver offers to show the
 menu there (VO-Shift-M), which it then reads. `:flex` is its share of the room
 of the row or column it is in, its contents stretched across it.
@@ -246,13 +270,14 @@ A `popover` (`:id :open :anchor :placement`) floats, while the app says it is
 `:open`, below (or, with `:placement :right`, beside) the widget whose id is
 `:anchor`, which must be described before it in the same container. What its
 body describes is inside it, one under another, and works as anywhere else. A
-press outside it, or Escape, dismisses it: it returns true on that frame, and
+press outside it, or Escape (on a Mac, Command-period too), dismisses it: it returns true on that frame, and
 the press goes nowhere else. Several can be open at once.
 
 A `dialog` (`:id :open :title`) is modal: while `:open`, it is in the middle of
 the window over a scrim, with `:title` over what its body describes. The pointer
 reaches nothing under it, and the keyboard stays in it: it goes to the first
-thing in it that can have it, and Tab goes round inside it. Escape dismisses it
+thing in it that can have it, and Tab goes round inside it. Escape (on a Mac,
+Command-period too) dismisses it
 (it returns true on that frame); its buttons say what they do as buttons do.
 
 ```lisp
@@ -270,8 +295,23 @@ are `:shift`, `:option` (`:alt`), `:control` and `:command` (`:super`, the
 Command key, which is the Windows key on Windows).
 The modifiers must be the ones held, no more; the key is a character or a
 `+key-...+` code. A widget described before it that has the keyboard takes the
-keys it uses first (a text field, the shortcut key with A, C, V, X and Z), and
-the menu bar's (Command-H, -M, -Q and -W; Windows has none of these) never reach the app. In a pane of a `dock`, a shortcut is heard only
+keys it uses first. The menu bar's (Command-H, -M, -Q and -W; Windows has none of
+these) never reach the app.
+
+A widget takes a key only as it is, or with Shift. With Command, Control or
+Option (Alt) held it is the app's: `(bolt:shortcut #\Return :shortcut)` is heard
+with the keyboard on a button, which it does not press, or in a field, which it
+does not submit. In text, the keys that edit (listed
+under `text-field` above) are taken with just their own modifiers. Two more are the
+platforms' own: Alt-Down opens a dropdown or
+a combo box on Windows and Linux, and Option-Return puts a line in a text area on
+a Mac. A `canvas` with the keyboard is given every key.
+
+Tab and Shift-Tab move the keyboard and are not heard; Tab with Option (Alt), Control
+or Command held moves nothing and is a key like any other, so `(bolt:shortcut #\Tab
+:control)` hears it (where the system passes it on: Command-Tab on a Mac and Alt-Tab
+on Windows and Linux are the window switcher's). Tab to a text field or a combo
+box selects what is in it. In a pane of a `dock`, a shortcut is heard only
 while the pane is the active one, so two editors side by side do not both undo.
 
 The window has the menu bar of a Mac app: the application's menu (Hide, Hide
@@ -348,8 +388,9 @@ A `text-area` is a text field of several lines: `:rows` lines tall (6 if not
 given) and `:width` wide (320), with the lines that are too long going on in the
 next. It returns the text and whether it changed; its lines end in a line feed.
 Return puts one in. Up and Down move a line, keeping to where across the first
-of them started; Command-Up and Command-Down go to the start and the end of the
-text, and Command-Left and Command-Right to the start and the end of the line.
+of them started; on a Mac, Command-Up and Command-Down go to the start and the end
+of the text, and Command-Left and Command-Right to the start and the end of the
+line.
 The other keys, the pointer, and copy, cut and paste, are a text field's (a
 triple-click selects the paragraph, up to and with its line feed); a pasted line
 break stays one (a return, or a return and a line feed, becomes a line feed). It
@@ -431,6 +472,9 @@ in the semantic tree.
 A `list-box` scrolls to show the selected row on its first frame, and whenever
 the app gives a selected row other than the one it gave last; while the
 selection stays the same, the list stays where the wheel or its bar put it.
+With the keyboard, the arrows move the selection and typing the start of a row's
+words selects it. Home, End, Page Up and Page Down scroll a list on a Mac and keep
+what is selected; on Windows and Linux they select.
 
 Containers take their options in a list and their children after it:
 `(bolt:column (:gap 10 :cross-align :center) ...)`. They are `column` and `row`

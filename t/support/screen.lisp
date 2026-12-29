@@ -62,12 +62,12 @@
   ;; What the host does after it has presented a frame (tell a screen reader), if anything.
   (after-draw nil))
 
-(defun show (constructor)
+(defun show (constructor &key (height 320f0))
   "Make the app of CONSTRUCTOR with a store for its state, as OPEN-APP does, and draw its first
-frame."
+frame, in a window HEIGHT points high."
   (let* ((state (core:make-kept-state))
          (instance (core:with-kept-state (state) (app:make-app-instance constructor)))
-         (screen (%make-screen instance (fake:make-fake-context :width 360f0 :height 320f0)
+         (screen (%make-screen instance (fake:make-fake-context :width 360f0 :height height)
                                (core:make-display-list :capacity 16384) state)))
     (draw screen)
     screen))

@@ -78,20 +78,36 @@ U+007F and is #\Backspace; and the Enter key of the keypad is U+0003 and is Retu
         (#x03 #\Return)
         (t character)))))
 
+(defun key-characters (ns-event flags)
+  "The characters that name the key of NS-EVENT, with the modifiers FLAGS held. With Command or
+Control they are the key's own, with Shift only: Control gives a control character (Control-A types
+U+0001) and Option others (Option-I is a dead key), and a shortcut is on the key. Where a layout's
+own letter is not a Latin one, the control character says which letter Control is held on."
+  (flet ((characters-of (selector)
+           (let ((characters (objc:msg-send :id ns-event selector)))
+             (if (zerop characters) "" (objc:lisp-string characters)))))
+    (let ((command (logtest flags (ash 1 20)))
+          (control (logtest flags (ash 1 18))))
+      (if (not (or command control))
+          (characters-of "characters")
+          (let ((own (characters-of "charactersIgnoringModifiers"))
+                (typed (characters-of "characters")))
+            (if (and control (not command)
+                     (plusp (length own)) (< 127 (char-code (char own 0)) #xF700)
+                     (plusp (length typed)) (<= 1 (char-code (char typed 0)) 26))
+                (string (code-char (+ 96 (char-code (char typed 0)))))
+                own))))))
+
 (defun key-event-from-ns-event (ns-event kind)
-  "A key event of KIND (:down or :up) for NS-EVENT. With Command held the key is a command (a
-shortcut), and its logical key is the key's character with Shift only: with Option as well, the
+  "A key event of KIND (:down or :up) for NS-EVENT. With Command or Control held the key is a command
+(a shortcut), and its logical key is the key's character with Shift only: with Option as well, the
 characters typed are what Option makes of it (Option-I is the dead key of the circumflex, and gives
 no I), and Command-Option-I is a shortcut on I."
-  (let* ((flags (objc:msg-send :ulong ns-event "modifierFlags"))
-         (characters (objc:msg-send :id ns-event (if (logtest flags (ash 1 20))
-                                                      "charactersIgnoringModifiers"
-                                                      "characters")))
-         (text (if (zerop characters) "" (objc:lisp-string characters))))
+  (let ((flags (objc:msg-send :ulong ns-event "modifierFlags")))
     (event:make-key-event
      :timestamp (event-time-ns ns-event)
      :kind kind
      :physical-key (objc:msg-send :ushort ns-event "keyCode")
-     :logical-key (logical-key text)
+     :logical-key (logical-key (key-characters ns-event flags))
      :modifiers (modifiers-from-flags flags)
      :repeat-p (objc:msg-send :bool ns-event "isARepeat"))))

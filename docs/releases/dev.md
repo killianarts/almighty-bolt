@@ -203,6 +203,36 @@ A development build in the iOS Simulator or an Android emulator takes new source
 `(bolt:spring :sheet (if open 300 0))` and `(bolt:tween :fade (if shown 1 0))` give a number on its
 way to where you want it, and ask for frames until it is there. See
 [Numbers that move](../reference.md#numbers-that-move).
+### Text keys as each platform has them
+
+A text field and a text area take what the platform's own do. On a Mac that adds Cocoa's Control
+keys (A and E, B, F, N and P, D and H, K and Y, T and O), Command-Backspace back to the start of the
+line, Up and Down to the ends of a one-line field, and Option-Up and Option-Down by paragraph. On
+Windows and Linux it adds Control-Insert, Shift-Insert and Shift-Delete, Control-Up and Control-Down
+by paragraph, and Page Up and Page Down; on Windows a move or delete by a word goes to the start of
+the next one. `edit-text` does the same, so a canvas that edits text with it follows.
+`+key-insert+` and `+key-menu+` name two more keys.
+
+Where a long line of a text area goes on in the next, Command-Right (End elsewhere), a click past the
+end and Up or Down now leave the caret at the end of the line, as native text does. It was drawn at
+the start of the next one, so Command-Right seemed to go down a line.
+
+On a Mac, `(shortcut #\a :control)` and its like are now heard.
+
+A text widget described before your `shortcut` takes these keys first. To bind one of them yourself,
+call `shortcut` before the widget.
+
+### Lists, menus and dialogs as each platform has them
+
+Typing the start of a row's words finds it in a list or a tree. A list takes Home, End, Page Up and
+Page Down (scrolling on a Mac, selecting elsewhere), a slider Page Up and Page Down, and a menu Home
+and End. Command-period cancels a dialog, a popover or a menu on a Mac. The menu key or Shift-F10
+opens a context menu on Windows and Linux, and an open context menu now keeps the keys to itself. On
+a Mac, `(shortcut #\. :command)` and `(shortcut #\Tab :control)` can now be heard, though
+Command-period goes first to a dialog, a popover or a menu that is open.
+
+A list or a tree with the keyboard takes letters now: to bind a letter on its own, call `shortcut`
+before the widget.
 
 ### Minor features
 
@@ -225,17 +255,60 @@ way to where you want it, and ask for frames until it is there. See
 
 #### Input
 
+- Only Tab and Shift-Tab move the keyboard. Tab with Option (Alt), Control or Command held did too,
+  so Option-Tab, which window switchers such as AltTab use, moved the focus of the app under it. Those
+  chords now go to the app as any key does, and `(shortcut #\Tab :control)` hears them.
+- On macOS, Option-Shift-Tab in a text field typed an invisible control character (U+0019) into it.
+  It types nothing now.
 - A click is no longer lost, or given to another widget, when the pointer moves or leaves the window,
   or the wheel turns, before the next frame is drawn. The same goes for a secondary press, so its menu
   opens where the press was.
 - Each press is likewise judged where it was when presses of two buttons arrive in one frame.
-- On macOS and Linux, moving to another field while Japanese or Chinese is half typed now ends what
-  was being composed. The field left behind dropped it, and the input method carried on with it in
-  the new one.
+- Moving to another field while Japanese or Chinese is half typed now leaves the half-typed text in
+  the field it was typed into, as native fields do. That field dropped it, and the input method
+  carried on with it in the new one. A press elsewhere in the same field also commits it where it
+  was, instead of carrying it to the caret.
+- On macOS and Windows, the input method's list of suggestions now stays under the start of what is
+  being typed, or of the clause being converted, as in native fields. It moved right with each
+  letter. On Linux it follows the caret, as it does in GTK's own fields.
 
 #### Machine interface
 
 ## Backwards incompatible changes in X.Y
+
+### Keys held with Command, Control or Option
+
+A widget with the keyboard now takes a key only as it is, or with Shift. It took it whatever was held:
+a button was pressed by Command-Return, a slider moved by Control-Right, a field submitted on
+Command-Return, and the app's `shortcut` for the chord was never heard. It is now:
+
+```lisp
+(setf message (bolt:text-field message :id :message))
+(when (bolt:shortcut #\Return :shortcut)
+  (send-message message))
+```
+
+This covers buttons, pressables, checkboxes, switches, sliders, choices, tabs, lists, trees, split
+dividers, dropdowns, menus, combo boxes, Escape in dialogs and popovers, and the menu bar drawn on
+Linux, whose F10 takes no Shift either.
+
+Text, `edit-text` too, takes its editing keys with just their own modifiers (they are listed
+[above](#text-keys-as-each-platform-has-them)). Command-Option-C and Command-Shift-A no longer copy
+or select all.
+
+On a Mac, Home and End in text now show the start and the end and leave the caret where it is, as
+in the system's own fields. Command with Left or Right moves it to an end.
+
+Two are kept as the platforms have them: Alt-Down opens a dropdown or a combo box on Windows and
+Linux, and Option-Return adds a line to a text area on a Mac.
+
+An app that counted on a widget taking a chord binds the chord with `shortcut`.
+
+### Tab to a field selects its text
+
+Tab or Shift-Tab to a text field or a combo box selects what is in it, as the platforms' own fields
+do, so what is typed next takes its place. A replay or a test that tabbed to a field and typed more
+onto its end presses Right first.
 
 ### Area
 

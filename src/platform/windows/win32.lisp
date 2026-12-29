@@ -95,6 +95,9 @@
            #:+vk-right+
            #:+vk-down+
            #:+vk-delete+
+           #:+vk-insert+
+           #:+vk-apps+
+           #:+vk-f10+
            #:+wm-setcursor+
            #:+wm-getobject+
            #:+wm-command+
@@ -216,6 +219,9 @@
 (defconstant +vk-right+ #x27)
 (defconstant +vk-down+ #x28)
 (defconstant +vk-delete+ #x2E)
+(defconstant +vk-insert+ #x2D)
+(defconstant +vk-apps+ #x5D)
+(defconstant +vk-f10+ #x79)
 
 (defconstant +wm-setcursor+ #x0020)
 (defconstant +wm-getobject+ #x003D)

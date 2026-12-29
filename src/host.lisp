@@ -167,7 +167,7 @@ does not say."))
 
 (defgeneric end-text-composition (host)
   (:documentation "End the text that an input method was composing in HOST's window, if any: nothing
-in the frame takes text now.")
+in the frame takes text now, or something else does than did.")
   (:method ((host t))
     nil))
 

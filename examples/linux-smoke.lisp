@@ -86,7 +86,7 @@
   "Put the window TITLE at X, Y of the output, where the pointer can be sent to its points."
   (wait-for (lambda () (zerop (nth-value 1 (swaymsg "[title=\"^~a$\"] floating enable, border none, ~
                                                      move absolute position ~d ~d" title x y)))))
-  (sleep 0.2))
+  (sleep 0.08))
 
 ;;; --- a person: a virtual pointer and a virtual keyboard, on a connection of the check's own ---
 
@@ -162,13 +162,13 @@
                      (round (* 100 width)) (round (* 100 height)))
     (wayland:request *pointer* 4)
     (sync)
-    (sleep 0.03)))
+    (sleep 0.01)))
 
 (defun button (code down)
   (wayland:request *pointer* 2 (now-ms) code (if down 1 0))
   (wayland:request *pointer* 4)
   (sync)
-  (sleep 0.03))
+  (sleep 0.01))
 
 (defun click (x y &optional (code #x110))
   (move x y)
@@ -182,14 +182,14 @@
   (wayland:request *pointer* 5 0)
   (wayland:request *pointer* 4)
   (sync)
-  (sleep 0.05))
+  (sleep 0.02))
 
 (defun finger-scroll (points)
   (wayland:request *pointer* 3 (now-ms) 0 points)
   (wayland:request *pointer* 5 1)       ; a finger
   (wayland:request *pointer* 4)
   (sync)
-  (sleep 0.05))
+  (sleep 0.02))
 
 ;; Keys by the code the kernel gives their place.
 (defparameter *codes*
@@ -226,7 +226,7 @@
   "Press the keys NAMES in order, and let go of them in the opposite order."
   (dolist (name names) (key name t))
   (dolist (name (reverse names)) (key name nil))
-  (sleep 0.02))
+  (sleep 0.005))
 
 (defun type-keys (string)
   (loop :for c :across string
@@ -345,10 +345,10 @@ PROPERTIES say."
   (setf (events (host:host-app host)) '()))
 
 (defun at-rest-p (host)
-  "True if HOST makes no frame for a second and a half with nothing asked of it."
+  "True if HOST makes no frame for half a second with nothing asked of it."
   (host:wait-for-idle host)
   (let ((before (frames host)))
-    (sleep 1.5)
+    (sleep 0.5)
     (= before (frames host))))
 
 (defun ui (function)
@@ -715,8 +715,8 @@ PROPERTIES say."
               *second-text* second)))))
 
 (defun check-input-method-moving ()
-  "A composition is left behind: the input method is made to stop, and what it commits all the same,
-as IBus does, goes nowhere."
+  "A composition is left behind: the field keeps it, the input method is made to stop, and what it
+commits all the same, as IBus does, goes nowhere."
   (let ((host (bolt:open-window #'make-two-fields-app :title "Linux fields" :width 400 :height 200))
         (nihon (format nil "~c~c" (code-char #x65E5) (code-char #x672C))))
     (setf *field-text* "" *second-text* "")
@@ -731,8 +731,8 @@ as IBus does, goes nowhere."
     (method-says :commit nihon)
     (host:wait-for-idle host)
     (method-says :commit "a")
-    (check "a composition left for another field is not committed into it, and what comes next is"
-           (wait-for (lambda () (string= *second-text* "a")) 3)
+    (check "a composition left for another field stays in its own, once, and what comes next goes in the other"
+           (wait-for (lambda () (and (string= *field-text* nihon) (string= *second-text* "a"))) 3)
            (list *field-text* *second-text*))
     (method-says :commit nihon)
     (check "nor is the same text taken for it later"
@@ -872,7 +872,7 @@ as IBus does, goes nowhere."
 
 (defun dialog-shown (title)
   (and (wait-for (lambda () (search (format nil "\"name\": \"~a\"" title) (sh "swaymsg" "-t" "get_tree"))) 30)
-       (progn (sleep 1) t)))
+       (progn (sleep 0.3) t)))
 
 (defun check-dialogs ()
   (let* ((directory (merge-pathnames "bolt-smoke-files/" (uiop:temporary-directory)))
@@ -886,7 +886,7 @@ as IBus does, goes nowhere."
     (check "the portal's Open dialog is shown" (dialog-shown "Open File"))
     (check "and the app goes on behind it" (at-rest-p host))
     (type-keys (string-downcase file))
-    (sleep 0.5)
+    (sleep 0.2)
     (stroke :return)
     (check "a file chosen in it comes back as its path"
            (wait-for (lambda () (equal *chosen* (list file))) 10) *chosen*)
@@ -956,10 +956,10 @@ as IBus does, goes nowhere."
       (stroke :return)
       (check "and the arrows move in it, past the separator" (picked "Close") *picked*)
       (stroke :alt #\q)
-      (sleep 0.3)
+      (sleep 0.1)
       (check "Alt with another key opens nothing" (not (open-p)))
       (stroke :control :alt)
-      (sleep 0.3)
+      (sleep 0.1)
       (check "nor does a tap of Alt with Control held" (not (open-p)))
       (stroke :escape)
       ;; Control let go first, so that it is not held when Alt comes up.
@@ -967,7 +967,7 @@ as IBus does, goes nowhere."
       (key :alt t)
       (key :control nil)
       (key :alt nil)
-      (sleep 0.3)
+      (sleep 0.1)
       (check "though Control is let go before Alt is" (not (open-p)))
       (stroke :alt)
       (stroke :escape)

@@ -22,12 +22,13 @@
 
 (defstruct (tree-state (:constructor make-tree-state ()))
   ;; The keys of the items that are closed.
-  (closed (make-hash-table :test 'equal) :type hash-table :read-only t))
+  (closed (make-hash-table :test 'equal) :type hash-table :read-only t)
+  (typing (widgets:make-typing) :read-only t))
 
-(defstruct (shown (:constructor shown (key parent depth parent-p open)))
-  "A row of the tree as it is shown this frame: its item's KEY, its PARENT's key (or NIL), its DEPTH,
+(defstruct (shown (:constructor shown (key label parent depth parent-p open)))
+  "A row of the tree as it is shown this frame: its item's KEY and LABEL, its PARENT's key (or NIL), its DEPTH,
 whether it has children, and whether they are shown."
-  key parent depth parent-p open)
+  key label parent depth parent-p open)
 
 (defvar *row-font* nil "The font of the rows of the tree being described.")
 
@@ -133,7 +134,7 @@ its mark, its indent and the press that selects it."
                (let* ((k (funcall key item))
                       (kids (funcall children item))
                       (open (and kids (not (gethash k closed)))))
-                 (vector-push-extend (shown k parent depth (and kids t) open) rows)
+                 (vector-push-extend (shown k (funcall label item) parent depth (and kids t) open) rows)
                  (case (describe-row ui tree state item k (funcall label item) depth (and kids t) open
                                      (equal k new))
                    (:select (setf new k))
@@ -147,8 +148,18 @@ its mark, its indent and the press that selects it."
         (walk root nil 0)))
     (when (= (ui:ui-focus ui) tree-key)
       (dolist (event (copy-list (ui:ui-keys ui)))
-        (let ((k (core:key-event-logical-key event)))
-          (when (member k (list core:+key-up+ core:+key-down+ core:+key-left+ core:+key-right+ core:+key-home+ core:+key-end+))
+        (let ((k (core:key-event-logical-key event))
+              (letter (widgets:typed-letter event)))
+          (when letter
+            (ui:consume-key ui event)
+            (let ((found (widgets:find-typed (tree-state-typing state) letter
+                                             (map 'vector #'shown-label rows)
+                                             (or (position new rows :key #'shown-key :test #'equal)
+                                                 -1))))
+              (when found
+                (setf new (shown-key (aref rows found))))))
+          (when (and (core:plain-modifiers-p (core:key-event-modifiers event))
+                     (member k (list core:+key-up+ core:+key-down+ core:+key-left+ core:+key-right+ core:+key-home+ core:+key-end+)))
             (ui:consume-key ui event)
             (multiple-value-bind (now open shut) (move-in rows new k)
               (setf new now)

@@ -51,6 +51,8 @@ written in it can be read."
           (assert-eq nil (core:context-frame-at context) theme kind)
           (key screen #\Tab)
           (key screen #\Tab)
+          ;; Tab to a field selects what is in it, and there is no caret while there is a selection.
+          (key screen core:+key-right+)
           (let ((showing (count-drawn)))
             (core:take-frame-request context)
             (pass 500)

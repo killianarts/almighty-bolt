@@ -8,6 +8,7 @@
                     (#:edit-bar #:almighty-bolt/ui/edit-bar)
                     (#:utf16 #:almighty-bolt/text/utf16))
   (:export #:text-field
+           #:*leaves-up-and-down*
            #:text-area
            #:code-view
            #:field-state
@@ -68,18 +69,14 @@
                         (t (write-char #\Linefeed out)))))))
 
 (defun clipboard-edit (state event context &key single-line secure)
-  "What the key EVENT does to the text STATE if it is Command-C, Command-X or Command-V, as two
-values: the new state, and true if it was one of them. Copy and cut take the selection, and do
-nothing without one; paste puts the clipboard's text in place of the selection, with its line breaks
-made spaces if SINGLE-LINE and line feeds if not."
-  (let ((key (core:key-event-logical-key event))
-        (modifiers (core:key-event-modifiers event)))
-    (if (not (and (eq (core:key-event-kind event) :down)
-                  (characterp key)
-                  (core:shortcut-modifiers-p modifiers)
-                  (member key '(#\c #\x #\v) :test #'char-equal)))
+  "What the key EVENT does to the text STATE if it asks for the clipboard (see CORE:CLIPBOARD-KEY), as
+two values: the new state, and true if it did. Copy and cut take the selection, and do nothing without
+one; paste puts the clipboard's text in place of the selection, with its line breaks made spaces if
+SINGLE-LINE and line feeds if not. Nothing is copied or cut from a SECURE one."
+  (let ((command (core:clipboard-key event)))
+    (if (null command)
         (values state nil)
-        (values (cond ((char-equal key #\v)
+        (values (cond ((eq command :paste)
                        (let ((text (core:context-clipboard-text context)))
                          (if text
                              (core:text-insert state (if single-line (one-line text) (newlines text)))
@@ -87,10 +84,14 @@ made spaces if SINGLE-LINE and line feeds if not."
                       ;; A password is not copied, or cut.
                       ((or secure (not (core:text-state-selection-p state))) state)
                       (t (core:context-set-clipboard-text context (core:text-state-selected-string state))
-                         (if (char-equal key #\x) (core:text-insert state "") state)))
+                         (if (eq command :cut) (core:text-insert state "") state)))
                 t))))
 
 ;;; --- a line of editable text ---
+
+(defvar *leaves-up-and-down* nil
+  "Bound true by a widget that is a field and more, such as a combo box: Up and Down are not the
+field's to move the caret with.")
 
 ;;; --- undo ---
 ;;;
@@ -256,12 +257,51 @@ TYPE-INPUT gives it, with the edit noted to be undone."
                                    (type-input editable state event single-line))))
       state))
 
+;;; A composition ends as it does in the system's own text fields: what was being composed stays in
+;;; the field, where it was, when the keyboard goes elsewhere or a press moves the caret. The field
+;;; commits it, and the input method, which would otherwise go on with it, is told to drop it.
+
+(defun commit-composition (editable state single-line)
+  "Put what the input method is composing in EDITABLE, whose text is STATE, into the text: the new
+state, with the edit noted to be undone; STATE if nothing is being composed."
+  (let ((marked (editable-marked editable)))
+    (if marked
+        (values (edit-with-history editable state
+                                   (core:make-composition-event :timestamp 0 :kind :committed
+                                                                :text marked)
+                                   (lambda (state event)
+                                     (type-input editable state event single-line))))
+        state)))
+
+(defun end-input-method-composition (ui)
+  "Have the window tell the input method that what it was composing is over."
+  (let ((context (ui:ui-context ui)))
+    (when context
+      (setf (core:context-text-input-moved context) t))))
+
 (defun say-text-input-caret (ui x y height)
   "Say that what is being described takes text, with its caret at X, Y in the window and HEIGHT
-tall: the window sends what is typed through the input method, and puts its candidates there."
+tall: the window sends what is typed through the input method, and puts its candidates there. While
+something is composed, X, Y is at INPUT-METHOD-POSITION, not always where the caret is drawn."
   (let ((context (ui:ui-context ui)))
     (when context
       (core:set-text-input-caret context (float x 1f0) (float y 1f0) 1.5f0 (float height 1f0)))))
+
+;;; An input method puts its candidates where it is told the caret is. A Mac's and Windows's own
+;;; fields tell it the start of what is composed, or of the clause being converted, so the candidates
+;;; stay where they are as more is typed; GTK's tell it the caret inside the composition
+;;; (gtk_text_get_cursor_locations), so on Linux they follow it.
+(defun input-method-position (editable state)
+  "Where in the text of EDITABLE, as SHOWN-TEXT-STATE shows STATE, the input method is told the
+caret is."
+  (let ((at (core:text-state-caret state)))
+    (if (editable-marked editable)
+        (+ at
+           #+linux (editable-marked-selection editable)
+           #-linux (if (plusp (editable-marked-selection-length editable))
+                       (editable-marked-selection editable)
+                       0))
+        at)))
 
 (defun edit-kind (event)
   "What the key EVENT does to text, if it edits it: :typing, :deleting or :other. Text from the input
@@ -292,7 +332,7 @@ well; on Windows and Linux Control-Y too), or NIL (for any other event too)."
     (and (typep event 'core:key-event)
          (eq (core:key-event-kind event) :down)
          (characterp key)
-         (core:shortcut-modifiers-p modifiers)
+         (eql (logandc2 modifiers core:+modifier-shift+) core:+modifier-shortcut+)
          (cond ((char-equal key #\z)
                 (if (core:modifier-down-p modifiers core:+modifier-shift+) :redo :undo))
                #-darwin
@@ -447,8 +487,8 @@ that it can be undone."
     t))
 
 (defun say-field-caret (ui key field)
-  "Say where the caret of the text field KEY, whose state is FIELD, is in the window, from where the
-field was laid out last."
+  "Say where in the window the input method is to take the caret of the text field KEY, whose state
+is FIELD, to be (see INPUT-METHOD-POSITION), from where the field was laid out last."
   (let ((rect (ui:rect-of ui key))
         (context (ui:ui-context ui)))
     (if (not (and rect context))
@@ -460,7 +500,8 @@ field was laid out last."
                (font (widgets:ui-font context))
                (x (core:context-caret-x context font
                                         (subseq (core:text-state-string shown) start)
-                                        (max 0 (- (core:text-state-caret shown) start))))
+                                        (max 0 (- (input-method-position field (field-state-state field))
+                                                  start))))
                (offset (field-text-offset context font field (- (ui:rect-w rect) (* 2 side)))))
           (say-text-input-caret ui (+ (ui:rect-x rect) side offset x)
                                 (+ (ui:rect-y rect) pad -1)
@@ -491,6 +532,27 @@ STATE. The same traits are told again while nothing of them changes."
                                                              1))
                 (ui:ui-input-traits ui) traits))
         (setf (core:context-input-traits context) traits)))))
+
+#+darwin
+(defun field-scroll-key (ui state event width)
+  "A Mac's Home and End show the start and the end of the text and leave the caret where it is. True
+if EVENT was one of them."
+  (let ((key (core:key-event-logical-key event))
+        (context (ui:ui-context ui)))
+    (when (and context
+               (eql (core:key-event-modifiers event) 0)
+               (member key (list core:+key-home+ core:+key-end+)))
+      (let ((from 0))
+        (when (eql key core:+key-end+)
+          (let ((font (widgets:ui-font context))
+                (string (core:text-state-string (field-state-state state))))
+            (loop :while (and (< from (length string))
+                              (> (core:context-caret-x context font (subseq string from)
+                                                       (- (length string) from))
+                                 (- width (* 2 (theme:theme-field-padding-x theme:*theme*)))))
+                  :do (incf from))))
+        (setf (field-state-view-start state) from))
+      t)))
 
 (defun text-field (string
                    &key (id (widgets:required-id 'text-field)) tooltip labelled-by
@@ -537,6 +599,10 @@ AUTOCORRECT are what a phone's software keyboard is while the field is typed int
           (box:box-flex box) (float flex 1f0))
     (when (and enabled focus (/= (ui:ui-focus ui) key))
       (setf (ui:ui-focus ui) key))
+    ;; Tab to a field selects what is in it, as in the platforms' own.
+    (when (= (ui:ui-tabbed-to ui) key)
+      (setf (ui:ui-tabbed-to ui) 0
+            (field-state-state state) (core:text-select-all (field-state-state state))))
     (when enabled
       (ui:want-cursor ui key :text)
       (let ((x (ui:ui-pointer-x ui)))
@@ -548,6 +614,10 @@ AUTOCORRECT are what a phone's software keyboard is while the field is typed int
           (setf (ui:ui-active ui) key
                 ;; What is typed after a press is an edit of its own.
                 (editable-run state) nil)
+          (when (editable-marked state)
+            (setf (field-state-state state) (commit-composition state (field-state-state state) t)
+                  changed t)
+            (end-input-method-composition ui))
           (multiple-value-bind (index character) (field-index-at ui key state x)
             (setf (field-state-state state)
                   (widgets:press-text state (field-state-state state) index character
@@ -575,7 +645,15 @@ AUTOCORRECT are what a phone's software keyboard is while the field is typed int
                  (setf changed t))
                (setf (field-state-state state) new)))
             ((not (member event (ui:ui-keys ui) :test #'eq)))
-            ((eql (core:key-event-logical-key event) #\Return)
+            ((and *leaves-up-and-down*
+                  (member (core:key-event-logical-key event) (list core:+key-up+ core:+key-down+))))
+            #+darwin
+            ((field-scroll-key ui state event
+                               (let ((rect (ui:rect-of ui key)))
+                                 (if rect (ui:rect-w rect) (float width 1f0))))
+             (ui:consume-key ui event))
+            ((and (eql (core:key-event-logical-key event) #\Return)
+                  (core:plain-modifiers-p (core:key-event-modifiers event)))
              (ui:consume-key ui event)
              (setf submitted t))
             (t
@@ -607,9 +685,13 @@ AUTOCORRECT are what a phone's software keyboard is while the field is typed int
                    (declare (ignore y))
                    (field-index-at ui key state x))
        :position (lambda (index) (field-position ui key state index))))
-    ;; What is composed is the field's only while it has the keyboard.
-    (unless (and enabled (= (ui:ui-focus ui) key))
-      (setf (editable-marked state) nil))
+    ;; The keyboard has gone elsewhere: what was composed stays here. A field that no longer takes
+    ;; text drops it.
+    (cond ((not enabled)
+           (setf (editable-marked state) nil))
+          ((and (editable-marked state) (/= (ui:ui-focus ui) key))
+           (setf (field-state-state state) (commit-composition state (field-state-state state) t)
+                 changed t)))
     (keep-caret-visible ui key state (float width 1f0))
     (when (and enabled (= (ui:ui-focus ui) key))
       (say-field-caret ui key state)
@@ -695,15 +777,20 @@ feed, end in an empty line, where the caret can be."
       (incf (area-state-generation state))))
   (area-state-lines state))
 
-(defun area-line-of (lines index)
-  "The number of the line that the caret at INDEX is on: the last that starts at or before it (so
-that a caret where a long line goes on is at the start of the next)."
+(defun area-line-of (lines index &optional upstream)
+  "The number of the line that the caret at INDEX is on: the last that starts at or before it. Where
+a long line goes on, that is the next line, unless the caret is UPSTREAM: at the end of the one
+before."
   (let ((found 0))
     (loop :for line :across lines
           :for i :from 0
           :while (<= (car line) index)
           :do (setf found i))
-    found))
+    (if (and upstream (plusp found)
+             (= (car (svref lines found)) index)
+             (= (cdr (svref lines (1- found))) index))
+        (1- found)
+        found)))
 
 (defun area-inner-width (state width)
   (if (plusp (area-state-inner-width state))
@@ -735,8 +822,8 @@ lines are numbered (as wide as the widest number, and as two digits at the least
   (1+ (count #\Linefeed string :end index)))
 
 (defun area-index-at (ui key area x y)
-  "Two values: the index in the text of the area KEY that the pointer at X, Y is nearest, and the
-index of the character it is over."
+  "Three values: the index in the text of the area KEY that the pointer at X, Y is nearest, the
+index of the character it is over, and true if that nearest place is the end of the line there."
   (let* ((rect (ui:rect-of ui key))
          (context (ui:ui-context ui))
          (state (area-state-state area))
@@ -752,7 +839,8 @@ index of the character it is over."
           (multiple-value-bind (index character)
               (widgets:index-at context (widgets:ui-font context) (subseq string (car line) (cdr line))
                                 (- x (ui:rect-x rect) (area-left area)))
-            (values (+ (car line) index) (+ (car line) character)))))))
+            (values (+ (car line) index) (+ (car line) character)
+                    (= (+ (car line) index) (cdr line))))))))
 
 (defun area-move-vertically (context area lines down extend)
   "The text state of AREA with the caret a line up (or DOWN), at the x it was at when Up or Down
@@ -761,7 +849,7 @@ was first pressed; at the first or last line, to the start or the end."
          (string (core:text-state-string state))
          (caret (core:text-state-caret state))
          (font (widgets:ui-font context))
-         (row (area-line-of lines caret))
+         (row (area-line-of lines caret (core:text-state-upstream state)))
          (line (svref lines row))
          (x (or (area-state-goal-x area)
                 (setf (area-state-goal-x area)
@@ -771,12 +859,45 @@ was first pressed; at the first or last line, to the start or the end."
          (target (+ row (if down 1 -1))))
     (cond ((< target 0) (core:text-place-caret state 0 :extend extend))
           ((>= target (length lines)) (core:text-place-caret state (length string) :extend extend))
-          (t (let ((line (svref lines target)))
-               (core:text-place-caret state
-                                      (+ (car line)
-                                         (core:context-index-at-x context font
-                                                                  (subseq string (car line) (cdr line)) x))
-                                      :extend extend))))))
+          (t (let* ((line (svref lines target))
+                    (index (+ (car line)
+                              (core:context-index-at-x context font
+                                                       (subseq string (car line) (cdr line)) x))))
+               (core:text-place-caret state index
+                                      :extend extend :upstream (= index (cdr line))))))))
+
+(defun area-page (ui area)
+  "How many lines a page of the text AREA is: those it shows, but one."
+  (let ((context (ui:ui-context ui)))
+    (max 1 (1- (floor (area-state-inner-height area) (area-line-height context))))))
+
+(defun vertical-key-p (event)
+  "True if the key EVENT moves the caret up or down a text area, which keeps the x it started from."
+  (let ((key (core:key-event-logical-key event)))
+    (or (member key (list core:+key-up+ core:+key-down+ core:+key-page-up+ core:+key-page-down+))
+        #+darwin (and (characterp key)
+                      (eql (logandc2 (core:key-event-modifiers event) core:+modifier-shift+)
+                           core:+modifier-control+)
+                      (member key '(#\n #\p #\v) :test #'char-equal)))))
+
+#+darwin
+(defun area-scroll-key (ui area event)
+  "A Mac's Home, End, Page Up and Page Down scroll the text AREA and leave the caret where it is. True
+if EVENT was one of them."
+  (let ((key (core:key-event-logical-key event))
+        (context (ui:ui-context ui)))
+    (when (and context
+               (eql (core:key-event-modifiers event) 0)
+               (member key (list core:+key-home+ core:+key-end+
+                                 core:+key-page-up+ core:+key-page-down+)))
+      (let ((page (* (area-page ui area) (area-line-height context)))
+            (offset (area-state-offset area)))
+        (setf (area-state-offset area)
+              (cond ((eql key core:+key-home+) 0f0)
+                    ((eql key core:+key-end+) most-positive-single-float)
+                    ((eql key core:+key-page-up+) (max 0f0 (- offset page)))
+                    (t (+ offset page)))))
+      t)))
 
 (defun area-key (ui area event width)
   "What the key EVENT does to the text of AREA, as two values: the new text state and true if the
@@ -786,32 +907,74 @@ key was one for the area."
          (key (core:key-event-logical-key event))
          (modifiers (core:key-event-modifiers event))
          (shift (core:modifier-down-p modifiers core:+modifier-shift+))
+         (plain (core:plain-modifiers-p modifiers))
+         (held (logandc2 modifiers core:+modifier-shift+))
+         (arrow (member key (list core:+key-up+ core:+key-down+ core:+key-left+ core:+key-right+)))
          ;; Command with an arrow goes to an end on macOS; elsewhere Control with one moves by a
-         ;; word, which EDIT-TEXT does, and Home and End go to the ends of the line.
-         (command #+darwin (core:modifier-down-p modifiers core:+modifier-super+) #-darwin nil)
-         (line-ends #-darwin (and (member key (list core:+key-home+ core:+key-end+))
-                                  (not (core:modifier-down-p modifiers core:+modifier-control+)))
+         ;; word or a paragraph, which EDIT-TEXT does, and Home and End go to the ends of the line.
+         (command #+darwin (and arrow (eql held core:+modifier-super+)) #-darwin nil)
+         ;; The keys of Cocoa's text that need the lines: Control with an arrow to the side, N, P, V, O.
+         (control #+darwin (and (eql held core:+modifier-control+) (characterp key)
+                                (char-downcase key))
+                  #-darwin nil)
+         (line-ends #-darwin (and plain (member key (list core:+key-home+ core:+key-end+)))
                     #+darwin nil)
+         (to-line-ends (or line-ends
+                           (and (or command (member control (list core:+key-left+ core:+key-right+)))
+                                (member key (list core:+key-left+ core:+key-right+)))))
+         (page (and (member key (list core:+key-page-up+ core:+key-page-down+))
+                    (or plain #+darwin (eql held core:+modifier-alt+))))
          (down (eq (core:key-event-kind event) :down)))
+    (declare (ignorable held arrow control))
     (flet ((lines ()
-             (area-lines context area (core:text-state-string state) (area-inner-width area width))))
+             (area-lines context area (core:text-state-string state) (area-inner-width area width)))
+           (line-at (state)
+             (let ((lines (area-lines context area (core:text-state-string state)
+                                      (area-inner-width area width))))
+               (svref lines (area-line-of lines (core:text-state-caret state)
+                                          (core:text-state-upstream state))))))
       (cond
         ((not down) (values state nil))
-        ((eql key #\Return) (values (core:text-insert state (string #\Linefeed)) t))
+        ;; Return, or on a Mac Option-Return as well, as in its own text views.
+        ((and (eql key #\Return)
+              (or plain
+                  #+darwin (eql (logandc2 modifiers core:+modifier-shift+) core:+modifier-alt+)))
+         (values (core:text-insert state (string #\Linefeed)) t))
         ((and (or (eql key core:+key-up+) (eql key core:+key-down+)) command)
          (values (core:text-move state (if (eql key core:+key-up+) :start :end) :extend shift) t))
         ;; The x it keeps to is kept for the next Up or Down; any other key forgets it (TEXT-AREA).
-        ((or (eql key core:+key-up+) (eql key core:+key-down+))
-         (values (area-move-vertically context area (lines) (eql key core:+key-down+) shift) t))
-        ((or line-ends (and (or (eql key core:+key-left+) (eql key core:+key-right+)) command))
-         ;; The start or the end of the line the caret is on.
-         (let* ((lines (lines))
-                (line (svref lines (area-line-of lines (core:text-state-caret state)))))
-           (values (core:text-place-caret state (if (member key (list core:+key-left+ core:+key-home+))
-                                                    (car line)
-                                                    (cdr line))
-                                          :extend shift)
+        ((or (and plain (or (eql key core:+key-up+) (eql key core:+key-down+)))
+             #+darwin (member control '(#\n #\p)))
+         (values (area-move-vertically context area (lines)
+                                       (or (eql key core:+key-down+) (eql control #\n))
+                                       shift)
+                 t))
+        ((or page #+darwin (eql control #\v))
+         (let ((new state))
+           (loop :repeat (area-page ui area)
+                 :do (setf (area-state-state area) new
+                           new (area-move-vertically context area (lines)
+                                                     (not (eql key core:+key-page-up+)) shift)))
+           (setf (area-state-state area) state)
+           (values new t)))
+        #+darwin
+        ((eql control #\o)
+         (values (core:text-place-caret (core:text-insert state (string #\Linefeed))
+                                        (core:text-state-selection-start state))
+                 t))
+        ;; The start or the end of the line the caret is on.
+        (to-line-ends
+         (let ((line (line-at state))
+               (start (member key (list core:+key-left+ core:+key-home+))))
+           (values (core:text-place-caret state (if start (car line) (cdr line))
+                                          :extend shift :upstream (not start))
                    t)))
+        #+darwin
+        ((and (eql key #\Backspace) (eql held core:+modifier-super+)
+              (not (core:text-state-selection-p state))
+              (< (car (line-at state)) (core:text-state-caret state)))
+         (let ((start (car (line-at state))))
+           (values (core:text-replace state start (core:text-state-caret state) "") t)))
         (t
          (multiple-value-bind (pasted command)
              (clipboard-edit state event context)
@@ -842,7 +1005,8 @@ lay the lines out with."
              (inner (if (plusp (area-state-inner-height area))
                         (area-state-inner-height area)
                         (* rows height)))
-             (top (* height (area-line-of lines (core:text-state-caret state))))
+             (top (* height (area-line-of lines (core:text-state-caret state)
+                                          (core:text-state-upstream state))))
              (offset (area-state-offset area)))
         (cond ((< top offset) (setf offset top))
               ((> (+ top height) (+ offset inner)) (setf offset (- (+ top height) inner))))
@@ -882,8 +1046,9 @@ lay the lines out with."
                   (+ top height)))))))
 
 (defun say-area-caret (ui key area width)
-  "Say where the caret of the text area KEY, whose state is AREA and which is WIDTH wide, is in the
-window, from where the area was laid out last."
+  "Say where in the window the input method is to take the caret of the text area KEY, whose state is
+AREA and which is WIDTH wide, to be (see INPUT-METHOD-POSITION), from where the area was laid out
+last."
   (let ((rect (ui:rect-of ui key))
         (context (ui:ui-context ui)))
     (if (not (and rect context))
@@ -892,11 +1057,12 @@ window, from where the area was laid out last."
                (string (core:text-state-string shown))
                (lines (area-lines context area string (area-inner-width area width)))
                (height (area-line-height context))
-               (row (area-line-of lines (core:text-state-caret shown)))
+               (position (input-method-position area (area-state-state area)))
+               (row (area-line-of lines position (core:text-state-upstream shown)))
                (line (svref lines row))
                (x (core:context-caret-x context (widgets:ui-font context)
                                         (subseq string (car line) (cdr line))
-                                        (- (core:text-state-caret shown) (car line)))))
+                                        (- position (car line)))))
           (say-text-input-caret ui (+ (ui:rect-x rect) (area-left area) x)
                                 (+ (ui:rect-y rect) (theme:theme-field-padding-y theme:*theme*)
                                    (* row height) (- (area-state-offset area)) 1)
@@ -994,14 +1160,18 @@ is on."
                 (area-state-goal-x area) nil
                 (editable-run area) nil
                 moved t)
+          (when (editable-marked area)
+            (setf (area-state-state area) (commit-composition area (area-state-state area) nil)
+                  changed t)
+            (end-input-method-composition ui))
           (multiple-value-bind (index character) (area-index-at ui key area x y)
             (setf (area-state-state area)
                   (widgets:press-text area (area-state-state area) index character
                                       (ui:ui-click-count ui))))
           (widgets:touch-selected ui area (area-state-state area)))
         (when (and (= (ui:ui-active ui) key) (ui:ui-down ui))
-          (let ((new (multiple-value-bind (index character) (area-index-at ui key area x y)
-                       (widgets:drag-text area (area-state-state area) index character))))
+          (let ((new (multiple-value-bind (index character upstream) (area-index-at ui key area x y)
+                       (widgets:drag-text area (area-state-state area) index character upstream))))
             (unless (eq new (area-state-state area))
               (setf (area-state-state area) new
                     moved t))))
@@ -1034,49 +1204,47 @@ is on."
                          (area-state-goal-x area) nil
                          moved t))))
             ((not (member event (ui:ui-keys ui) :test #'eq)))
+            #+darwin
+            ((area-scroll-key ui area event)
+             (ui:consume-key ui event))
             (read-only
-             ;; Allow navigation, selection, and Copy (shortcut+C), ignoring mutating keys.
-             (let* ((k (core:key-event-logical-key event))
-                    (mods (core:key-event-modifiers event))
-                    (copy-p (and (characterp k) (char-equal k #\c)
-                                 (core:shortcut-modifiers-p mods)))
-                    (mutating-shortcut-p (and (characterp k)
-                                              (or (char-equal k #\x) (char-equal k #\v)
-                                                  (char-equal k #\z) (char-equal k #\y))
-                                              (core:shortcut-modifiers-p mods))))
+             ;; Allow navigation, selection, and copying, ignoring the keys that change the text.
+             (let ((command (core:clipboard-key event))
+                   (k (core:key-event-logical-key event))
+                   (mods (core:key-event-modifiers event)))
+               (declare (ignorable k mods))
                (cond
-                 (copy-p
+                 ((eq command :copy)
                   (clipboard-edit (area-state-state area) event (ui:ui-context ui))
                   (ui:consume-key ui event))
-                 (mutating-shortcut-p
+                 ((or command (undo-key event)
+                      #+darwin (and (eql mods core:+modifier-control+) (eql k #\k)))
                   (ui:consume-key ui event))
                  (t
-                  (let ((vertical (member k (list core:+key-up+ core:+key-down+))))
-                    (multiple-value-bind (new edited) (area-key ui area event width)
-                      (when (and edited
-                                 (string= (core:text-state-string new)
-                                          (core:text-state-string (area-state-state area))))
-                        (ui:consume-key ui event)
-                        (unless vertical
-                          (setf (area-state-goal-x area) nil))
-                        (setf (area-state-state area) new
-                              moved t))))))))
+                  (multiple-value-bind (new edited) (area-key ui area event width)
+                    (when (and edited
+                               (string= (core:text-state-string new)
+                                        (core:text-state-string (area-state-state area))))
+                      (ui:consume-key ui event)
+                      (unless (vertical-key-p event)
+                        (setf (area-state-goal-x area) nil))
+                      (setf (area-state-state area) new
+                            moved t)))))))
             (t
-             (let ((vertical (member (core:key-event-logical-key event) (list core:+key-up+ core:+key-down+))))
-               (multiple-value-bind (new edited)
-                   (edit-with-history area (area-state-state area) event
-                                      (lambda (text event)
-                                        (declare (ignore text))
-                                        (area-key ui area event width)))
-                 (when edited
-                   (ui:consume-key ui event)
-                   (unless vertical
-                     (setf (area-state-goal-x area) nil))
-                   (unless (string= (core:text-state-string new)
-                                    (core:text-state-string (area-state-state area)))
-                     (setf changed t))
-                   (setf (area-state-state area) new
-                         moved t)))))))))
+             (multiple-value-bind (new edited)
+                 (edit-with-history area (area-state-state area) event
+                                    (lambda (text event)
+                                      (declare (ignore text))
+                                      (area-key ui area event width)))
+               (when edited
+                 (ui:consume-key ui event)
+                 (unless (vertical-key-p event)
+                   (setf (area-state-goal-x area) nil))
+                 (unless (string= (core:text-state-string new)
+                                  (core:text-state-string (area-state-state area)))
+                   (setf changed t))
+                 (setf (area-state-state area) new
+                       moved t))))))))
     (when (and enabled (or (ui:ui-touch-p ui) (widgets:text-press-controls area)))
       (edit-bar:edit-controls
        ui key area
@@ -1090,8 +1258,11 @@ is on."
                   (setf (area-state-state area) new))
        :index-at (lambda (x y) (area-index-at ui key area x y))
        :position (lambda (index) (area-position ui key area width index))))
-    (unless (and enabled (not read-only) (= (ui:ui-focus ui) key))
-      (setf (editable-marked area) nil))
+    (cond ((or (not enabled) read-only)
+           (setf (editable-marked area) nil))
+          ((and (editable-marked area) (/= (ui:ui-focus ui) key))
+           (setf (area-state-state area) (commit-composition area (area-state-state area) nil)
+                 changed t)))
     (if moved
         (keep-area-caret-visible ui area width rows)
         ;; Only kept inside the lines; the wheel may leave the caret out of sight.

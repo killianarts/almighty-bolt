@@ -4,7 +4,7 @@
 ;;;; Prints the failures and a summary line for each package.
 (require :asdf)
 (asdf:initialize-source-registry
- (list :source-registry (list :tree (uiop:getcwd)) :ignore-inherited-configuration))
+ (list :source-registry (list :exclude ".claude") (list :tree (uiop:getcwd)) :ignore-inherited-configuration))
 (asdf:load-system (uiop:getenv "SYSTEM"))
 (dolist (name (uiop:split-string (uiop:getenv "PACKAGES") :separator " "))
   (when (plusp (length name))

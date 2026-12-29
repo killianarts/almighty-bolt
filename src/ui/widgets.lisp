@@ -42,6 +42,9 @@
            #:spinner
            #:+spinner-steps+
            #:list-box
+           #:make-typing
+           #:typed-letter
+           #:find-typed
            #:progress
            #:image
            #:canvas
@@ -502,7 +505,7 @@ and true if it was clicked this frame."
       (when (track-click ui key)
         (setf clicked t))
       (when (= (ui:ui-focus ui) key)
-        (dolist (event (copy-list (ui:ui-keys ui)))
+        (dolist (event (ui:plain-keys ui))
           (when (member (core:key-event-logical-key event) '(#\Space #\Return))
             (ui:consume-key ui event)
             (setf clicked t)))))
@@ -1095,11 +1098,13 @@ appended. REFRESHING and ON-REFRESH are pull to refresh, as for SCROLL. The :id 
                 (text-press-to press) to)
           (text-edit:text-select-units state character unit from to)))))
 
-(defun drag-text (press state index character)
+(defun drag-text (press state index character &optional upstream)
   "The text STATE with the button still down after a press, and the pointer at INDEX (over
-CHARACTER): the selection goes from the press to there, by what the press selected by."
+CHARACTER): the selection goes from the press to there, by what the press selected by. UPSTREAM is
+TEXT-PLACE-CARET's; the frame that takes a press looks at the button still down, so it says it for
+the press as well."
   (if (eq (text-press-unit press) :char)
-      (core:text-place-caret state index :extend t)
+      (core:text-place-caret state index :extend t :upstream upstream)
       (text-edit:text-select-units state character (text-press-unit press)
                                    (text-press-from press) (text-press-to press))))
 
@@ -1162,21 +1167,20 @@ text nearest them and the character they are over."
         (setf (ui:ui-active ui) 0)))
     (when (= (ui:ui-focus ui) key)
       (dolist (event (copy-list (ui:ui-keys ui)))
-        (let ((character (core:key-event-logical-key event))
-              (modifiers (core:key-event-modifiers event)))
-          (when (and (eq (core:key-event-kind event) :down)
-                     (characterp character)
-                     (core:shortcut-modifiers-p modifiers))
-            (cond ((char-equal character #\a)
-                   (ui:consume-key ui event)
-                   (setf (selection-state-state selection)
-                         (core:text-select-all (selection-state-state selection))))
-                  ((char-equal character #\c)
-                   (ui:consume-key ui event)
-                   (let ((state (selection-state-state selection)))
-                     (when (core:text-state-selection-p state)
-                       (core:context-set-clipboard-text (ui:ui-context ui)
-                                                        (core:text-state-selected-string state))))))))))
+        (let ((character (core:key-event-logical-key event)))
+          (cond ((eq (core:clipboard-key event) :copy)
+                 (ui:consume-key ui event)
+                 (let ((state (selection-state-state selection)))
+                   (when (core:text-state-selection-p state)
+                     (core:context-set-clipboard-text (ui:ui-context ui)
+                                                      (core:text-state-selected-string state)))))
+                ((and (eq (core:key-event-kind event) :down)
+                      (characterp character)
+                      (eql (core:key-event-modifiers event) core:+modifier-shortcut+)
+                      (char-equal character #\a))
+                 (ui:consume-key ui event)
+                 (setf (selection-state-state selection)
+                       (core:text-select-all (selection-state-state selection))))))))
     (when (or (ui:ui-touch-p ui) (text-press-controls selection))
       (selection-controls ui key selection index-at))
     (setf (box:box-look box) (look-of ui key t))))
@@ -1362,7 +1366,7 @@ foreground colour."
       (when (track-click ui key)
         (setf clicked t))
       (when (= (ui:ui-focus ui) key)
-        (dolist (event (copy-list (ui:ui-keys ui)))
+        (dolist (event (ui:plain-keys ui))
           (when (member (core:key-event-logical-key event) '(#\Space #\Return))
             (ui:consume-key ui event)
             (setf clicked t)))))
@@ -1437,11 +1441,14 @@ MAXIMUM and STEP are integers, the returned value is an integer."
             (ui:consume-release ui)
             (setf (ui:ui-active ui) 0)))
         (when (= (ui:ui-focus ui) key)
-          (dolist (event (copy-list (ui:ui-keys ui)))
+          (dolist (event (ui:plain-keys ui))
             (let* ((k (core:key-event-logical-key event))
                    (delta (or step-d (/ range 20)))
+                   (page (max delta (/ range 5)))
                    (moved (cond ((or (eql k core:+key-left+) (eql k core:+key-down+)) (- new delta))
                                 ((or (eql k core:+key-right+) (eql k core:+key-up+)) (+ new delta))
+                                ((eql k core:+key-page-down+) (- new page))
+                                ((eql k core:+key-page-up+) (+ new page))
                                 ((eql k core:+key-home+) min-d)
                                 ((eql k core:+key-end+) max-d))))
               (when moved
@@ -1534,7 +1541,7 @@ NIL. Returns the index (or key when :KEY is given) now and whether the person ch
                   (setf new i)
                   (return)))))))
       (when (= (ui:ui-focus ui) box-key)
-        (dolist (event (copy-list (ui:ui-keys ui)))
+        (dolist (event (ui:plain-keys ui))
           (let ((k (core:key-event-logical-key event))
                 (count (length labels)))
             (cond ((and (or (eql k core:+key-left+) (eql k core:+key-up+)) (plusp new))
@@ -1567,7 +1574,7 @@ NIL. Returns the index (or key when :KEY is given) now and whether the person ch
       (when (track-click ui key)
         (setf new (not new)))
       (when (= (ui:ui-focus ui) key)
-        (dolist (event (copy-list (ui:ui-keys ui)))
+        (dolist (event (ui:plain-keys ui))
           (when (eql (core:key-event-logical-key event) #\Space)
             (ui:consume-key ui event)
             (setf new (not new))))))
@@ -1614,6 +1621,52 @@ with a spinner showing is not at rest."
     (ui:close-box ui:*ui*)
     nil))
 
+;;; --- finding a row by typing it ---
+
+(defstruct (typing (:constructor make-typing ()))
+  ;; What has been typed to find a row by its first letters, and when, in internal time.
+  (text "" :type string)
+  (at 0 :type integer))
+
+(defun typed-letter (event)
+  "The character the key EVENT types to find a row by, or NIL: one that types, with no command's
+modifier (on a Mac it may be with Option)."
+  (let ((k (core:key-event-logical-key event)))
+    (and (characterp k)
+         (graphic-char-p k)
+         (char/= k #\Space)
+         ;; Not an arrow or another key with no character of its own.
+         (not (<= #xE000 (char-code k) #xF8FF))
+         (not (core:command-modifiers-p (core:key-event-modifiers event)))
+         k)))
+
+(defun find-typed (typing character labels current)
+  "The place among LABELS (strings; anything else is passed over) of the row that CHARACTER, typed
+after what TYPING holds, finds, or NIL, with CURRENT the row the keyboard is on (or -1). The next
+letter typed within a second adds to the first ones. A letter on its own, or the same one again, goes
+on to the next row that begins with it, round."
+  (let ((now (get-internal-real-time)))
+    (when (> (- now (typing-at typing)) internal-time-units-per-second)
+      (setf (typing-text typing) ""))
+    (setf (typing-text typing) (concatenate 'string (typing-text typing) (string character))
+          (typing-at typing) now))
+  (let* ((labels (coerce labels 'vector))
+         (count (length labels))
+         (typed (typing-text typing)))
+    (flet ((search-from (start prefix)
+             (dotimes (i count)
+               (let* ((place (mod (+ start i) count))
+                      (label (svref labels place)))
+                 (when (and (stringp label)
+                            (>= (length label) (length prefix))
+                            (string-equal prefix label :end2 (length prefix)))
+                   (return place))))))
+      (cond ((zerop count) nil)
+            ((= (length typed) 1) (search-from (1+ current) typed))
+            ((search-from (max current 0) typed))
+            ((every (lambda (other) (char-equal other (char typed 0))) typed)
+             (search-from (1+ current) (subseq typed 0 1)))))))
+
 ;;; --- a list to pick from ---
 
 (defstruct (list-state (:constructor make-list-state ()))
@@ -1623,7 +1676,8 @@ with a spinner showing is not at rest."
   (most 0 :type fixnum)
   (row-height 1f0 :type single-float)
   ;; The index the app last gave as the selected one, or :NONE before the first frame.
-  (given :none))
+  (given :none)
+  (typing (make-typing) :read-only t))
 
 (defmethod ui:drag-scrolls ((state list-state) dy)
   (let ((top (list-state-top state))
@@ -1717,13 +1771,38 @@ key when :KEY is given) now and whether the person changed it this frame."
                     (list-state-top state) (max 0 (min most top))))))
         (when (= (ui:ui-focus ui) box-key)
           (dolist (event (copy-list (ui:ui-keys ui)))
-            (let ((k (core:key-event-logical-key event)))
-              (cond ((eql k core:+key-down+)
+            (let ((k (core:key-event-logical-key event))
+                  (plain (core:plain-modifiers-p (core:key-event-modifiers event)))
+                  (page (max 1 (1- rows)))
+                  (letter (typed-letter event)))
+              (cond (letter
+                     (ui:consume-key ui event)
+                     (let ((found (find-typed (list-state-typing state) letter labels (or new -1))))
+                       (when found
+                         (pick found))))
+                    ((not plain))
+                    ((eql k core:+key-down+)
                      (ui:consume-key ui event)
                      (pick (if new (min (1- count) (1+ new)) 0)))
                     ((eql k core:+key-up+)
                      (ui:consume-key ui event)
-                     (pick (if new (max 0 (1- new)) 0))))))))
+                     (pick (if new (max 0 (1- new)) 0)))
+                    ((member k (list core:+key-home+ core:+key-end+
+                                     core:+key-page-up+ core:+key-page-down+))
+                     (ui:consume-key ui event)
+                     ;; A Mac's list scrolls and leaves what is selected; elsewhere it goes along.
+                     #+darwin
+                     (setf (list-state-top state)
+                           (cond ((eql k core:+key-home+) 0)
+                                 ((eql k core:+key-end+) count)
+                                 ((eql k core:+key-page-up+) (- (list-state-top state) page))
+                                 (t (+ (list-state-top state) page))))
+                     #-darwin
+                     (pick (max 0 (min (1- count)
+                                       (cond ((eql k core:+key-home+) 0)
+                                             ((eql k core:+key-end+) (1- count))
+                                             ((eql k core:+key-page-up+) (- (or new 0) page))
+                                             (t (+ (or new 0) page))))))))))))
       (setf (list-state-top state) (max 0 (min (list-state-top state) (max 0 (- count rows)))))
       (setf (box:box-data box) (cons labels state)
             (box:box-n2 box) (float (or new -1) 1f0)
@@ -1915,9 +1994,12 @@ so that two editors side by side do not both undo.")
 MODIFIERS held: :shortcut, the platform's key of shortcuts (Command on macOS, Control on Windows and
 Linux), and :shift, :option (Alt), :control and :command (the Windows key elsewhere). The key is taken,
 so nothing described after this sees it. A widget described before it that has the keyboard takes the
-keys it uses first (a text field takes the shortcut key with A, C, V, X and Z). The menu bar's keys
-(Command-H, -M, -Q and -W) never reach the app. In a pane of a dock, it is heard only while the pane is the active one: the one last
-pressed in, or that has the keyboard."
+keys it uses first: one held with nothing or with Shift, and in text the keys that edit it (a text
+field takes the shortcut key with A, C, V, X and Z). The menu bar's keys
+(Command-H, -M, -Q and -W) never reach the app, and neither do Tab and Shift-Tab, which move the
+keyboard; Tab with Option (Alt), Control or Command held is a key like any other. In a pane of a
+dock, it is heard only while the pane is the active one: the one last pressed in, or that has the
+keyboard."
   (let ((ui ui:*ui*)
         ;; LOGIOR, not a sum: :shortcut and :control are the same key on Windows.
         (want (reduce #'logior modifiers

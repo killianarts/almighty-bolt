@@ -793,7 +793,16 @@ and cut off, is in the display list too.)"
       (finger phone :began 350 y)
       (finger phone :ended 350 y)
       (wait phone 100)
-      (assert-equal "Me" (said phone :shown)))))
+      (assert-equal "Me" (said phone :shown)))
+    ;; With the keyboard, the arrows go from tab to tab; with Command or Control they are the app's.
+    (let ((screen (phone-screen phone)))
+      (key screen #\Tab)
+      (key screen core:+key-left+ :shortcut)
+      (wait phone 100)
+      (assert-equal "Me" (said phone :shown))
+      (key screen core:+key-left+)
+      (wait phone 100)
+      (assert-equal "Inbox" (said phone :shown)))))
 
 (defun make-sheeted ()
   "A button that opens a sheet with twenty things in it."

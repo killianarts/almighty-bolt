@@ -188,8 +188,17 @@ high-contrast dark appearance is dark too.)"
   (let* ((view (view-of self))
          (key (ns-event:key-event-from-ns-event event :down)))
     (if (and (funcall (metal-view-text-input view))
-             (not (or (event:modifier-down-p (event:key-event-modifiers key) event:+modifier-super+)
-                      (event:modifier-down-p (event:key-event-modifiers key) event:+modifier-control+))))
+             (not (event:modifier-down-p (event:key-event-modifiers key) event:+modifier-super+))
+             ;; A Control chord is a command of the text's, or the app's, except while something is
+             ;; being composed: then it is the input method's first (Control-K makes katakana).
+             (not (and (event:modifier-down-p (event:key-event-modifiers key) event:+modifier-control+)
+                       (not (metal-view-marked view))))
+             ;; Option-Tab types nothing: with Shift AppKit's key bindings have no command for it and
+             ;; insert U+0019 as text. It is the app's as a key, unless a composition is going on,
+             ;; which is the input method's to end.
+             (not (and (eql (event:key-event-logical-key key) #\Tab)
+                       (event:modifier-down-p (event:key-event-modifiers key) event:+modifier-alt+)
+                       (not (metal-view-marked view)))))
         ;; The app takes text. The key goes to the input method, which answers by inserting text,
         ;; composing, or, for a key that is a command (an arrow, Return), by calling
         ;; DOCOMMANDBYSELECTOR:, which gives the app the key as it is.
@@ -200,6 +209,22 @@ high-contrast dark appearance is dark too.)"
                               (:id (objc:msg-send :id (objc:objc-class "NSArray") "arrayWithObject:" (:id event))))
             (setf (metal-view-pending-key view) nil)))
         (funcall (metal-view-event-handler view) key))))
+
+;;; AppKit keeps two chords from KEYDOWN: that are the app's here: Command-period, which cancels what
+;;; is asked, and Control-Tab, which it would use to walk its own views. Both are first offered as key
+;;; equivalents, which is where the view takes them.
+
+(objc:define-callback view-perform-key-equivalent sb-alien:unsigned-char
+    ((self sb-alien:unsigned-long) (cmd sb-alien:unsigned-long) (event sb-alien:unsigned-long))
+  (let* ((key (ns-event:key-event-from-ns-event event :down))
+         (modifiers (event:key-event-modifiers key)))
+    (cond ((or (and (eql (event:key-event-logical-key key) #\.)
+                    (eql modifiers event:+modifier-super+))
+               (and (eql (event:key-event-logical-key key) #\Tab)
+                    (eql (logandc2 modifiers event:+modifier-shift+) event:+modifier-control+)))
+           (funcall (metal-view-event-handler (view-of self)) key)
+           1)
+          (t 0))))
 
 (objc:define-callback view-key-up sb-alien:void
     ((self sb-alien:unsigned-long) (cmd sb-alien:unsigned-long) (event sb-alien:unsigned-long))
@@ -472,6 +497,7 @@ out when it is asked, so that a window that was moved is where it is."
              ("characterIndexForPoint:" "Q@:{CGPoint=dd}" view-character-index)
              ("firstRectForCharacterRange:actualRange:"
               "{CGRect={CGPoint=dd}{CGSize=dd}}@:{_NSRange=QQ}^{_NSRange=QQ}" view-first-rect)
+             ("performKeyEquivalent:" "c@:@" view-perform-key-equivalent)
              ("doCommandBySelector:" "v@::" view-do-command)
              ;; Accessibility
              ("accessibilityChildren" "@@:" view-ax-children)

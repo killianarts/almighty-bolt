@@ -5,7 +5,7 @@
 
 (require :asdf)
 (asdf:initialize-source-registry
- (list :source-registry (list :tree (uiop:getcwd)) :ignore-inherited-configuration))
+ (list :source-registry (list :exclude ".claude") (list :tree (uiop:getcwd)) :ignore-inherited-configuration))
 
 ;;; What the project's systems need, loaded with the usual compiled files, so that only our own
 ;;; files are compiled below.

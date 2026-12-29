@@ -65,18 +65,24 @@
   (y 0f0 :type single-float)
   ;; The first row shown of a menu with more rows than fit, or -1 to show the highlighted row.
   (top -1 :type fixnum)
-  ;; What has been typed to find a row by its first letters, and when, in internal time.
-  (typed "" :type string)
-  (typed-at 0 :type integer))
+  ;; What has been typed to find a row by its first letters.
+  (typing (widgets:make-typing)))
 
 (defun open-menu (state highlight &optional (x 0f0) (y 0f0))
   (setf (menu-state-open state) t
         (menu-state-top state) -1
-        (menu-state-typed state) ""
+        (menu-state-typing state) (widgets:make-typing)
         (menu-state-highlight state) highlight
         (menu-state-x state) (float x 1f0)
         (menu-state-y state) (float y 1f0))
   (setf (ui:ui-consumed ui:*ui*) t))
+
+(defun alt-down-p (event)
+  "True if EVENT is Alt-Down, which opens a list on Windows and Linux. A Mac has no such key."
+  #+darwin (declare (ignore event))
+  #+darwin nil
+  #-darwin (and (eql (core:key-event-logical-key event) core:+key-down+)
+                (eql (core:key-event-modifiers event) core:+modifier-alt+)))
 
 (defun popup-menu-trigger (ui key state press-highlight key-highlight)
   "Open a closed popup menu for KEY on a hot click or keyboard Space/Return/Up/Down."
@@ -86,8 +92,10 @@
     (open-menu state press-highlight))
   (when (= (ui:ui-focus ui) key)
     (dolist (event (copy-list (ui:ui-keys ui)))
-      (when (member (core:key-event-logical-key event)
-                    (list #\Space #\Return core:+key-down+ core:+key-up+))
+      (when (or (alt-down-p event)
+                (and (core:plain-modifiers-p (core:key-event-modifiers event))
+                     (member (core:key-event-logical-key event)
+                             (list #\Space #\Return core:+key-down+ core:+key-up+))))
         (ui:consume-key ui event)
         (open-menu state key-highlight)))))
 
@@ -219,39 +227,38 @@ letters typed move the highlight to the first row they begin."
                 (box:box-n2 float) (float shown 1f0))
           (ui:close-float ui open)))
       (dolist (event (copy-list (ui:ui-keys ui)))
-        (let ((k (core:key-event-logical-key event))
-              (highlight (menu-state-highlight state)))
-          (cond ((eql k core:+key-down+)
+        (let* ((k (core:key-event-logical-key event))
+               (modifiers (core:key-event-modifiers event))
+               (plain (core:plain-modifiers-p modifiers))
+               (highlight (menu-state-highlight state)))
+          (cond ((and plain (eql k core:+key-down+))
                  (ui:consume-key ui event)
                  (setf (menu-state-highlight state)
                        (next-row items (if (< highlight 0) -1 highlight) 1)))
-                ((eql k core:+key-up+)
+                ((and plain (eql k core:+key-up+))
                  (ui:consume-key ui event)
                  (setf (menu-state-highlight state)
                        (next-row items (if (< highlight 0) count highlight) -1)))
-                ((and (member k '(#\Return #\Space))
+                ((and plain
+                      (member k '(#\Return #\Space))
                       (not (and typing (eql k #\Space))))
                  (ui:consume-key ui event)
                  (when (<= 0 highlight (1- count))
                    (setf chosen highlight)))
-                ((eql k #\Escape)
+                ((core:cancel-key-p event)
                  (ui:consume-key ui event)
                  (setf closed t))
-                ;; Letters find the first row that begins with what was typed in the last second.
-                ((and (not typing) (characterp k) (graphic-char-p k) (not (eql k #\Space)))
+                ;; A field's Home and End are its own; a menu's are its ends.
+                ((and plain (not typing) (eql k core:+key-home+))
                  (ui:consume-key ui event)
-                 (let ((now (get-internal-real-time)))
-                   (when (> (- now (menu-state-typed-at state)) internal-time-units-per-second)
-                     (setf (menu-state-typed state) ""))
-                   (setf (menu-state-typed state)
-                         (concatenate 'string (menu-state-typed state) (string k))
-                         (menu-state-typed-at state) now))
-                 (let* ((typed (menu-state-typed state))
-                        (found (position-if (lambda (item)
-                                              (and (stringp item)
-                                                   (>= (length item) (length typed))
-                                                   (string-equal typed item :end2 (length typed))))
-                                            items)))
+                 (setf (menu-state-highlight state) (next-row items -1 1)))
+                ((and plain (not typing) (eql k core:+key-end+))
+                 (ui:consume-key ui event)
+                 (setf (menu-state-highlight state) (next-row items count -1)))
+                ;; Letters find a row by what it begins with.
+                ((and (not typing) (widgets:typed-letter event))
+                 (ui:consume-key ui event)
+                 (let ((found (widgets:find-typed (menu-state-typing state) k items highlight)))
                    (when found
                      (setf (menu-state-highlight state) found)))))))
       ;; A highlight the keys moved is kept in view, from the next frame.
@@ -364,7 +371,10 @@ keyboard on it, the space bar, Return and the arrows open the menu."
 
 (defstruct (context-state (:include menu-state) (:constructor make-context-state ()))
   ;; The index of the first box inside the area, this build.
-  (first-inside 0 :type fixnum))
+  (first-inside 0 :type fixnum)
+  ;; The frame's keys and input, held from what is in the area while its menu is open.
+  (keys '() :type list)
+  (inputs '() :type list))
 
 ;;; A finger held on it opens the menu.
 (defmethod ui:holds-press-p ((state context-state))
@@ -381,6 +391,10 @@ keyboard on it, the space bar, Return and the arrows open the menu."
           (box:box-data box) state
           (context-state-first-inside state) (ui:ui-count ui))
     (widgets:flexible box flex)
+    ;; While the menu is open the keys are its own, though something in the area has the keyboard.
+    (when (menu-state-open state)
+      (shiftf (context-state-keys state) (ui:ui-keys ui) '())
+      (shiftf (context-state-inputs state) (ui:ui-inputs ui) '()))
     box))
 
 (defun in-area-p (ui box key)
@@ -394,15 +408,35 @@ keyboard on it, the space bar, Return and the arrows open the menu."
                                     :while parent
                                       :thereis (eq parent box)))))))
 
+#-darwin
+(defun context-menu-key-p (event)
+  "True if EVENT is the key that asks for a context menu on Windows and Linux: the menu key, or
+Shift-F10."
+  (let ((key (core:key-event-logical-key event))
+        (modifiers (core:key-event-modifiers event)))
+    (or (and (eql key core:+key-menu+) (eql modifiers 0))
+        (and (eql key core:+key-f10+) (eql modifiers core:+modifier-shift+)))))
+
 (defun end-context-menu (box items)
   (let* ((ui ui:*ui*)
          (key (box:box-key box))
          (state (box:box-data box))
          (chosen nil))
     (ui:close-box ui)
+    (setf (ui:ui-keys ui) (nconc (shiftf (context-state-keys state) '()) (ui:ui-keys ui))
+          (ui:ui-inputs ui) (nconc (shiftf (context-state-inputs state) '()) (ui:ui-inputs ui)))
     (when (and (ui:ui-secondary-pressed ui) (in-area-p ui box (ui:ui-hot ui)))
       (ui:consume-secondary-press ui)
       (open-menu state -1 (ui:ui-pointer-x ui) (ui:ui-pointer-y ui)))
+    #-darwin
+    (let ((event (find-if #'context-menu-key-p (ui:ui-keys ui))))
+      (when (and event (/= (ui:ui-focus ui) 0) (in-area-p ui box (ui:ui-focus ui)))
+        ;; Under what has the keyboard, with its first item the one Return takes.
+        (ui:consume-key ui event)
+        (let ((rect (ui:rect-of ui (ui:ui-focus ui))))
+          (open-menu state 0
+                     (if rect (ui:rect-x rect) 0f0)
+                     (if rect (+ (ui:rect-y rect) (ui:rect-h rect)) 0f0)))))
     (when (menu-state-open state)
       (let ((index (menu ui key state items
                          (ui:make-float-spec :placement :at :x (menu-state-x state)
@@ -414,7 +448,8 @@ keyboard on it, the space bar, Return and the arrows open the menu."
 (defmacro context-menu ((&key id items (flex 0) width height min-width min-height max-width max-height)
                         &body body)
   "What BODY describes, one under another, with a menu of ITEMS (strings) that a press of the
-secondary button on any of it (or a Control-press) opens where the pointer is. Returns the item
+secondary button on any of it (or a Control-press) opens where the pointer is; on Windows and Linux
+the menu key or Shift-F10 opens it under what has the keyboard in it. Returns the item
 chosen, on the frame it is chosen, and otherwise NIL. FLEX is its share of the free room of the row
 or column it is in, which what is in it is made as wide as. The :id is required."
   (let ((box (gensym "BOX")) (done (gensym "DONE")))
@@ -452,10 +487,11 @@ INVALID, PLAIN, PLACEHOLDER and FOCUS behave as for TEXT-FIELD; MAX-ROWS caps th
           (setf taken (nth chosen suggestions)))))
     (let ((index (ui:ui-count ui)))
       (multiple-value-bind (text changed submitted)
-          (text-widgets:text-field (or taken string) :id id :tooltip tooltip :labelled-by labelled-by
-                                                     :width width :enabled enabled :flex flex :font font
-                                                     :invalid invalid :plain plain :placeholder placeholder
-                                                     :focus focus)
+          (let ((text-widgets:*leaves-up-and-down* (and suggestions t)))
+            (text-widgets:text-field (or taken string) :id id :tooltip tooltip :labelled-by labelled-by
+                                                       :width width :enabled enabled :flex flex :font font
+                                                       :invalid invalid :plain plain
+                                                       :placeholder placeholder :focus focus))
         (let ((field (svref (ui:ui-boxes ui) index)))
           (setf (box:box-kind field) :combo-box
                 (ui:float-spec-anchor spec) field
@@ -468,7 +504,10 @@ INVALID, PLAIN, PLACEHOLDER and FOCUS behave as for TEXT-FIELD; MAX-ROWS caps th
               (open-menu state -1))
             (unless (menu-state-open state)
               (dolist (event (copy-list (ui:ui-keys ui)))
-                (when (and (eql (core:key-event-logical-key event) core:+key-down+) suggestions)
+                (when (and (eql (core:key-event-logical-key event) core:+key-down+)
+                           (or (core:plain-modifiers-p (core:key-event-modifiers event))
+                               (alt-down-p event))
+                           suggestions)
                   (ui:consume-key ui event)
                   (open-menu state 0))))))
         (values text (or changed (and taken (string/= taken string))) (and taken t) submitted)))))
@@ -599,8 +638,8 @@ sheet. Only a phone has one. The :id is required."
       (if (zerop key) 1 key))))
 
 (defun escape-pressed-p (ui)
-  "Take Escape from the frame's keys, if it is there."
-  (let ((event (find #\Escape (ui:ui-keys ui) :key #'core:key-event-logical-key)))
+  "Take what cancels (see CORE:CANCEL-KEY-P) from the frame's keys, if it is there."
+  (let ((event (find-if #'core:cancel-key-p (ui:ui-keys ui))))
     (when event
       (ui:consume-key ui event)
       t)))
