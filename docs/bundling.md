@@ -26,6 +26,8 @@ What is built goes to `build/bundle/<system>/` beside the `bundle.sexp`, or to t
 | `check`  | Reads `bundle.sexp` and says all that is wrong with it. |
 | `format` | Writes `bundle.sexp` again in its one canonical form. Comments are not kept. |
 | `macos`  | Builds `Name.app`, signed, in a `.dmg`. Runs on a Mac. |
+| `windows`| Builds `Name.exe` with its files, in a `.zip`, and an installer. Runs on Windows. |
+| `linux`  | Writes a Flatpak's manifest and sources, and builds it where `flatpak-builder` is. |
 | `build`  | The desktop bundle of the system it runs on. |
 
 ## The app's files
@@ -87,6 +89,8 @@ It is data: it is read and never evaluated (`#.`, `'` and the backquote are erro
 | `:url-schemes` | Schemes the app is registered for. |
 | `:file-types` | A list of `(:extension "note" :name "Note" :mime "text/x-note")`. |
 | `:macos` | `:minimum-system-version`, `:category`, `:entitlements` (a list of keys, each set to true), `:usage-descriptions` and `:info` (lists of `("Key" "value")` for Info.plist). |
+| `:windows` | `:publisher`, if it is not `:publisher` above. |
+| `:linux` | `:summary`, `:categories`, `:developer-name`, `:metadata-license`, `:project-license` and `:homepage` (for the desktop entry and the software center), `:runtime-version` (of `org.freedesktop.Platform`) and `:finish-args` (permissions beyond the window and the GPU). |
 
 A bundled app is not yet told which URL or file it was opened with: registering `:url-schemes` or
 `:file-types` makes the system start the app for them, and no more.
@@ -97,7 +101,9 @@ A bundled app is not yet told which URL or file it was opened with: registering 
   the program can be signed.
 - It has no REPL, no debugger and no hot reload, and does not read the command line.
 - What it prints, and the backtrace of an unhandled error, go to a log:
-  `~/Library/Logs/<name>/app.log` on macOS. An app with nothing to say makes no file.
+  `~/Library/Logs/<name>/app.log` on macOS, `%LOCALAPPDATA%\<name>\Logs\app.log` on Windows and
+  `~/.local/state/<id>/app.log` on Linux.
+  An app with nothing to say makes no file.
 - What was open when the core was saved is not open when it starts: open files, fonts and foreign
   libraries of your own when the app is made.
 
@@ -139,3 +145,71 @@ BOLT_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)" BOLT_NOTARY
 
 The app is signed with the hardened runtime. SBCL runs code it has written to memory, so it is
 allowed to (`com.apple.security.cs.allow-unsigned-executable-memory`).
+
+## Windows
+
+Bundle on Windows, with the SBCL you have installed or the one `BOLT_SBCL` names:
+
+```bash
+sbcl --script scripts/bundle.lisp windows path/to/bundle.sexp
+```
+
+It makes a directory that runs and a portable `.zip` of it:
+
+```
+Name/Name.exe      SBCL's runtime, made into the app's program
+Name/bolt.core     the app
+Name/resources/    its files
+```
+
+`Name.exe` is a copy of `sbcl.exe` with a few strings changed so that it loads the `bolt.core`
+beside it and no other, the console taken away, and the app's icon, version and manifest (each
+screen's own scale, UTF-8) written into it. No resource compiler is needed.
+
+- Its log is `%LOCALAPPDATA%\<name>\Logs\app.log`.
+- `:heap` is not applied: the app has the runtime's default dynamic space.
+- **Installer.** `name.iss` is written beside the zip, and compiled into `name-version-setup.exe`
+  if [Inno Setup](https://jrsoftware.org/isinfo.php) 6 is installed. It installs for one user,
+  without an administrator, and registers `:url-schemes` and `:file-types`.
+- **MSIX.** `msix/` holds the package's layout (when the app has an icon), and is packed into a
+  `.msix` if the Windows SDK's `makeappx` is there. `BOLT_PACKAGE_PUBLISHER` is the subject of the
+  certificate that signs it (`CN=...`), which the two have to agree on.
+
+### Signing
+
+Unsigned, Windows warns whoever downloads the app. With a code signing certificate in your store:
+
+- `BOLT_SIGNING_IDENTITY` — its thumbprint; `signtool` signs the program, installer and package
+  (`BOLT_TIMESTAMP_URL` names the timestamp server).
+- `BOLT_SIGN_COMMAND` — instead, a program that is given each file to sign, for a signing service
+  such as Azure Trusted Signing.
+
+## Linux (Flatpak)
+
+```bash
+sbcl --script scripts/bundle.lisp linux path/to/bundle.sexp
+```
+
+It writes, on any system, `build/bundle/linux/flatpak/`: the manifest `<id>.json` and `source/`,
+which holds the app's systems and all they depend on, the desktop entry, the AppStream data, the
+icons, the app's files and `build.sh`. The `.asd` files there are named `.asd.staged`, so that your
+own ASDF does not find a second copy of a system; `build.sh` gives them their names back.
+
+SBCL is built inside the SDK, so that it and the libraries it loads are the runtime's. It needs a
+Lisp to start from:
+
+- `BOLT_SBCL_BOOTSTRAP` — SBCL's binary distribution for the machine that builds
+  (`sbcl-X.Y.Z-<machine>-linux-binary.tar.bz2`, from [sbcl.org](https://www.sbcl.org/platform-table.html)).
+- `BOLT_SBCL_SOURCE` — optionally, SBCL's source archive. Without it the build fetches the
+  bootstrap's version from SBCL's repository.
+
+With both `flatpak-builder` and a bootstrap, the command builds `<id>-<version>.flatpak`;
+otherwise, on a Linux machine, run in that directory:
+
+```bash
+flatpak-builder --user --install-deps-from=flathub --install --force-clean build-dir <id>.json
+```
+
+The app is installed as `/app/lib/<id>/sbcl` with `/app/share/<id>/app.core` and its files, and
+`/app/bin/<id>` starts it. It may use Wayland and the GPU; it reaches the person's files through the
+portals' dialogs. To publish on Flathub, give the sources in the manifest as URLs with checksums.

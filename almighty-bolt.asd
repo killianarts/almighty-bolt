@@ -244,6 +244,9 @@
                (:file "core")
                (:file "icons")
                (:file "macos")
+               (:file "pe")
+               (:file "windows")
+               (:file "linux")
                (:file "cli")))
 
 (defsystem "almighty-bolt/mobile"

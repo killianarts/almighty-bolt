@@ -7,12 +7,13 @@ Welcome to almighty-bolt 0.7! An app can now be bundled into something a person 
 <!-- highlights:start -->
 ## Highlights
 
-- Bundling: describe an app once, in a `bundle.sexp`, and build a signed macOS `.app` in a `.dmg`.
+- Bundling: describe an app once, in a `bundle.sexp`, and build a signed macOS `.app` in a `.dmg`,
+  a Windows program in a `.zip` with an installer, or a Linux Flatpak.
 <!-- highlights:end -->
 
 ## Platform and compatibility
 
-- As in [0.6](0.6.md). Bundling is for macOS only so far.
+- As in [0.6](0.6.md). Bundling is for the desktop systems.
 
 ## What's new in 0.7
 
@@ -26,8 +27,12 @@ ID certificate and notary credentials named, it is notarized too.
 make bundle APP=path/to/bundle.sexp TARGET=macos
 ```
 
-A bundled app has no REPL, debugger or hot reload, and writes what goes wrong to
-`~/Library/Logs/<name>/app.log`. See [Bundling](../bundling.md).
+On Windows it makes SBCL's runtime into the app's own `.exe` (no console, its icon, version and
+manifest) beside the core, zips the two with the app's files, and writes an Inno Setup script and an
+MSIX layout. For Linux it writes a Flatpak's manifest and sources, with SBCL built inside the SDK.
+
+A bundled app has no REPL, debugger or hot reload, and writes what goes wrong to a log in
+`~/Library/Logs/<name>/`, `%LOCALAPPDATA%\<name>\Logs\` or `~/.local/state/<id>/`. See [Bundling](../bundling.md).
 
 ### The app's own files
 

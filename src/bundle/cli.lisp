@@ -3,7 +3,9 @@
   (:local-nicknames (#:manifest #:almighty-bolt/bundle/manifest)
                     (#:files #:almighty-bolt/bundle/files)
                     (#:core #:almighty-bolt/bundle/core)
-                    (#:macos #:almighty-bolt/bundle/macos))
+                    (#:macos #:almighty-bolt/bundle/macos)
+                    (#:windows #:almighty-bolt/bundle/windows)
+                    (#:linux #:almighty-bolt/bundle/linux))
   (:export #:main
            #:run-command
            #:load-manifest))
@@ -22,6 +24,8 @@
   check     read bundle.sexp and say what is wrong with it
   format    write bundle.sexp again, the way every writer of it does
   macos     Name.app, signed, in a .dmg
+  windows   Name.exe with its core and files, in a .zip, and an installer
+  linux     a Flatpak of it
   build     the desktop app of this system
 
 The bundle.sexp is the one in the current directory unless another is named. docs/bundling.md says
@@ -46,9 +50,14 @@ what goes in it and what each command needs.")
            (files:say "Wrote ~a" (files:native (manifest:manifest-file manifest)))))
         ((string= command "macos")
          (macos:build (load-manifest path)))
+        ((string= command "windows")
+         (windows:build (load-manifest path)))
+        ((string= command "linux")
+         (linux:build (load-manifest path)))
         ((string= command "build")
          (run-command (cond ((uiop:os-macosx-p) "macos")
-                            (t (files:fail "There is no desktop bundle for ~a yet." (software-type))))
+                            ((uiop:os-windows-p) "windows")
+                            (t "linux"))
                       path))
         (t (files:fail "There is no command ~s.~%~a" command *usage*))))
 

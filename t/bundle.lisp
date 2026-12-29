@@ -6,13 +6,17 @@
                     (#:core #:almighty-bolt/bundle/core)
                     (#:icons #:almighty-bolt/bundle/icons)
                     (#:cli #:almighty-bolt/bundle/cli)
+                    (#:pe #:almighty-bolt/bundle/pe)
+                    (#:windows #:almighty-bolt/bundle/windows)
+                    (#:linux #:almighty-bolt/bundle/linux)
                     (#:resources #:almighty-bolt/resources)))
 
 (in-package #:almighty-bolt/t/bundle)
 
 ;;; The bundler and what it builds on, from outside: the command line on files in a directory of
 ;;; their own, an app's resources looked up as the app looks them up, and the icon files read back.
-;;; The bundles themselves are opened by make bundle-smoke, which needs a logged-in Mac.
+;;; The bundles themselves are opened by make bundle-smoke, which needs a logged-in Mac, and on
+;;; Windows by the same file run there.
 
 (defun temporary-directory ()
   (let ((directory (files:under (uiop:temporary-directory)
@@ -23,7 +27,9 @@
 (defmacro with-directory ((variable) &body body)
   `(let ((,variable (temporary-directory)))
      (unwind-protect (progn ,@body)
-       (uiop:delete-directory-tree ,variable :validate t :if-does-not-exist :ignore))))
+       ;; Windows may still be holding a program that has just run, and then it stays.
+       (ignore-errors
+        (uiop:delete-directory-tree ,variable :validate t :if-does-not-exist :ignore)))))
 
 (defun sample (name)
   (asdf:system-relative-pathname "almighty-bolt" (format nil "examples/bundle/~a" name)))
@@ -241,3 +247,58 @@
       (let ((inset (icons:render master 64 :content 32 :trim t)))
         (assert-equal '(0 0 0 0) (pixel inset 64 15 32))
         (assert-eql 255 (fourth (pixel inset 64 17 32)))))))
+
+(define-test a-flatpak-is-written-out-whole ()
+  (with-directory (directory)
+    (let* ((manifest (manifest:read-manifest (sample "bundle.sexp")))
+           (json (linux:generate manifest directory))
+           (source (files:under directory "source")))
+      (flet ((staged (pattern)
+               (directory (merge-pathnames pattern source)))
+             (text (name)
+               (files:read-text (files:file-in source name))))
+        (assert-true (search "\"app-id\": \"com.almightylisp.boltsample\"" (files:read-text json)))
+        ;; The app's systems and what they depend on, under names that ASDF here does not find.
+        (assert-true (find "almighty-bolt.asd" (staged "lisp/**/*.asd.staged")
+                           :key #'pathname-name :test #'string=))
+        (assert-true (find "cffi.asd" (staged "lisp/**/*.asd.staged")
+                           :key #'pathname-name :test #'string=))
+        (assert-false (staged "lisp/**/*.asd"))
+        (assert-true (search ".asd.staged" (text "build.sh")))
+        (assert-true (probe-file (files:file-in source "resources/assets/logo@2x.png")))
+        (assert-true (probe-file (files:file-in source "icons/128.png")))
+        (assert-true (search "StartupWMClass=com.almightylisp.boltsample"
+                             (text "com.almightylisp.boltsample.desktop"))))))
+  (let ((entry (linux:desktop-entry
+                (manifest:parse-manifest
+                 "(:bolt-bundle 1 :name \"A\" :id \"org.example.a\" :version \"1\" :system \"a\"
+                   :entry \"a:b\" :url-schemes (\"notes\")
+                   :file-types ((:extension \"note\" :name \"Note\" :mime \"text/x-note\")))"))))
+    (assert-true (search "MimeType=text/x-note;x-scheme-handler/notes;" entry))))
+
+;; On Windows the runtime running these tests is a program to rewrite, and the result can be run.
+#+win32
+(define-test the-runtime-becomes-the-apps-program ()
+  (with-directory (directory)
+    (let* ((manifest (manifest:read-manifest (sample "bundle.sexp")))
+           (bytes (windows:program manifest (file-octets sb-ext:*runtime-pathname*) "App.exe"))
+           (program (files:file-in directory "App.exe"))
+           (said (pe:describe-program bytes)))
+      (assert-eq :gui (getf said :subsystem))
+      ;; An icon group, its pictures, the version and the application manifest.
+      (assert-equal '(3 14 16 24)
+                    (sort (remove-duplicates (mapcar #'first (getf said :resources))) #'<))
+      (files:write-octets program bytes)
+      (flet ((run (from)
+               (files:capture (list program "--noinform" "--disable-ldb" "--non-interactive"
+                                    "--no-sysinit" "--no-userinit"
+                                    "--eval" "(write-string (namestring sb-ext:*core-pathname*))" "--quit")
+                              :directory from)))
+        ;; A core in the directory it is started in is not one it takes.
+        (let ((elsewhere (files:under directory "elsewhere")))
+          (ensure-directories-exist elsewhere)
+          (uiop:copy-file sb-ext:*core-pathname* (files:file-in elsewhere "sbcl.core"))
+          (assert-false (run elsewhere))
+          ;; Beside itself it finds bolt.core, with nothing on its command line to say so.
+          (uiop:copy-file sb-ext:*core-pathname* (files:file-in directory "bolt.core"))
+          (assert-true (search "bolt.core" (run elsewhere))))))))

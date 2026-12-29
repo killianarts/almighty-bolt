@@ -23,6 +23,10 @@
   (core nil :read-only t)
   (home nil :read-only t))
 
+(defun running-file (name)
+  "NAME, which SBCL gives as a namestring in some versions and as a pathname in others."
+  (if (pathnamep name) name (uiop:parse-native-namestring name)))
+
 (defun find-sbcl ()
   (let ((given (files:env "BOLT_SBCL")))
     (if given
@@ -37,10 +41,9 @@
                                      installed beside))))
           (make-sbcl runtime core
                      (make-pathname :name nil :type nil :version nil :defaults core)))
-        (make-sbcl (uiop:parse-native-namestring sb-ext:*runtime-pathname*)
-                   (uiop:parse-native-namestring sb-ext:*core-pathname*)
-                   (uiop:pathname-directory-pathname
-                    (uiop:parse-native-namestring sb-ext:*core-pathname*))))))
+        (make-sbcl (running-file sb-ext:*runtime-pathname*)
+                   (running-file sb-ext:*core-pathname*)
+                   (uiop:pathname-directory-pathname (running-file sb-ext:*core-pathname*))))))
 
 (defun sbcl-version (sbcl)
   (let ((output (files:capture (list (sbcl-runtime sbcl) "--core" (sbcl-core sbcl) "--version"))))

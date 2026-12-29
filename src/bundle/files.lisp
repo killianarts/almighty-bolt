@@ -203,13 +203,13 @@ of the files, relative to TO, with slashes."
 (defun delete-tree (directory)
   "Delete DIRECTORY, which has to be inside a build directory, and all in it."
   (let ((directory (directory-pathname directory)))
-    (uiop:delete-directory-tree
-     directory
-     :validate (lambda (path)
-                 (declare (ignore path))
-                 (or (member "bundle" (pathname-directory directory) :test #'equal)
-                     (env "BOLT_BUNDLE_OUT")))
-     :if-does-not-exist :ignore)))
+    (when (probe-file directory)
+      (uiop:delete-directory-tree
+       directory
+       :validate (lambda (path)
+                   (declare (ignore path))
+                   (or (member "bundle" (pathname-directory directory) :test #'equal)
+                       (env "BOLT_BUNDLE_OUT")))))))
 
 (defun write-text (path string)
   (ensure-directories-exist path)
