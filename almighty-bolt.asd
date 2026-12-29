@@ -16,7 +16,9 @@
   :pathname "src"
   :serial t
   ;; The core that ECL builds calls into C with code written in place, and needs no CFFI.
-  :depends-on (#-ecl "cffi")
+  ;; :feature (:not :ecl), not #-ecl (vend runs on ECL and reads past it) or :feature :sbcl (vend
+  ;; runs with no features set and skips positive feature guards).
+  :depends-on ((:feature (:not :ecl) "cffi"))
   :components ((:file "compat")
                (:file "clock")
                (:file "ring")

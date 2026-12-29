@@ -35,6 +35,8 @@ are not listed.
 
 ### Fixed
 
+- `vend get` fetches `cffi` again on a fresh checkout: `almighty-bolt.asd` writes the dependency as `(:feature (:not :ecl) "cffi")` instead of `#-ecl`, which `vend` skipped because `vend` itself runs on ECL.
+
 ### Security
 
 ## [0.6.0] - 2026-12-29
