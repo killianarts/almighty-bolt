@@ -4,6 +4,8 @@
 #   native/android/build.sh            # the sample's APK, and libboltkit.so
 #   native/android/build.sh aar        # build/android/gradle/boltkit/outputs/aar/
 #   native/android/build.sh test       # the sample's tests, on the device or emulator adb has
+#   native/android/build.sh lib        # the two libraries alone, under the directory BOLT_OUT names,
+#                                      # with their symbols: what an app is packaged with
 #
 # It needs an ECL built for Android (native/build-ecl.sh), of the same version as the host's ecl,
 # the NDK, the SDK, Gradle, and the sources of HarfBuzz and FreeType:
@@ -36,8 +38,19 @@ cxx=("$bin/clang++" --target=aarch64-linux-android31 -O2 -fPIC -fno-exceptions -
 
 out=build/android/arm64
 libs=build/android/jniLibs/arm64-v8a
+debug_info=()
+if [[ ${1:-} == lib ]]; then
+  : "${BOLT_OUT:?set BOLT_OUT to where the libraries go}"
+  out=$BOLT_OUT/arm64
+  libs=$BOLT_OUT/jniLibs/arm64-v8a
+  # Gradle strips them, and keeps what it took off for the store's crash reports.
+  debug_info=(-g)
+fi
 jni=native/android/boltkit/jni
 mkdir -p "$out/deps" "$out/objects" "$libs"
+
+cc+=(${debug_info[@]+"${debug_info[@]}"})
+cxx+=(${debug_info[@]+"${debug_info[@]}"})
 
 # HarfBuzz and FreeType, only what text.c asks of them. Built once.
 if [[ ! -f $out/deps/libharfbuzz.a ]]; then
@@ -74,6 +87,10 @@ done
   -L"$ECL_ANDROID/lib" -lecl -landroid -ljnigraphics -lEGL -lGLESv3 -llog -licu -lm \
   -Wl,-soname,libboltkit.so -Wl,--no-undefined -Wl,-z,max-page-size=16384
 cp "$ECL_ANDROID/lib/libecl.so" "$libs/libecl.so"
+if [[ ${1:-} == lib ]]; then
+  echo "Built $libs/libboltkit.so"
+  exit 0
+fi
 "$bin/llvm-strip" --strip-unneeded "$libs/libboltkit.so" "$libs/libecl.so"
 echo "Built $libs/libboltkit.so"
 
@@ -93,5 +110,5 @@ case ${1:-apk} in
        echo "Built build/android/gradle/sample/outputs/apk/debug/sample-debug.apk" ;;
   aar) "${gradle[@]}" :boltkit:assembleRelease ;;
   test) "${gradle[@]}" :sample:connectedDebugAndroidTest ;;
-  *) echo "usage: $0 [apk|aar|test]" >&2; exit 2 ;;
+  *) echo "usage: $0 [apk|aar|test|lib]" >&2; exit 2 ;;
 esac

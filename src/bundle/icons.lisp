@@ -11,6 +11,7 @@
            #:render
            #:png
            #:write-png
+           #:opaque-p
            #:write-ico
            #:parse-background))
 
@@ -105,8 +106,9 @@ rounds or masks icons itself). BACKGROUND, a list of red, green and blue, is put
                   (setf (aref pixels (+ i 3)) 255))))
     pixels))
 
-(defun png (size pixels)
-  "A PNG of the SIZE by SIZE premultiplied RGBA PIXELS."
+(defun png (size pixels &key (alpha t))
+  "A PNG of the SIZE by SIZE premultiplied RGBA PIXELS. Without ALPHA they are to be opaque, and the
+file has no alpha channel (the App Store takes no icon with one)."
   (let ((bgra (make-array (length pixels) :element-type '(unsigned-byte 8))))
     (loop :for i :below (length pixels) :by 4
           :for alpha := (aref pixels (+ i 3))
@@ -116,11 +118,18 @@ rounds or masks icons itself). BACKGROUND, a list of red, green and blue, is put
                       (aref bgra (+ i 1)) (straight (aref pixels (+ i 1)))
                       (aref bgra (+ i 2)) (straight (aref pixels i))
                       (aref bgra (+ i 3)) alpha)))
-    (png:png-octets size size bgra)))
+    (png:png-octets size size bgra :alpha alpha)))
 
-(defun write-png (master path size &rest options &key content trim background)
-  (declare (ignore content trim background))
-  (files:write-octets path (png size (apply #'render master size options))))
+(defun write-png (master path size &key (content size) trim background (alpha t))
+  (files:write-octets path (png size (render master size :content content :trim trim
+                                                        :background background)
+                                :alpha alpha)))
+
+(defun opaque-p (master)
+  "True if no pixel of MASTER lets anything through: a design that fills its square."
+  (let ((pixels (master-pixels master)))
+    (loop :for i :from 3 :below (length pixels) :by 4
+          :always (= (aref pixels i) 255))))
 
 (defun little-endian (value bytes)
   (loop :for i :below bytes :collect (ldb (byte 8 (* 8 i)) value)))

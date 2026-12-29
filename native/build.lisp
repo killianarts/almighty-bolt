@@ -9,12 +9,18 @@
 ;;;;
 ;;;;   BOLT_TARGET=~/ecl-ios-sim BOLT_OUT=build/mobile/ios-sim/ ecl -norc -shell native/build.lisp
 ;;;;
-;;;; BOLT_SYSTEM names the system to build in place of the harness's.
+;;;; BOLT_SYSTEM names the system to build in place of the harness's, and BOLT_SOURCE_REGISTRY a file
+;;;; with the source registry to find it by, for a system that is not in this directory.
 
 (require :asdf)
 (require :cmp)
 (asdf:initialize-source-registry
- (list :source-registry (list :tree (uiop:getcwd)) :ignore-inherited-configuration))
+ (let ((file (ext:getenv "BOLT_SOURCE_REGISTRY")))
+   (if (and file (plusp (length file)))
+       (with-open-file (stream file :external-format :utf-8)
+         (let ((*read-eval* nil))
+           (read stream)))
+       (list :source-registry (list :tree (uiop:getcwd)) :ignore-inherited-configuration))))
 
 (setf c:*user-cc-flags*
       (format nil "-I~a" (namestring (merge-pathnames "native/src/" (uiop:getcwd)))))

@@ -5,7 +5,9 @@
                     (#:core #:almighty-bolt/bundle/core)
                     (#:macos #:almighty-bolt/bundle/macos)
                     (#:windows #:almighty-bolt/bundle/windows)
-                    (#:linux #:almighty-bolt/bundle/linux))
+                    (#:linux #:almighty-bolt/bundle/linux)
+                    (#:ios #:almighty-bolt/bundle/ios)
+                    (#:android #:almighty-bolt/bundle/android))
   (:export #:main
            #:run-command
            #:load-manifest))
@@ -26,6 +28,10 @@
   macos     Name.app, signed, in a .dmg
   windows   Name.exe with its core and files, in a .zip, and an installer
   linux     a Flatpak of it
+  ios       an Xcode project of it, archived, and with a team to sign for an .ipa
+  ios-simulator
+            the same app built for the iOS Simulator
+  android   a Gradle project of it, built as an .aab and an .apk
   build     the desktop app of this system
 
 The bundle.sexp is the one in the current directory unless another is named. docs/bundling.md says
@@ -54,6 +60,12 @@ what goes in it and what each command needs.")
          (windows:build (load-manifest path)))
         ((string= command "linux")
          (linux:build (load-manifest path)))
+        ((string= command "ios")
+         (ios:build (load-manifest path)))
+        ((string= command "ios-simulator")
+         (ios:build-for-simulator (load-manifest path)))
+        ((string= command "android")
+         (android:build (load-manifest path)))
         ((string= command "build")
          (run-command (cond ((uiop:os-macosx-p) "macos")
                             ((uiop:os-windows-p) "windows")

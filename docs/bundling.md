@@ -28,6 +28,9 @@ What is built goes to `build/bundle/<system>/` beside the `bundle.sexp`, or to t
 | `macos`  | Builds `Name.app`, signed, in a `.dmg`. Runs on a Mac. |
 | `windows`| Builds `Name.exe` with its files, in a `.zip`, and an installer. Runs on Windows. |
 | `linux`  | Writes a Flatpak's manifest and sources, and builds it where `flatpak-builder` is. |
+| `ios`    | Writes an Xcode project, archives it, and with a team to sign for exports the `.ipa`. |
+| `ios-simulator` | Builds the same app for the iOS Simulator. |
+| `android`| Writes a Gradle project and builds an `.aab` and an `.apk`. |
 | `build`  | The desktop bundle of the system it runs on. |
 
 ## The app's files
@@ -92,6 +95,8 @@ It is data: it is read and never evaluated (`#.`, `'` and the backquote are erro
 | `:macos` | `:minimum-system-version`, `:category`, `:entitlements` (a list of keys, each set to true), `:usage-descriptions` and `:info` (lists of `("Key" "value")` for Info.plist). |
 | `:windows` | `:publisher`, if it is not `:publisher` above. |
 | `:linux` | `:summary`, `:categories`, `:developer-name`, `:metadata-license`, `:project-license` and `:homepage` (for the desktop entry and the software center), `:runtime-version` (of `org.freedesktop.Platform`) and `:finish-args` (permissions beyond the window and the GPU). |
+| `:ios` | `:bundle-id` (if `:id` will not do), `:minimum-version` (15.0 or later), `:devices` (`("iphone" "ipad")`), `:team-id`, `:usage-descriptions`, `:encryption` (`t` if the app's own encryption has to be declared), `:privacy-manifest` (your own `PrivacyInfo.xcprivacy`) and `:edge-to-edge`. |
+| `:android` | `:application-id` (if `:id` will not do), `:min-sdk` (31 or later), `:target-sdk`, `:permissions` (`"CAMERA"` or a whole name) and `:edge-to-edge`. |
 
 A bundled app is not yet told which URL or file it was opened with: registering `:url-schemes` or
 `:file-types` makes the system start the app for them, and no more.
@@ -214,3 +219,77 @@ flatpak-builder --user --install-deps-from=flathub --install --force-clean build
 The app is installed as `/app/lib/<id>/sbcl` with `/app/share/<id>/app.core` and its files, and
 `/app/bin/<id>` starts it. It may use Wayland and the GPU; it reaches the person's files through the
 portals' dialogs. To publish on Flathub, give the sources in the manifest as URLs with checksums.
+
+## iOS and Android
+
+On a phone the app is compiled ahead of time by ECL into a library, which almighty-bolt's native
+shell links: there is no SBCL, so the app and all it depends on have to compile on ECL. The bundler
+writes an ordinary Xcode or Gradle project under `build/bundle/<system>/` and builds it. The
+project is written again on each run, so change `bundle.sexp` and not the project.
+
+The whole app is kept clear of the status bar, the home indicator and the keyboard. To draw under
+them, set `:edge-to-edge t` and use
+[`bolt:safe-area`](reference.md#phones-and-touch) where it is needed.
+
+Both builds compile the app with `ECL`, the `ecl` of the machine you are on, for an ECL built for
+the phone. `native/build-ecl.sh` builds them.
+
+A bundled phone app is portrait and landscape on an iPhone, any way up on an iPad, and as the
+person turns it on Android. `:file-types` are not declared, since an opened file does not yet reach
+the app.
+
+**ECL's license.** ECL is under the LGPL (2.1 or later) and is part of what you ship. If you do not
+give out your app's source, read what the license asks of an app that links ECL before you
+distribute it: on iOS it is linked into the program itself.
+
+### iOS
+
+You need a Mac with Xcode, and `ECL_IOS` (for devices) or `ECL_IOS_SIM` (for the Simulator).
+
+```bash
+ECL=~/ecl-host/bin/ecl ECL_IOS_SIM=~/ecl-ios-sim sbcl --script scripts/bundle.lisp ios-simulator path/to/bundle.sexp
+```
+
+It prints the two `xcrun simctl` commands that install and start the app.
+
+```bash
+ECL=~/ecl-host/bin/ecl ECL_IOS=~/ecl-ios sbcl --script scripts/bundle.lisp ios path/to/bundle.sexp
+```
+
+This makes `Name.xcarchive`, stripped, with its debug symbols in `dSYMs/`. Without a team it is
+not signed and there is no `.ipa`. With `:team-id` (or `BOLT_IOS_TEAM_ID`), and an Apple Developer
+account signed into Xcode, it is signed and exported to `export/`:
+
+- `BOLT_IOS_EXPORT_METHOD`: `app-store-connect` (the default), `release-testing` or `debugging`.
+- `BOLT_IOS_UPDATE_PROVISIONING=1` lets Xcode register the identifier and make the profile in your
+  account. Without it they have to be there already.
+
+The app carries a privacy manifest that declares what ECL does (it reads the dates and sizes of
+files) and no tracking or collected data. If your app collects data, give your own with
+`:privacy-manifest`.
+
+The icon is put on `:icon-background` (white without one), with the clear margin of your design
+taken off, since iOS rounds it itself. The launch screen is the system's background.
+
+### Android
+
+You need a Mac with the Android SDK and NDK, Gradle, a JDK, and the sources of HarfBuzz and
+FreeType (Linux has not been tried). Name them as `native/android/build.sh` does:
+
+```bash
+ECL=~/ecl-host/bin/ecl ECL_ANDROID=~/ecl-android ANDROID_HOME=~/android-sdk ANDROID_NDK_HOME=~/android-sdk/ndk/30.0.16248370 HARFBUZZ_SRC=~/harfbuzz FREETYPE_SRC=~/freetype sbcl --script scripts/bundle.lisp android path/to/bundle.sexp
+```
+
+`GRADLE` names a Gradle other than the one on your `PATH`. It makes `Name-version.aab` for Google
+Play, `Name-version.apk` to install, and the mapping file of the minified classes. The native
+symbols are inside the `.aab`. The app is for arm64.
+
+To sign with your upload key, set `BOLT_ANDROID_KEYSTORE`, `BOLT_ANDROID_KEYSTORE_PASSWORD`,
+`BOLT_ANDROID_KEY_ALIAS` and, if it differs from the store's, `BOLT_ANDROID_KEY_PASSWORD`. Without
+them the release is signed with the debug key and its name ends in `-debugsigned`: it installs,
+and no store takes it.
+
+The launcher cuts the icon to its own shape: a design that fills its square is shown whole, one
+with clear around it is kept inside the part that is never cut, on `:icon-background`, which is
+also the splash screen's color.
+

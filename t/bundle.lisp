@@ -9,7 +9,14 @@
                     (#:pe #:almighty-bolt/bundle/pe)
                     (#:windows #:almighty-bolt/bundle/windows)
                     (#:linux #:almighty-bolt/bundle/linux)
-                    (#:resources #:almighty-bolt/resources)))
+                    (#:mobile #:almighty-bolt/bundle/mobile)
+                    (#:ios #:almighty-bolt/bundle/ios)
+                    (#:android #:almighty-bolt/bundle/android)
+                    (#:resources #:almighty-bolt/resources)
+                    (#:api #:almighty-bolt/mobile/c-api)
+                    (#:driver #:almighty-bolt/test-support/mobile-driver)
+                    (#:host #:almighty-bolt/host)
+                    (#:clock #:almighty-bolt/clock)))
 
 (in-package #:almighty-bolt/t/bundle)
 
@@ -275,6 +282,139 @@
                    :entry \"a:b\" :url-schemes (\"notes\")
                    :file-types ((:extension \"note\" :name \"Note\" :mime \"text/x-note\")))"))))
     (assert-true (search "MimeType=text/x-note;x-scheme-handler/notes;" entry))))
+
+;;; --- phones ---
+
+(defun phone-app ()
+  (lambda () (bolt:label "at the top" :id :top)))
+
+(defun manifest-with (name id &rest more)
+  "A manifest beside the sample's, so that its icon and files are found."
+  (manifest:parse-manifest
+   (format nil "(:bolt-bundle 1 :name ~s :id ~s :version \"1.2\" :build 7 :system \"a\"
+                 :entry \"almighty-bolt/t/bundle:phone-app\" ~{~a ~})"
+           name id more)
+   (sample "bundle.sexp")))
+
+(defun top-of-the-phones-app (manifest platform)
+  "Load what the bundler writes to give MANIFEST's app to a shell, open it as a shell does under a
+status bar of 40 points, and return how far down its first thing is."
+  (with-directory (directory)
+    (mobile:write-lisp-system manifest platform directory)
+    (load (files:file-in directory "app.lisp"))
+    (let ((platform host:*platform*)
+          (time clock:*time-source*)
+          (name (bolt:app-name))
+          (id (bolt:app-id))
+          (shell (driver:start (make-string-output-stream))))
+      (unwind-protect
+           (let ((said (make-string-output-stream)))
+             (setf (driver:driver-handle shell) (api:host-create "" 2))
+             (api:host-resize (driver:driver-handle shell) 320 480 2)
+             (driver:command shell "insets 40 0 0 0 0")
+             (driver:command shell "frame")
+             (setf (driver:driver-output shell) said)
+             (driver:command shell "dump")
+             (assert-equal (manifest:value manifest :name) (bolt:app-name))
+             (let* ((text (get-output-stream-string said))
+                    (line (search "at the top" text))
+                    (at (and line (search " at " text :start2 (+ line 10))))
+                    (comma (and at (position #\, text :start at))))
+               (assert-true comma text)
+               (and comma (parse-integer text :start (1+ comma) :junk-allowed t))))
+        (driver:finish shell)
+        (setf host:*platform* platform
+              clock:*time-source* time
+              (bolt:app-name) name
+              (bolt:app-id) id)))))
+
+(define-test a-phones-app-is-the-manifests-entry-kept-in-the-safe-area ()
+  (assert-eql 40 (top-of-the-phones-app (manifest-with "Notes" "org.example.notes") :ios))
+  (assert-eql 0 (top-of-the-phones-app
+                 (manifest-with "Notes" "org.example.notes" ":android (:edge-to-edge t)")
+                 :android))
+  (with-directory (directory)
+    (mobile:write-lisp-system
+     (manifest:parse-manifest "(:bolt-bundle 1 :name \"A\" :id \"org.example.a\" :version \"1\"
+                                :system \"a\" :entry \"almighty-bolt/t/bundle:no-such-app\")")
+     :ios directory)
+    (assert-error 'error (load (files:file-in directory "app.lisp")))))
+
+(defun has (text &rest parts)
+  (dolist (part parts)
+    (assert-true (search part text) part)))
+
+(define-test an-android-project-is-written-from-the-manifest ()
+  (with-directory (directory)
+    (files:write-text (files:file-in directory "ndk/source.properties")
+                      "Pkg.Desc = Android NDK
+Pkg.Revision = 1.2.3
+")
+    (let* ((manifest (manifest-with "Sam's Notes & more" "org.example.notes"
+                                    ":icon \"icon.png\"" ":assets (\"assets\")"
+                                    ":url-schemes (\"notes\")"
+                                    ":android (:permissions (\"CAMERA\"))"))
+           (project (android:write-project manifest (files:under directory "out")
+                                           (files:native (files:under directory "ndk")))))
+      (flet ((text (name)
+               (files:read-text (files:file-in project name))))
+        (has (text "app/src/main/AndroidManifest.xml")
+             "com.almightylisp.bolt.BoltActivity" "android.permission.CAMERA"
+             "com.almightylisp.bolt.BoltRedirectActivity" "android:scheme=\"notes\""
+             "@mipmap/ic_launcher")
+        (has (text "app/src/main/res/values/strings.xml")
+             "Sam\\'s Notes &amp; more")
+        (has (text "app/build.gradle.kts")
+             "applicationId = \"org.example.notes\"" "versionCode = 7" "versionName = \"1.2\""
+             "ndkVersion = \"1.2.3\"" "isMinifyEnabled = true" "debugSymbolLevel = \"FULL\""))
+      (assert-true (probe-file (files:file-in
+                                project
+                                "app/src/main/assets/bolt-resources/assets/logo@2x.png")))
+      (assert-true (probe-file (files:file-in
+                                project "app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png")))
+      #+darwin
+      (dolist (name '("app/src/main/AndroidManifest.xml" "app/src/main/res/values/strings.xml"
+                      "app/src/main/res/values/styles.xml" "app/src/main/res/values/colors.xml"
+                      "app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml"))
+        (assert-true (files:capture (list "xmllint" "--noout" (files:file-in project name)))
+                     name)))))
+
+#+darwin
+(define-test an-ios-project-is-written-from-the-manifest ()
+  (with-directory (directory)
+    (let ((project (ios:write-project
+                    (manifest-with "Sam's Notes & more" "org.example.notes"
+                                   ":icon \"icon.png\"" ":assets (\"assets\")"
+                                   ":ios (:devices (\"iphone\") :team-id \"ABCDE12345\")")
+                    directory)))
+      (dolist (file (list (files:file-in project "project.pbxproj")
+                          (files:file-in directory "App/Info.plist")
+                          (files:file-in directory "App/PrivacyInfo.xcprivacy")))
+        (assert-true (files:capture (list "plutil" "-lint" file)) (files:native file)))
+      (has (files:read-text (files:file-in project "project.pbxproj"))
+           "org.example.notes" "Resources/assets" "ABCDE12345"
+           "\"TARGETED_DEVICE_FAMILY\" = \"1\"" "dwarf-with-dsym")
+      (has (files:read-text (files:file-in directory "App/Info.plist"))
+           "<string>Sam's Notes &amp; more</string>" "<key>CFBundleVersion</key>"
+           "<string>7</string>" "ITSAppUsesNonExemptEncryption")
+      ;; The App Store takes no icon with an alpha channel: a PNG's color type 2 has none.
+      (assert-eql 2 (aref (file-octets (files:file-in
+                                        directory
+                                        "App/Assets.xcassets/AppIcon.appiconset/icon-1024.png"))
+                          25)))))
+
+(define-test an-identifier-a-phone-cannot-take-is-refused ()
+  (with-directory (directory)
+    (let ((file (files:file-in directory "bundle.sexp")))
+      (flet ((refused (platform id part)
+               (files:write-text file (format nil "(:bolt-bundle 1 :name \"A\" :id ~s :version \"1\"
+                                                    :system \"a\" :entry \"a:b\")" id))
+               (multiple-value-bind (status said) (command platform (files:native file))
+                 (assert-eql 1 status)
+                 (assert-true (search part said) said))))
+        (refused "android" "org.example.my-app" "application id")
+        #+darwin
+        (refused "ios" "org.example.my_app" "bundle identifier")))))
 
 ;; On Windows the runtime running these tests is a program to rewrite, and the result can be run.
 #+win32

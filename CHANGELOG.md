@@ -17,6 +17,7 @@ are not listed.
 - Bundling: `make bundle` builds an app described by a `bundle.sexp` into a signed macOS `.app` in a `.dmg` ([docs](docs/bundling.md)).
 - Bundling for Windows: a windowed `.exe` with its core and files, in a `.zip`, with an Inno Setup script and an MSIX layout ([docs](docs/bundling.md#windows)).
 - Bundling for Linux: a Flatpak's manifest and sources, with the desktop entry, AppStream data and icons ([docs](docs/bundling.md#linux-flatpak)).
+- Bundling for iOS and Android: an Xcode project archived to a stripped app with its symbols, and a Gradle project built as a minified `.aab` and `.apk` ([docs](docs/bundling.md#ios-and-android)).
 - `bolt:resource` and `bolt:resources-from` name the files an app carries, developed or bundled ([notes](docs/releases/dev.md#the-apps-own-files)).
 - On iOS and Android, `load-image` and `load-font-file` read files, and `bolt:resource` finds the app's own ([notes](docs/releases/dev.md#files-on-phones)).
 - `bolt:app-name` and `bolt:app-id` say who an app is, to the menu bar and the window list ([notes](docs/releases/dev.md#the-apps-name-and-identifier)).

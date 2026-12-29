@@ -247,6 +247,10 @@
                (:file "pe")
                (:file "windows")
                (:file "linux")
+               (:file "mobile")
+               (:file "xcode")
+               (:file "ios")
+               (:file "android")
                (:file "cli")))
 
 (defsystem "almighty-bolt/mobile"

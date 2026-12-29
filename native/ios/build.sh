@@ -5,6 +5,9 @@
 #   native/ios/build.sh device        # build/ios/device/BoltSample.app, not signed
 #   native/ios/build.sh xcframework   # build/ios/BoltKit.xcframework, from both
 #   native/ios/build.sh test          # the sample's UI tests, in the simulator BOLT_SIMULATOR names
+#   native/ios/build.sh lib simulator|device
+#                                     # libBoltKit.a alone, in the directory BOLT_OUT names, with
+#                                     # debug information: what an app is linked with
 #
 # It needs an ECL built for each target, of the same version as the host's ecl:
 #
@@ -27,21 +30,20 @@ if [[ -z $RESOURCES && -z ${BOLT_SYSTEM:-} ]]; then
   RESOURCES=examples/bundle/assets
 fi
 
-build() {
-  local which=$1 sdk target prefix
+library() {
+  local which=$1 out=$2 sdk target prefix
   case $which in
     simulator) sdk=iphonesimulator; target=arm64-apple-ios15.0-simulator
                prefix=${ECL_IOS_SIM:?set ECL_IOS_SIM to an ECL built for the iOS Simulator} ;;
     device)    sdk=iphoneos; target=arm64-apple-ios15.0
                prefix=${ECL_IOS:?set ECL_IOS to an ECL built for iOS} ;;
   esac
-  local out=build/ios/$which objects=build/ios/$which/objects-native
-  local app=$out/BoltSample.app
-  mkdir -p "$out" "$objects" "$app"
+  local objects=$out/objects-native
+  mkdir -p "$out" "$objects"
 
   BOLT_TARGET=$prefix BOLT_OUT=$out/lisp/ BOLT_SYSTEM=$SYSTEM "$ECL" -norc -shell native/build.lisp
 
-  local cc=(xcrun --sdk "$sdk" clang -target "$target" -O2 -Inative/include -Inative/src
+  local cc=(xcrun --sdk "$sdk" clang -target "$target" -O2 ${DEBUG_INFO-} -Inative/include -Inative/src
             -Inative/ios/BoltKit)
   local objc=("${cc[@]}" -fobjc-arc -fmodules -Wall -Wno-unused-function)
   "${cc[@]}" -w $("$prefix/bin/ecl-config" --cflags) -c native/src/bolt_mobile.c \
@@ -59,6 +61,20 @@ build() {
   xcrun --sdk "$sdk" libtool -static -no_warning_for_no_symbols -o "$out/libBoltKit.a" \
     "$out/BoltKit.o" "$out/lisp/libbolt_app.a" "$prefix"/lib/libecl.a "$prefix"/lib/libeclatomic.a \
     "$prefix"/lib/libeclgc.a "$prefix"/lib/libeclgmp.a
+}
+
+build() {
+  local which=$1 sdk target
+  case $which in
+    simulator) sdk=iphonesimulator; target=arm64-apple-ios15.0-simulator ;;
+    device)    sdk=iphoneos; target=arm64-apple-ios15.0 ;;
+  esac
+  local out=build/ios/$which
+  local app=$out/BoltSample.app
+  library "$which" "$out"
+  mkdir -p "$app"
+  local objc=(xcrun --sdk "$sdk" clang -target "$target" -O2 -Inative/include -Inative/src
+              -Inative/ios/BoltKit -fobjc-arc -fmodules -Wall -Wno-unused-function)
 
   # The sample takes pushed code (-BoltReload) only in a build for the Simulator.
   local debug=0
@@ -78,6 +94,8 @@ build() {
 
 case ${1:-simulator} in
   simulator|device) build "${1:-simulator}" ;;
+  lib) DEBUG_INFO=-g
+       library "${2:?lib simulator|device}" "${BOLT_OUT:?set BOLT_OUT to where the library goes}" ;;
   xcframework)
     build simulator
     build device
@@ -93,5 +111,5 @@ case ${1:-simulator} in
     xcodebuild test -project native/ios/Sample/BoltSample.xcodeproj -scheme BoltSample \
       -destination "platform=iOS Simulator,${BOLT_SIMULATOR:-name=iPhone 16}" \
       -parallel-testing-enabled NO -derivedDataPath build/ios/derived ;;
-  *) echo "usage: $0 simulator|device|xcframework|test" >&2; exit 2 ;;
+  *) echo "usage: $0 simulator|device|xcframework|test|lib" >&2; exit 2 ;;
 esac

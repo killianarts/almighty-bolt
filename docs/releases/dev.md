@@ -8,12 +8,14 @@ Welcome to almighty-bolt 0.7! An app can now be bundled into something a person 
 ## Highlights
 
 - Bundling: describe an app once, in a `bundle.sexp`, and build a signed macOS `.app` in a `.dmg`,
-  a Windows program in a `.zip` with an installer, or a Linux Flatpak.
+  a Windows program in a `.zip` with an installer, a Linux Flatpak, an iOS archive, or an Android
+  `.aab` and `.apk`.
 <!-- highlights:end -->
 
 ## Platform and compatibility
 
-- As in [0.6](0.6.md). Bundling is for the desktop systems.
+- As in [0.6](0.6.md). A bundled phone app is for iOS 15 or later and Android 12 or later, on
+  arm64. Neither has been run on a physical phone yet.
 
 ## What's new in 0.7
 
@@ -33,6 +35,22 @@ MSIX layout. For Linux it writes a Flatpak's manifest and sources, with SBCL bui
 
 A bundled app has no REPL, debugger or hot reload, and writes what goes wrong to a log in
 `~/Library/Logs/<name>/`, `%LOCALAPPDATA%\<name>\Logs\` or `~/.local/state/<id>/`. See [Bundling](../bundling.md).
+
+### Bundling for iOS and Android
+
+```bash
+sbcl --script scripts/bundle.lisp ios path/to/bundle.sexp
+```
+
+```bash
+sbcl --script scripts/bundle.lisp android path/to/bundle.sexp
+```
+
+The same `bundle.sexp` makes an Xcode project, archived and (with a team to sign for) exported as an
+`.ipa`, and a Gradle project built as an `.aab` and an `.apk`, minified and with the native symbols a
+store needs for crash reports. ECL, which is in a phone app, is under the LGPL: see
+[iOS and Android](../bundling.md#ios-and-android) before distributing an app whose source you do not
+give out.
 
 ### The app's own files
 

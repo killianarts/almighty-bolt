@@ -98,30 +98,36 @@
               (error "zlib could not compress the image (status ~d)." status))))
         (subseq out 0 (cffi:mem-ref size :unsigned-long))))))
 
-(defun png-octets (width height bgra)
+(defun png-octets (width height bgra &key (alpha t))
   "A PNG of WIDTH by HEIGHT pixels, as a vector of bytes, from BGRA, a vector of four bytes a
-pixel (blue, green, red, alpha), row by row from the top."
-  #+win32 (wic:png-octets width height bgra)
+pixel (blue, green, red, alpha), row by row from the top. Without ALPHA the file has no alpha
+channel, which Windows's own writer cannot be asked for."
+  #+win32 (progn
+            (unless alpha
+              (error "A PNG without an alpha channel is not written on Windows."))
+            (wic:png-octets width height bgra))
   #-win32
-  (let* ((row (* 4 width))
+  (let* ((channels (if alpha 4 3))
+         (row (* channels width))
          (raw (make-array (* height (1+ row)) :element-type '(unsigned-byte 8)
                                               :initial-element 0)))
     (dotimes (y height)
       (let ((out (* y (1+ row)))
-            (in (* y row)))
+            (in (* y width 4)))
         (setf (aref raw out) 0)
         (dotimes (x width)
-          (let ((o (+ out 1 (* 4 x)))
+          (let ((o (+ out 1 (* channels x)))
                 (i (+ in (* 4 x))))
             (setf (aref raw o) (aref bgra (+ i 2))
                   (aref raw (+ o 1)) (aref bgra (+ i 1))
-                  (aref raw (+ o 2)) (aref bgra i)
-                  (aref raw (+ o 3)) (aref bgra (+ i 3)))))))
+                  (aref raw (+ o 2)) (aref bgra i))
+            (when alpha
+              (setf (aref raw (+ o 3)) (aref bgra (+ i 3))))))))
     (concatenate '(simple-array (unsigned-byte 8) (*))
                  #(137 80 78 71 13 10 26 10)
                  (chunk-octets "IHDR" (concatenate '(simple-array (unsigned-byte 8) (*))
                                                    (u32-bytes width) (u32-bytes height)
-                                                   (vector 8 6 0 0 0)))
+                                                   (vector 8 (if alpha 6 2) 0 0 0)))
                  (chunk-octets "IDAT" (zlib-compress raw))
                  (chunk-octets "IEND" (make-array 0 :element-type '(unsigned-byte 8))))))
 

@@ -57,14 +57,21 @@
     (:finish-args :strings)))
 
 (defparameter *ios-keys*
-  '((:minimum-version :version)
+  '((:bundle-id :id)
+    (:minimum-version :version)
+    (:devices :strings)
+    ;; T when the app keeps clear of the system's parts itself, with bolt:safe-area.
+    (:edge-to-edge :boolean)
     (:usage-descriptions :pairs)
+    (:privacy-manifest :relative-path)
     (:encryption :boolean)
     (:team-id :string)))
 
 (defparameter *android-keys*
-  '((:min-sdk :positive)
+  '((:application-id :id)
+    (:min-sdk :positive)
     (:target-sdk :positive)
+    (:edge-to-edge :boolean)
     (:permissions :strings)))
 
 (defparameter *window-keys*
