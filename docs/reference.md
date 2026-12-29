@@ -141,7 +141,8 @@ select by domain keys instead of raw indices: `:label` maps each option to its
 display string and `:key` extracts the key compared with `:test` (`equal` by
 default).
 
-`slider` takes `:step`: when positive, dragging and arrow keys snap to multiples
+`slider` moves by the arrows, by Page Up and Page Down (a fifth of its range) and
+by Home and End. It takes `:step`: when positive, dragging and the keys snap to multiples
 of `:step` from `minimum`, and when `minimum`, `maximum`, and `step` are integers
 the returned value is an integer.
 
@@ -195,7 +196,7 @@ press on a row selects its item; a press on the mark, or two on the row, opens
 or closes it too. The tree takes the keyboard as one thing, so Tab goes past its
 rows: Up and Down move the selection, Home and End go to the first and the last
 row, Right opens what is selected or goes into it, and Left closes it or goes
-out to its parent. Everything is open until it is closed, and what is closed is
+out to its parent; typing the start of a row's words selects it. Everything is open until it is closed, and what is closed is
 kept by the tree's id. It is an `:outline` of `:row`s in the semantic tree, each
 with its `:level` (from 0), whether it is `:selected` and, for one with
 children, whether it is `:expanded`; to VoiceOver it is an outline of rows. In a
@@ -239,7 +240,8 @@ not undone by a pointer that is still. The machine interface's `set-value` on a
 dropdown reaches any of its options, typing the start of it and going down or up
 to it as a person would.
 
-A `menu-button` is a button that opens a menu of commands, of which none is
+In an open menu Home and End go to its first and last row, and Escape closes it
+(on a Mac, Command-period too). A `menu-button` is a button that opens a menu of commands, of which none is
 marked; it returns the one chosen, on the frame it is chosen. Its menu works as
 a dropdown's does.
 
@@ -247,7 +249,9 @@ A `context-menu` (`:id :items`) is a container: what is in it is laid out as a
 column, and a press of the secondary button anywhere on it (or of the primary
 button with Control down, as a Mac takes it) opens a menu of `:items` where the
 pointer is. It returns the item chosen, on the frame it is chosen. A context
-menu inside another's area takes the press first. What can be pressed in its
+menu inside another's area takes the press first. On Windows and Linux the menu
+key or Shift-F10 opens it under what has the keyboard in its area. While it is
+open the keys are its own. What can be pressed in its
 area says `:menu t` in the semantic tree, and VoiceOver offers to show the
 menu there (VO-Shift-M), which it then reads. `:flex` is its share of the room
 of the row or column it is in, its contents stretched across it.
@@ -262,13 +266,14 @@ A `popover` (`:id :open :anchor :placement`) floats, while the app says it is
 `:open`, below (or, with `:placement :right`, beside) the widget whose id is
 `:anchor`, which must be described before it in the same container. What its
 body describes is inside it, one under another, and works as anywhere else. A
-press outside it, or Escape, dismisses it: it returns true on that frame, and
+press outside it, or Escape (on a Mac, Command-period too), dismisses it: it returns true on that frame, and
 the press goes nowhere else. Several can be open at once.
 
 A `dialog` (`:id :open :title`) is modal: while `:open`, it is in the middle of
 the window over a scrim, with `:title` over what its body describes. The pointer
 reaches nothing under it, and the keyboard stays in it: it goes to the first
-thing in it that can have it, and Tab goes round inside it. Escape dismisses it
+thing in it that can have it, and Tab goes round inside it. Escape (on a Mac,
+Command-period too) dismisses it
 (it returns true on that frame); its buttons say what they do as buttons do.
 
 ```lisp
@@ -301,7 +306,8 @@ a Mac. A `canvas` with the keyboard is given every key.
 Tab and Shift-Tab move the keyboard and are not heard; Tab with Option (Alt), Control
 or Command held moves nothing and is a key like any other, so `(bolt:shortcut #\Tab
 :control)` hears it (where the system passes it on: Command-Tab on a Mac and Alt-Tab
-on Windows and Linux are the window switcher's). In a pane of a `dock`, a shortcut is heard only
+on Windows and Linux are the window switcher's). Tab to a text field or a combo
+box selects what is in it. In a pane of a `dock`, a shortcut is heard only
 while the pane is the active one, so two editors side by side do not both undo.
 
 The window has the menu bar of a Mac app: the application's menu (Hide, Hide
@@ -435,6 +441,9 @@ in the semantic tree.
 A `list-box` scrolls to show the selected row on its first frame, and whenever
 the app gives a selected row other than the one it gave last; while the
 selection stays the same, the list stays where the wheel or its bar put it.
+With the keyboard, the arrows move the selection and typing the start of a row's
+words selects it. Home, End, Page Up and Page Down scroll a list on a Mac and keep
+what is selected; on Windows and Linux they select.
 
 Containers take their options in a list and their children after it:
 `(bolt:column (:gap 10 :cross-align :center) ...)`. They are `column` and `row`

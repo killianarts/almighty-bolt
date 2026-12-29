@@ -210,6 +210,22 @@ high-contrast dark appearance is dark too.)"
             (setf (metal-view-pending-key view) nil)))
         (funcall (metal-view-event-handler view) key))))
 
+;;; AppKit keeps two chords from KEYDOWN: that are the app's here: Command-period, which cancels what
+;;; is asked, and Control-Tab, which it would use to walk its own views. Both are first offered as key
+;;; equivalents, which is where the view takes them.
+
+(objc:define-callback view-perform-key-equivalent sb-alien:unsigned-char
+    ((self sb-alien:unsigned-long) (cmd sb-alien:unsigned-long) (event sb-alien:unsigned-long))
+  (let* ((key (ns-event:key-event-from-ns-event event :down))
+         (modifiers (event:key-event-modifiers key)))
+    (cond ((or (and (eql (event:key-event-logical-key key) #\.)
+                    (eql modifiers event:+modifier-super+))
+               (and (eql (event:key-event-logical-key key) #\Tab)
+                    (eql (logandc2 modifiers event:+modifier-shift+) event:+modifier-control+)))
+           (funcall (metal-view-event-handler (view-of self)) key)
+           1)
+          (t 0))))
+
 (objc:define-callback view-key-up sb-alien:void
     ((self sb-alien:unsigned-long) (cmd sb-alien:unsigned-long) (event sb-alien:unsigned-long))
   (funcall (metal-view-event-handler (view-of self))
@@ -481,6 +497,7 @@ out when it is asked, so that a window that was moved is where it is."
              ("characterIndexForPoint:" "Q@:{CGPoint=dd}" view-character-index)
              ("firstRectForCharacterRange:actualRange:"
               "{CGRect={CGPoint=dd}{CGSize=dd}}@:{_NSRange=QQ}^{_NSRange=QQ}" view-first-rect)
+             ("performKeyEquivalent:" "c@:@" view-perform-key-equivalent)
              ("doCommandBySelector:" "v@::" view-do-command)
              ;; Accessibility
              ("accessibilityChildren" "@@:" view-ax-children)

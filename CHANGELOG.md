@@ -20,6 +20,7 @@ are not listed.
 
 ### Changed
 
+- Tab to a text field selects what is in it, as in the platforms' own fields ([notes](docs/releases/dev.md#tab-to-a-field-selects-its-text)).
 - A widget with the keyboard leaves a key held with Command, Control or Option (Alt) to the app, so `shortcut` hears it, and text takes its editing keys with just their own modifiers ([notes](docs/releases/dev.md#keys-held-with-command-control-or-option)).
 
 ### Deprecated
@@ -28,6 +29,9 @@ are not listed.
 
 ### Fixed
 
+- Lists and trees find a row by typing; lists take Home, End and the page keys, sliders the page keys, menus Home and End; Command-period cancels on a Mac; the menu key and Shift-F10 open a context menu on Windows and Linux.
+- An open context menu takes the keys, though a widget in its area has the keyboard (Return pressed that widget instead).
+- On a Mac, Command-period and Control-Tab never reached the app: AppKit kept them.
 - Text takes the keys each platform's own text fields do ([notes](docs/releases/dev.md#text-keys-as-each-platform-has-them)).
 - On a Mac, a shortcut on Control and a letter is heard: the key arrived as a control character, so `(shortcut #\a :control)` was never true. A Control chord typed while the input method is composing goes to it.
 - Tab with Option (Alt), Control or Command held no longer moves the keyboard, so a window switcher's Option-Tab leaves the app alone; `shortcut` now hears these chords ([notes](docs/releases/dev.md#input)).

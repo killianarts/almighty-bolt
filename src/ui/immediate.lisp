@@ -427,7 +427,8 @@ keyboard: it goes there when the dialog comes, and Tab goes round inside it."
           (setf (ui:ui-focus ui)
                 (if (eq direction :forward)
                     (if position (nth (mod (1+ position) (length keys)) keys) (first keys))
-                    (if position (nth (mod (1- position) (length keys)) keys) (car (last keys))))))))))
+                    (if position (nth (mod (1- position) (length keys)) keys) (car (last keys)))))
+          (setf (ui:ui-tabbed-to ui) (ui:ui-focus ui)))))))
 
 ;;; --- what floats above the screen ---
 

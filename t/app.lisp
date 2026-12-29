@@ -4024,8 +4024,9 @@ OWN is what the key types with none of them but Shift."
     (typed screen "b")
     (assert-equal "b" (value-of screen :second))
     (tab screen :shift)
+    ;; Tab to a field selects what is in it.
     (typed screen "c")
-    (assert-equal "ac" (value-of screen :first))))
+    (assert-equal "c" (value-of screen :first))))
 
 #+darwin
 
@@ -4069,8 +4070,9 @@ OWN is what the key types with none of them but Shift."
           (press "b" 11)
           (assert-equal "b" (value-of screen :second))
           (press-tab shift)
+          ;; Tab to a field selects what is in it.
           (press "c" 8)
-          (assert-equal "afc" (value-of screen :first))
+          (assert-equal "c" (value-of screen :first))
           ;; From the first field to the button, past the second field and the notes. Option-Tab leaves
           ;; the keyboard there: the next key is typed nowhere, and Tab goes round to the first.
           (press-tab)
@@ -4080,12 +4082,12 @@ OWN is what the key types with none of them but Shift."
           (press "d" 2)
           (press-tab (logior option shift))
           (press "g" 5)
-          (assert-equal "afc" (value-of screen :first))
+          (assert-equal "c" (value-of screen :first))
           (assert-equal "b" (value-of screen :second))
           (assert-equal "" (value-of screen :notes))
           (press-tab)
           (press "e" 14)
-          (assert-equal "afce" (value-of screen :first)))))))
+          (assert-equal "e" (value-of screen :first)))))))
 
 ;;; A key held with Command, Control or Option (Alt) is the app's: a widget that has the keyboard takes
 ;;; it as it is, or with Shift, so that the app's own shortcut on the chord is heard.
@@ -4492,6 +4494,171 @@ pressed with the caret at its end."
           (assert-eql core:+modifier-control+ (core:key-event-modifiers key)))
         (typed screen "|")
         (assert-equal "|one" (value-of screen :first))))))
+
+;;; --- the keys of lists, menus, dialogs and focus, as each platform has them ---
+
+(defun make-picking ()
+  (session-let ((fruit 0) (leaf "Apple") (volume 50) (name "Ada") (notes "one") (chosen "") (open t))
+    (lambda ()
+      (column (:gap 6)
+        (setf fruit (list-box '("Apple" "Banana" "Blueberry" "Cherry" "Damson" "Elder" "Fig" "Grape")
+                              fruit :id :fruit :rows 3))
+        (setf leaf (tree '("Apple" "Banana" "Blueberry" "Cherry") :id :tree :selected leaf))
+        (label leaf :id :leaf)
+        (setf volume (slider volume 0 100 :id :volume))
+        (setf name (text-field name :id :name))
+        (setf notes (text-area notes :id :notes :rows 2))
+        (let ((item (context-menu (:id :area :items '("Cut" "Copy"))
+                      (button "Target" :id :target))))
+          (when item (setf chosen item)))
+        (label chosen :id :chosen)
+        (menu-button "Menu" '("New" "Open" "Save") :id :menu)
+        (when (popover (:id :tip :open open :anchor :menu)
+                (label "A tip" :id :tip-words))
+          (setf open nil))
+        (hear-chords '((:command) (:shift)))))))
+
+(defun make-asking ()
+  (session-let ((open t))
+    (lambda ()
+      (column ()
+        (label (if open "open" "shut") :id :state)
+        (when (dialog (:id :ask :open open :title "Delete?")
+                (button "No" :id :no))
+          (setf open nil))
+        (hear-chords '((:command)))))))
+
+(defun show-picking ()
+  "A screen of MAKE-PICKING with its popover put away."
+  (let ((screen (show 'make-picking :height 900f0)))
+    (chord screen #\Escape)
+    screen))
+
+(define-test typing-finds-a-row-in-a-list-and-a-tree ()
+  (let ((screen (show-picking)))
+    (flet ((type-in (id letters)
+             (click screen id)
+             ;; Longer than the second in which a letter adds to the one before.
+             (dolist (letter letters)
+               (chord screen letter))))
+      (click screen :fruit)
+      (chord screen #\f)
+      (assert-equal "Fig" (value-of screen :fruit))
+      (sleep 1.1)
+      (type-in :tree '(#\c))
+      (assert-equal "Cherry" (text-in screen :leaf))
+      (sleep 1.1)
+      (type-in :tree '(#\b #\l))
+      (assert-equal "Blueberry" (text-in screen :leaf))
+      ;; The same letter again goes on to the next row that begins with it, round.
+      (sleep 1.1)
+      (chord screen #\b)
+      (assert-equal "Banana" (text-in screen :leaf))
+      (chord screen #\b)
+      (assert-equal "Blueberry" (text-in screen :leaf)))))
+
+(define-test home-end-and-the-page-keys-work-a-list-and-a-slider ()
+  (let ((screen (show-picking)))
+    (flet ((list-shows (name)
+             (search name (text-in screen :fruit))))
+      (click screen :fruit)
+      (chord screen core:+key-down+)
+      (chord screen core:+key-home+)
+      (chord screen core:+key-end+)
+      (assert-true (list-shows "Grape"))
+      ;; A Mac's list scrolls and keeps its selection; elsewhere the selection goes with it.
+      #+darwin (let ((selected (value-of screen :fruit)))
+                 (chord screen core:+key-page-up+)
+                 (assert-true (list-shows "Damson"))
+                 (assert-true (not (list-shows "Grape")))
+                 (assert-equal selected (value-of screen :fruit)))
+      #-darwin (progn (assert-equal "Grape" (value-of screen :fruit))
+                      (chord screen core:+key-page-up+)
+                      (assert-equal "Elder" (value-of screen :fruit))
+                      (chord screen core:+key-page-down+)
+                      (assert-equal "Grape" (value-of screen :fruit))
+                      (chord screen core:+key-home+)
+                      (assert-equal "Apple" (value-of screen :fruit))))
+    (click screen :volume)
+    (let ((before (value-of screen :volume)))
+      (chord screen core:+key-page-up+)
+      (assert-equal (+ before 20) (value-of screen :volume))
+      (chord screen core:+key-page-down+)
+      (assert-equal before (value-of screen :volume)))))
+
+(define-test home-and-end-go-to-the-ends-of-a-menu-and-cancel-closes-what-floats ()
+  (let ((screen (show 'make-picking :height 900f0)))
+    ;; The popover first.
+    (assert-true (node-of screen :tip-words))
+    #+darwin (chord screen #\. :command)
+    #-darwin (chord screen #\Escape)
+    (assert-eq nil (node-of screen :tip-words))
+    (click screen :menu)
+    (chord screen core:+key-end+)
+    (assert-equal "Save" (highlighted-item screen))
+    (chord screen core:+key-home+)
+    (assert-equal "New" (highlighted-item screen))
+    #+darwin (chord screen #\. :command)
+    #-darwin (chord screen #\Escape)
+    (assert-eq nil (menu-of screen))))
+
+(define-test command-period-cancels-a-dialog-on-a-mac-and-only-there ()
+  (let ((screen (show 'make-asking))
+        (*chords-watched* '(#\.)))
+    #+darwin (progn (assert-true (not (heard-p screen #\. '(:command))))
+                    (assert-equal "shut" (text-in screen :state)))
+    #-darwin (progn (chord screen #\. :command)
+                    (assert-equal "open" (text-in screen :state)))))
+
+#-darwin
+(define-test the-menu-key-and-shift-f10-open-a-context-menu-where-the-keyboard-is ()
+  (let ((screen (show-picking)))
+    ;; From the list to the button, by Tab (a press does not give a button the keyboard).
+    (click screen :fruit)
+    (loop :repeat 5 :do (tab screen))
+    (chord screen core:+key-f10+ :shift)
+    (chord screen core:+key-down+)
+    (chord screen #\Return)
+    (assert-equal "Copy" (text-in screen :chosen))
+    (chord screen core:+key-menu+)
+    (chord screen #\Return)
+    (assert-equal "Cut" (text-in screen :chosen))))
+
+(define-test tab-to-a-field-selects-what-is-in-it-and-to-a-text-area-does-not ()
+  (let ((screen (show-picking)))
+    (click screen :volume)
+    (tab screen)
+    (typed screen "Bo")
+    (assert-equal "Bo" (value-of screen :name))
+    (tab screen)
+    (typed screen "!")
+    (assert-true (search "one" (value-of screen :notes)))))
+
+#+darwin
+(define-test the-window-takes-command-period-and-control-tab-from-appkit ()
+  ;; AppKit keeps these from keyDown:; the view takes them as key equivalents.
+  (objc:with-masked-float-traps
+    (objc:with-autorelease-pool
+      (objc:msg-send :id (objc:objc-class "NSApplication") "sharedApplication")
+      (let* ((seen '())
+             (view (view:make-metal-view
+                    :width 200 :height 100
+                    :event-handler (lambda (event) (push event seen))
+                    :text-input (lambda () (values nil 0d0 0d0 0d0 0d0))))
+             (object (view:metal-view-object view))
+             (window (window:make-window :title "test" :width 200 :height 100)))
+        (window:set-content-view window object)
+        (flet ((takes-p (characters key-code flags)
+                 (setf seen '())
+                 (objc:msg-send :bool object "performKeyEquivalent:"
+                                (:id (ns-key-down characters key-code flags)))))
+          (assert-true (takes-p "." 47 (ash 1 20)))
+          (assert-eql #\. (core:key-event-logical-key (first seen)))
+          (assert-true (takes-p (string #\Tab) 48 (ash 1 18)))
+          (assert-eql #\Tab (core:key-event-logical-key (first seen)))
+          (assert-false (takes-p "k" 40 (ash 1 20)))
+          (assert-false (takes-p (string #\Tab) 48 0))
+          (assert-eq nil seen))))))
 
 (defun make-only-a-dialog ()
   (lambda ()

@@ -72,6 +72,18 @@ On a Mac, `(shortcut #\a :control)` and its like are now heard.
 A text widget described before your `shortcut` takes these keys first. To bind one of them yourself,
 call `shortcut` before the widget.
 
+### Lists, menus and dialogs as each platform has them
+
+Typing the start of a row's words finds it in a list or a tree. A list takes Home, End, Page Up and
+Page Down (scrolling on a Mac, selecting elsewhere), a slider Page Up and Page Down, and a menu Home
+and End. Command-period cancels a dialog, a popover or a menu on a Mac. The menu key or Shift-F10
+opens a context menu on Windows and Linux, and an open context menu now keeps the keys to itself. On
+a Mac, `(shortcut #\. :command)` and `(shortcut #\Tab :control)` can now be heard, though
+Command-period goes first to a dialog, a popover or a menu that is open.
+
+A list or a tree with the keyboard takes letters now: to bind a letter on its own, call `shortcut`
+before the widget.
+
 ### Minor features
 
 #### Windowing
@@ -138,6 +150,12 @@ Two are kept as the platforms have them: Alt-Down opens a dropdown or a combo bo
 Linux, and Option-Return adds a line to a text area on a Mac.
 
 An app that counted on a widget taking a chord binds the chord with `shortcut`.
+
+### Tab to a field selects its text
+
+Tab or Shift-Tab to a text field or a combo box selects what is in it, as the platforms' own fields
+do, so what is typed next takes its place. A replay or a test that tabbed to a field and typed more
+onto its end presses Right first.
 
 ### Area
 

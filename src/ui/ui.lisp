@@ -91,6 +91,7 @@
            #:ui-last-list
            #:ui-saved-geometry
            #:ui-tab-pending
+           #:ui-tabbed-to
            #:rect
            #:make-rect
            #:rect-x
@@ -235,6 +236,8 @@ pointer has gone far enough from there; DROPPING in the frame it is let go of, w
   ;; pane of it is made again too.
   (made-again 0 :type fixnum)
   (tab-pending nil)
+  ;; The widget Tab or Shift-Tab has just brought the keyboard to, until it has seen so, or 0.
+  (tabbed-to 0 :type fixnum)
   ;; True if the keyboard is where it is because the pointer pressed there (a field), so that
   ;; a press anywhere else takes it away; a button the keyboard went to by Tab keeps it.
   (click-focused nil)

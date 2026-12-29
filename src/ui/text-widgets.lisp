@@ -461,6 +461,10 @@ application passes something else, that is what is shown."
           (box:box-flex box) (float flex 1f0))
     (when (and enabled focus (/= (ui:ui-focus ui) key))
       (setf (ui:ui-focus ui) key))
+    ;; Tab to a field selects what is in it, as in the platforms' own.
+    (when (= (ui:ui-tabbed-to ui) key)
+      (setf (ui:ui-tabbed-to ui) 0
+            (field-state-state state) (core:text-select-all (field-state-state state))))
     (when enabled
       (ui:want-cursor ui key :text)
       (let ((x (ui:ui-pointer-x ui)))
