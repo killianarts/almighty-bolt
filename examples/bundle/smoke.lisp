@@ -1,7 +1,8 @@
 ;;;; The sample app bundled for macOS and started as a person's Mac would start it (make
-;;;; bundle-smoke): its signature verifies, it opens a window with no file of this checkout or of
-;;;; Homebrew within its reach (sandbox-exec), and with one of its files taken away it ends and
-;;;; says which in its log. It needs a logged-in Mac. BOLT_SBCL says which SBCL goes in.
+;;;; bundle-smoke): its signature verifies, it opens a window on this Mac, it opens one with no file
+;;;; of this checkout or of Homebrew within its reach (sandbox-exec), and with one of its files taken
+;;;; away it ends and says which in its log. It needs a logged-in Mac. BOLT_SBCL says which SBCL goes
+;;;; in: with Homebrew's, the checks that hide Homebrew fail, as that app runs only where it was built.
 
 (asdf:load-system "almighty-bolt/bundle")
 
@@ -49,16 +50,17 @@
         :thereis (funcall test)
         :do (sleep 0.1)))
 
-(defun launch (app home profile)
-  "Start the app's executable with nothing of this Mac's environment but a HOME of its own."
-  (sb-ext:run-program "/usr/bin/sandbox-exec"
-                      (list "-f" (files:native profile)
-                            (files:native (files:file-in (files:under app "Contents" "MacOS")
-                                                         "Bolt-Sample"))
-                            ;; The launcher ends the runtime's options before these.
-                            "-psn_0_1" "--core" "/nonexistent")
-                      :environment (list (format nil "HOME=~a" (files:native home)))
-                      :wait nil :output nil :error nil :directory "/"))
+(defun launch (app home &optional profile)
+  "Start the app's executable with nothing of this Mac's environment but a HOME of its own, and in
+the sandbox PROFILE if one is given."
+  (let ((command (append (and profile (list "/usr/bin/sandbox-exec" "-f" (files:native profile)))
+                         (list (files:native (files:file-in (files:under app "Contents" "MacOS")
+                                                            "Bolt-Sample"))
+                               ;; The launcher ends the runtime's options before these.
+                               "-psn_0_1" "--core" "/nonexistent"))))
+    (sb-ext:run-program (first command) (rest command)
+                        :environment (list (format nil "HOME=~a" (files:native home)))
+                        :wait nil :output nil :error nil :directory "/")))
 
 (defun run ()
   ;; A new directory each run, left behind: nothing here is ever removed.
@@ -98,6 +100,14 @@
                               (string-right-trim "/" (files:native (asdf:system-source-directory
                                                                     "almighty-bolt")))
                               (files:native (files:under (user-homedir-pathname) ".cache"))))
+    (let ((process (launch app home)))
+      (unwind-protect
+           (check "it opens a window on this Mac"
+                  (wait-until 20 (lambda ()
+                                   (member (sb-ext:process-pid process) (window-owners)))))
+        (when (sb-ext:process-alive-p process)
+          (sb-ext:process-kill process 9))
+        (sb-ext:process-wait process)))
     (let ((process (launch app home profile)))
       (unwind-protect
            (progn

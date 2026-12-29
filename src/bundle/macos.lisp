@@ -148,12 +148,17 @@ later (NIL for the runtime's own), as a list of sentences."
      ,@(manifest:platform-value manifest :macos :usage-descriptions)
      ,@(manifest:platform-value manifest :macos :info))))
 
-(defun entitlements (manifest)
+(defun entitlements (manifest runtime)
   "What the hardened runtime allows the app. SBCL writes the code it compiles and loads into memory
-it then runs, which needs allow-unsigned-executable-memory: with allow-jit alone macOS kills it."
+it then runs, which needs allow-unsigned-executable-memory: with allow-jit alone macOS kills it. A
+RUNTIME linked with a library that is not the system's (Homebrew's SBCL, with its libzstd) also
+needs that library to be let in, or the app does not start even where the library is; such an app is
+only ever signed ad hoc, to run on the Mac that built it."
   (files:plist-xml
    `(:dict
      ("com.apple.security.cs.allow-unsigned-executable-memory" t)
+     ,@(unless (every #'system-library-p (libraries runtime))
+         '(("com.apple.security.cs.disable-library-validation" t)))
      ,@(loop :for name :in (manifest:platform-value manifest :macos :entitlements)
              :collect (list name t)))))
 
@@ -231,7 +236,7 @@ it then runs, which needs allow-unsigned-executable-memory: with allow-jit alone
                         (info-plist manifest executable minimum icon-p))
       (files:write-text (files:file-in contents "PkgInfo") "APPL????"))
     (let ((entitlements (files:write-text (files:file-in output "entitlements.plist")
-                                          (entitlements manifest))))
+                                          (entitlements manifest runtime))))
       (sign (files:file-in macos "sbcl") identity entitlements)
       (sign app identity entitlements))
     (files:run (list "codesign" "--verify" "--deep" "--strict" app))
