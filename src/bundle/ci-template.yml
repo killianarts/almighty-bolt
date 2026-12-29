@@ -1,0 +1,373 @@
+# Builds @NAME@ for every system from a version tag, and attaches what it made to the GitHub
+# release of that tag. Written by almighty-bolt's bundler (bundle ci), and yours from here: delete
+# the jobs for systems you do not ship (and their names under release: needs).
+#
+# Each signing secret is optional. Without it that system's build is made and not signed for
+# others. They are listed with the job that reads them. docs/bundling.md in almighty-bolt says more.
+name: Bundle
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # The almighty-bolt to build with. Name a release, so that a build does not change under you.
+  ALMIGHTY_BOLT_REF: master
+  MANIFEST: "app/@MANIFEST@"
+  BOLT_BUNDLE_OUT: ${{ github.workspace }}/out
+  SBCL_VERSION: "2.6.3"
+  ECL_VERSION: "26.5.5"
+  NDK_VERSION: "30.0.16248370"
+  GRADLE_VERSION: "9.9.4"
+  HARFBUZZ_VERSION: "15.2.0"
+  FREETYPE_VERSION: "2.15.0"
+  VEND_VERSION: "v0.4.1"
+  LINUX_LIBRARIES: >-
+    libdbus-1-3 libdecor-0-0 libegl1 libfontconfig1 libfreetype6 libgdk-pixbuf-2.0-0
+    libharfbuzz0b libpango-1.0-0 libpangoft2-1.0-0 libwayland-client0 libwayland-cursor0
+    libwayland-egl1 libxkbcommon0 zlib1g
+
+jobs:
+  # What almighty-bolt depends on, fetched once with vend. If your app has dependencies of its own,
+  # keep them in its repository (in vendored/, say), or fetch them in each job before it bundles.
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: killianarts/almighty-bolt
+          ref: ${{ env.ALMIGHTY_BOLT_REF }}
+          path: almighty-bolt
+      - uses: actions/cache@v4
+        id: ecl
+        with:
+          path: ~/ecl/ecl-host
+          key: ecl-host-${{ runner.os }}-${{ env.ECL_VERSION }}
+      - name: Build ECL, which vend needs
+        if: steps.ecl.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/ecl/downloads/ecl"
+          curl -fsSL -o "$HOME/ecl/downloads/ecl/ecl-$ECL_VERSION.tgz" \
+            "https://ecl.common-lisp.dev/static/files/release/ecl-$ECL_VERSION.tgz"
+          almighty-bolt/native/build-ecl.sh "$HOME/ecl" host
+      - name: Fetch the dependencies
+        run: |
+          export PATH="$HOME/ecl/ecl-host/bin:$PATH" LD_LIBRARY_PATH="$HOME/ecl/ecl-host/lib"
+          git clone --depth 1 --branch "$VEND_VERSION" https://github.com/fosskers/vend "$RUNNER_TEMP/vend"
+          (cd "$RUNNER_TEMP/vend" && ecl --load build.lisp)
+          export PATH="$RUNNER_TEMP/vend:$PATH"
+          make -C almighty-bolt deps
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vendored
+          path: almighty-bolt/vendored
+
+  # Secrets: MACOS_CERTIFICATE (a Developer ID Application certificate and key, .p12, in base64),
+  # MACOS_CERTIFICATE_PASSWORD, MACOS_IDENTITY ("Developer ID Application: Name (TEAMID)"), and to
+  # notarize APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD.
+  macos:
+    needs: dependencies
+    runs-on: macos-latest
+    env:
+      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      MACOS_IDENTITY: ${{ secrets.MACOS_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: app
+      - uses: actions/checkout@v4
+        with:
+          repository: killianarts/almighty-bolt
+          ref: ${{ env.ALMIGHTY_BOLT_REF }}
+          path: almighty-bolt
+      - uses: actions/download-artifact@v4
+        with:
+          name: vendored
+          path: almighty-bolt/vendored
+      - run: brew install sbcl
+      - uses: actions/cache@v4
+        id: sbcl
+        with:
+          path: ~/sbcl-release
+          key: sbcl-release-${{ runner.os }}-${{ runner.arch }}-${{ env.SBCL_VERSION }}
+      - name: Build the SBCL that ships
+        if: steps.sbcl.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/sbcl.tar.bz2" \
+            "https://sourceforge.net/projects/sbcl/files/sbcl/$SBCL_VERSION/sbcl-$SBCL_VERSION-source.tar.bz2/download"
+          almighty-bolt/scripts/build-sbcl-macos.sh "$RUNNER_TEMP/sbcl.tar.bz2" "$HOME/sbcl-release"
+      - name: Import the signing certificate
+        if: env.MACOS_CERTIFICATE != ''
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -hex 24)
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$MACOS_CERTIFICATE_PASSWORD" \
+            -f pkcs12 -k "$keychain" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          security default-keychain -s "$keychain"
+          echo "BOLT_SIGNING_IDENTITY=$MACOS_IDENTITY" >> "$GITHUB_ENV"
+          if [ -n "$APPLE_ID" ]; then
+            xcrun notarytool store-credentials bolt --apple-id "$APPLE_ID" \
+              --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+            echo "BOLT_NOTARY_PROFILE=bolt" >> "$GITHUB_ENV"
+          fi
+      - name: Bundle
+        run: |
+          BOLT_SBCL="$HOME/sbcl-release/bin/sbcl" \
+            sbcl --script almighty-bolt/scripts/bundle.lisp macos "$MANIFEST"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: out/macos/*.dmg
+          if-no-files-found: error
+
+  # Secrets: IOS_TEAM_ID, and an App Store Connect API key with which Xcode signs: IOS_API_KEY (the
+  # .p8 file's text), IOS_API_KEY_ID, IOS_API_ISSUER_ID. Without them there is an unsigned archive
+  # and no .ipa.
+  ios:
+    needs: dependencies
+    runs-on: macos-latest
+    env:
+      BOLT_IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+      IOS_API_KEY: ${{ secrets.IOS_API_KEY }}
+      BOLT_IOS_KEY_ID: ${{ secrets.IOS_API_KEY_ID }}
+      BOLT_IOS_ISSUER_ID: ${{ secrets.IOS_API_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: app
+      - uses: actions/checkout@v4
+        with:
+          repository: killianarts/almighty-bolt
+          ref: ${{ env.ALMIGHTY_BOLT_REF }}
+          path: almighty-bolt
+      - uses: actions/download-artifact@v4
+        with:
+          name: vendored
+          path: almighty-bolt/vendored
+      - run: brew install sbcl
+      - uses: actions/cache@v4
+        id: ecl
+        with:
+          path: |
+            ~/ecl/ecl-host
+            ~/ecl/ecl-ios
+          key: ecl-ios-${{ runner.os }}-${{ runner.arch }}-${{ env.ECL_VERSION }}
+      - name: Build ECL for this Mac and for iOS
+        if: steps.ecl.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/ecl/downloads/ecl"
+          curl -fsSL -o "$HOME/ecl/downloads/ecl/ecl-$ECL_VERSION.tgz" \
+            "https://ecl.common-lisp.dev/static/files/release/ecl-$ECL_VERSION.tgz"
+          almighty-bolt/native/build-ecl.sh "$HOME/ecl" host
+          almighty-bolt/native/build-ecl.sh "$HOME/ecl" ios
+      - name: Bundle
+        run: |
+          if [ -n "$IOS_API_KEY" ]; then
+            printf '%s\n' "$IOS_API_KEY" > "$RUNNER_TEMP/AuthKey.p8"
+            export BOLT_IOS_KEY="$RUNNER_TEMP/AuthKey.p8"
+          fi
+          ECL="$HOME/ecl/ecl-host/bin/ecl" ECL_IOS="$HOME/ecl/ecl-ios" \
+            sbcl --script almighty-bolt/scripts/bundle.lisp ios "$MANIFEST"
+          # The archive holds the debug symbols.
+          ditto -c -k --keepParent out/ios/*.xcarchive out/ios/xcarchive.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: |
+            out/ios/xcarchive.zip
+            out/ios/export/*.ipa
+
+  # Secrets: WINDOWS_CERTIFICATE (a code signing certificate and key, .pfx, in base64) and
+  # WINDOWS_CERTIFICATE_PASSWORD. For a signing service, set BOLT_SIGN_COMMAND instead.
+  windows:
+    needs: dependencies
+    runs-on: windows-latest
+    env:
+      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: app
+      - uses: actions/checkout@v4
+        with:
+          repository: killianarts/almighty-bolt
+          ref: ${{ env.ALMIGHTY_BOLT_REF }}
+          path: almighty-bolt
+      - uses: actions/download-artifact@v4
+        with:
+          name: vendored
+          path: almighty-bolt/vendored
+      - name: Install SBCL and Inno Setup
+        shell: pwsh
+        run: |
+          curl.exe -fsSL -o "$env:RUNNER_TEMP\sbcl.msi" "https://sourceforge.net/projects/sbcl/files/sbcl/$env:SBCL_VERSION/sbcl-$env:SBCL_VERSION-x86-64-windows-binary.msi/download"
+          Start-Process msiexec.exe -Wait -ArgumentList '/i', "$env:RUNNER_TEMP\sbcl.msi", '/qn', '/norestart'
+          "C:\Program Files\Steel Bank Common Lisp" >> $env:GITHUB_PATH
+          choco install innosetup -y --no-progress
+      - name: Import the signing certificate
+        if: env.WINDOWS_CERTIFICATE != ''
+        shell: pwsh
+        run: |
+          $file = "$env:RUNNER_TEMP\certificate.pfx"
+          [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $certificate = Import-PfxCertificate -FilePath $file -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          "BOLT_SIGNING_IDENTITY=$($certificate.Thumbprint)" >> $env:GITHUB_ENV
+      - name: Bundle
+        shell: pwsh
+        run: sbcl --script almighty-bolt/scripts/bundle.lisp windows "$env:MANIFEST"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            out/windows/*.zip
+            out/windows/*-setup.exe
+            out/windows/*.msix
+          if-no-files-found: error
+
+  linux:
+    needs: dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: app
+      - uses: actions/checkout@v4
+        with:
+          repository: killianarts/almighty-bolt
+          ref: ${{ env.ALMIGHTY_BOLT_REF }}
+          path: almighty-bolt
+      - uses: actions/download-artifact@v4
+        with:
+          name: vendored
+          path: almighty-bolt/vendored
+      - name: Install Flatpak, SBCL and the libraries almighty-bolt loads
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder $LINUX_LIBRARIES
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          curl -fsSL -o "$RUNNER_TEMP/sbcl-$SBCL_VERSION-x86-64-linux-binary.tar.bz2" \
+            "https://sourceforge.net/projects/sbcl/files/sbcl/$SBCL_VERSION/sbcl-$SBCL_VERSION-x86-64-linux-binary.tar.bz2/download"
+          tar -xjf "$RUNNER_TEMP/sbcl-$SBCL_VERSION-x86-64-linux-binary.tar.bz2" -C "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP/sbcl-$SBCL_VERSION-x86-64-linux" && INSTALL_ROOT="$HOME/sbcl" sh install.sh)
+          echo "$HOME/sbcl/bin" >> "$GITHUB_PATH"
+      - name: Bundle
+        run: |
+          BOLT_SBCL_BOOTSTRAP="$RUNNER_TEMP/sbcl-$SBCL_VERSION-x86-64-linux-binary.tar.bz2" \
+            sbcl --script almighty-bolt/scripts/bundle.lisp linux "$MANIFEST"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: out/linux/**/*.flatpak
+          if-no-files-found: error
+
+  # Secrets: ANDROID_KEYSTORE (the upload keystore, in base64), ANDROID_KEYSTORE_PASSWORD,
+  # ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. Without them the release is signed with the debug key.
+  android:
+    needs: dependencies
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+      BOLT_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      BOLT_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      BOLT_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: app
+      - uses: actions/checkout@v4
+        with:
+          repository: killianarts/almighty-bolt
+          ref: ${{ env.ALMIGHTY_BOLT_REF }}
+          path: almighty-bolt
+      - uses: actions/download-artifact@v4
+        with:
+          name: vendored
+          path: almighty-bolt/vendored
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+      - name: Install SBCL, the NDK and the libraries almighty-bolt loads
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $LINUX_LIBRARIES
+          curl -fsSL "https://sourceforge.net/projects/sbcl/files/sbcl/$SBCL_VERSION/sbcl-$SBCL_VERSION-x86-64-linux-binary.tar.bz2/download" \
+            | tar -xj -C "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP/sbcl-$SBCL_VERSION-x86-64-linux" && INSTALL_ROOT="$HOME/sbcl" sh install.sh)
+          echo "$HOME/sbcl/bin" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        id: toolchain
+        with:
+          path: |
+            ~/ecl/ecl-host
+            ~/ecl/ecl-android
+            ~/sources
+          key: android-${{ runner.os }}-${{ env.ECL_VERSION }}-${{ env.NDK_VERSION }}-${{ env.HARFBUZZ_VERSION }}-${{ env.FREETYPE_VERSION }}
+      - name: Build ECL for this machine and for Android, and fetch HarfBuzz and FreeType
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/ecl/downloads/ecl" "$HOME/sources"
+          curl -fsSL -o "$HOME/ecl/downloads/ecl/ecl-$ECL_VERSION.tgz" \
+            "https://ecl.common-lisp.dev/static/files/release/ecl-$ECL_VERSION.tgz"
+          almighty-bolt/native/build-ecl.sh "$HOME/ecl" host
+          almighty-bolt/native/build-ecl.sh "$HOME/ecl" android
+          curl -fsSL "https://github.com/harfbuzz/harfbuzz/releases/download/$HARFBUZZ_VERSION/harfbuzz-$HARFBUZZ_VERSION.tar.xz" \
+            | tar -xJ -C "$HOME/sources"
+          curl -fsSL "https://download.savannah.gnu.org/releases/freetype/freetype-$FREETYPE_VERSION.tar.xz" \
+            | tar -xJ -C "$HOME/sources"
+      - name: Bundle
+        run: |
+          if [ -n "$ANDROID_KEYSTORE" ]; then
+            echo "$ANDROID_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/upload.keystore"
+            export BOLT_ANDROID_KEYSTORE="$RUNNER_TEMP/upload.keystore"
+          fi
+          ECL="$HOME/ecl/ecl-host/bin/ecl" ECL_ANDROID="$HOME/ecl/ecl-android" \
+            LD_LIBRARY_PATH="$HOME/ecl/ecl-host/lib" \
+            HARFBUZZ_SRC="$HOME/sources/harfbuzz-$HARFBUZZ_VERSION" \
+            FREETYPE_SRC="$HOME/sources/freetype-$FREETYPE_VERSION" \
+            sbcl --script almighty-bolt/scripts/bundle.lisp android "$MANIFEST"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: |
+            out/android/*.aab
+            out/android/*.apk
+            out/android/*-mapping.txt
+          if-no-files-found: error
+
+  release:
+    needs: [macos, ios, windows, linux, android]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: made
+      - name: Attach what was made to the release
+        run: |
+          find made -type f ! -path 'made/vendored/*' -print0 > files
+          xargs -0 gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes < files ||
+            xargs -0 gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber < files

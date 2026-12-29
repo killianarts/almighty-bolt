@@ -275,18 +275,37 @@ output directory, the app's name as a file, and the project."
      ("signingStyle" "automatic")
      ("uploadSymbols" t))))
 
+(defun account-arguments ()
+  "What lets xcodebuild change the developer account: register the identifier and make profiles,
+with the person signed into Xcode or, on a machine with nobody, an App Store Connect API key."
+  (let ((key (files:env "BOLT_IOS_KEY")))
+    (cond (key
+           (let ((found (probe-file (merge-pathnames (uiop:parse-native-namestring key)
+                                                     (uiop:getcwd))))
+                 (id (files:env "BOLT_IOS_KEY_ID"))
+                 (issuer (files:env "BOLT_IOS_ISSUER_ID")))
+             (unless (and found id issuer)
+               (files:fail "BOLT_IOS_KEY names an App Store Connect API key (a .p8 file), and ~
+                            BOLT_IOS_KEY_ID and BOLT_IOS_ISSUER_ID go with it."))
+             (list "-allowProvisioningUpdates"
+                   "-authenticationKeyPath" (files:native found)
+                   "-authenticationKeyID" id
+                   "-authenticationKeyIssuerID" issuer)))
+          ((files:env "BOLT_IOS_UPDATE_PROVISIONING")
+           (list "-allowProvisioningUpdates")))))
+
 (defun build (manifest)
   "An archive of the app for devices, and with a team to sign for, its .ipa."
   (multiple-value-bind (output slug project) (prepare manifest "device")
     (let ((archive (files:under output (format nil "~a.xcarchive" slug)))
           (team (team manifest))
-          (provision (and (files:env "BOLT_IOS_UPDATE_PROVISIONING") "-allowProvisioningUpdates")))
+          (account (account-arguments)))
       (files:delete-tree archive)
       (apply #'xcodebuild project slug output
              "archive" "-destination" "generic/platform=iOS"
              "-archivePath" (string-right-trim "/" (files:native archive))
              (if team
-                 (remove nil (list provision))
+                 account
                  (list "CODE_SIGNING_ALLOWED=NO")))
       (files:say "Archived ~a, with its symbols in dSYMs/." (files:native archive))
       (if team
@@ -298,7 +317,7 @@ output directory, the app's name as a file, and the project."
                               "-archivePath" (string-right-trim "/" (files:native archive))
                               "-exportOptionsPlist" options
                               "-exportPath" (string-right-trim "/" (files:native export))
-                              (remove nil (list provision))))
+                              account))
             (files:say "Exported the .ipa to ~a" (files:native export)))
           (files:say "No .ipa: there is no team to sign for (:ios :team-id, or BOLT_IOS_TEAM_ID). ~
                       The archive is not signed."))

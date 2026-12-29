@@ -52,6 +52,16 @@ store needs for crash reports. ECL, which is in a phone app, is under the LGPL: 
 [iOS and Android](../bundling.md#ios-and-android) before distributing an app whose source you do not
 give out.
 
+### Releasing an app from a tag
+
+```bash
+sbcl --script scripts/bundle.lisp ci path/to/bundle.sexp
+```
+
+writes a GitHub Actions workflow into your app's repository that bundles it for all five systems
+when you push a version tag, and attaches the results to the release. It has not been run on GitHub
+yet. See [From a tag, on GitHub](../bundling.md#from-a-tag-on-github).
+
 ### The app's own files
 
 `bolt:resource` names a file the app carries, the same while it is developed and once it is bundled:

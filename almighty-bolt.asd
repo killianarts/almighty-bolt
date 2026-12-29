@@ -251,6 +251,8 @@
                (:file "xcode")
                (:file "ios")
                (:file "android")
+               (:file "ci")
+               (:static-file "ci-template.yml")
                (:file "cli")))
 
 (defsystem "almighty-bolt/mobile"

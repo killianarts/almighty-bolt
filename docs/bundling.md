@@ -32,6 +32,7 @@ What is built goes to `build/bundle/<system>/` beside the `bundle.sexp`, or to t
 | `ios-simulator` | Builds the same app for the iOS Simulator. |
 | `android`| Writes a Gradle project and builds an `.aab` and an `.apk`. |
 | `build`  | The desktop bundle of the system it runs on. |
+| `ci`     | Writes a GitHub Actions workflow that does all of these from a version tag. |
 
 ## The app's files
 
@@ -263,6 +264,8 @@ account signed into Xcode, it is signed and exported to `export/`:
 - `BOLT_IOS_EXPORT_METHOD`: `app-store-connect` (the default), `release-testing` or `debugging`.
 - `BOLT_IOS_UPDATE_PROVISIONING=1` lets Xcode register the identifier and make the profile in your
   account. Without it they have to be there already.
+- On a machine with nobody signed in, `BOLT_IOS_KEY` (an App Store Connect API key, the `.p8`
+  file), `BOLT_IOS_KEY_ID` and `BOLT_IOS_ISSUER_ID` sign in for it, and let it do the same.
 
 The app carries a privacy manifest that declares what ECL does (it reads the dates and sizes of
 files) and no tracking or collected data. If your app collects data, give your own with
@@ -292,4 +295,34 @@ and no store takes it.
 The launcher cuts the icon to its own shape: a design that fills its square is shown whole, one
 with clear around it is kept inside the part that is never cut, on `:icon-background`, which is
 also the splash screen's color.
+
+## From a tag, on GitHub
+
+```bash
+sbcl --script path/to/almighty-bolt/scripts/bundle.lisp ci path/to/bundle.sexp
+```
+
+writes `.github/workflows/bundle.yml` at the top of your app's repository. A tag such as `v1.2.0`
+then builds every system on GitHub's runners and attaches what it made to that tag's release:
+
+| Job | Runner | Makes |
+|-----|--------|-------|
+| `macos` | macOS | the `.dmg`, with a release SBCL built from source |
+| `ios` | macOS | the archive with its symbols, and the `.ipa` |
+| `windows` | Windows | the `.zip`, the installer and the MSIX |
+| `linux` | Linux | the `.flatpak` |
+| `android` | Linux | the `.aab`, the `.apk` and the mapping file |
+
+The workflow is yours once written, and is never written over. Before the first run:
+
+- Delete the jobs for systems you do not ship, and their names under `release: needs`.
+- Set `ALMIGHTY_BOLT_REF` to the almighty-bolt release you develop against.
+- Add the secrets you want to sign with. Each job names its own, above it. Without them a system's
+  build is made and not signed for others.
+- If your app depends on more than almighty-bolt does, keep those systems in its repository, or
+  fetch them in each job before it bundles.
+
+**It has not been run on GitHub.** Expect to fix something on the first tag. `workflow_dispatch`
+runs it by hand without releasing. The runners that cost most on a private repository are macOS
+(about ten times Linux's minutes) and Windows (about twice).
 

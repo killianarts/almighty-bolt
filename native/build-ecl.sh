@@ -54,7 +54,8 @@ ios | ios-sim)
     ;;
 android)
     ndk=${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME to the Android NDK}
-    toolchain=$ndk/toolchains/llvm/prebuilt/darwin-x86_64
+    # The one the NDK has for this machine: darwin-x86_64 or linux-x86_64.
+    toolchain=$(echo "$ndk"/toolchains/llvm/prebuilt/*)
     export CC="$toolchain/bin/clang --target=aarch64-linux-android29"
     export CXX="$toolchain/bin/clang++ --target=aarch64-linux-android29"
     export LD="$toolchain/bin/ld"

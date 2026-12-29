@@ -416,6 +416,49 @@ Pkg.Revision = 1.2.3
         #+darwin
         (refused "ios" "org.example.my_app" "bundle identifier")))))
 
+;;; --- CI ---
+
+(defparameter *workflow-check*
+  "w = YAML.load_file(ARGV[0])
+w['jobs'].each do |name, job|
+  Array(job['needs']).each { |n| abort \"#{name} needs #{n}\" unless w['jobs'][n] }
+  job['steps'].each do |step|
+    next unless step['run'] && step['shell'] != 'pwsh'
+    IO.popen(['bash', '-n'], 'w') { |bash| bash.write(step['run']) }
+    abort \"#{name}: #{step['name']}\" unless $?.success?
+    abort \"an expression in the script of #{name}\" if step['run'].include?('${{')
+  end
+end
+puts w['env']['MANIFEST']")
+
+(define-test a-workflow-is-written-at-the-top-of-the-repository-once ()
+  (with-directory (directory)
+    (files:write-text (files:file-in directory ".git/HEAD") "ref: refs/heads/main")
+    (let ((manifest (files:file-in directory "app/bundle.sexp"))
+          (workflow (files:file-in directory ".github/workflows/bundle.yml")))
+      (files:write-text manifest "(:bolt-bundle 1 :name \"Notes\" :id \"org.example.notes\"
+                                   :version \"1.2\" :system \"a\" :entry \"a:b\")")
+      (assert-eql 0 (command "ci" (files:native manifest)))
+      (let ((text (files:read-text workflow)))
+        (has text "Builds Notes for every system" "MANIFEST: \"app/app/bundle.sexp\"")
+        (assert-false (search "@NAME@" text))
+        (assert-false (search "@MANIFEST@" text))
+        ;; It is the app's from then on.
+        (files:write-text workflow "mine")
+        (multiple-value-bind (status said) (command "ci" (files:native manifest))
+          (assert-eql 1 status)
+          (assert-true (search "is there already" said) said))
+        (assert-equal "mine" (files:read-text workflow)))
+      ;; Read as YAML, and each job's scripts by the shell that will run them.
+      #+darwin
+      (progn
+        (uiop:delete-file-if-exists workflow)
+        (command "ci" (files:native manifest))
+        ;; Nothing is printed if it fails: the script ends with another status.
+        (let ((said (files:capture (list "/usr/bin/ruby" "-ryaml" "-e" *workflow-check*
+                                         (files:native workflow)))))
+          (assert-true (and said (search "app/app/bundle.sexp" said))))))))
+
 ;; On Windows the runtime running these tests is a program to rewrite, and the result can be run.
 #+win32
 (define-test the-runtime-becomes-the-apps-program ()

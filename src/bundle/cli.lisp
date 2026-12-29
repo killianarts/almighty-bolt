@@ -7,7 +7,8 @@
                     (#:windows #:almighty-bolt/bundle/windows)
                     (#:linux #:almighty-bolt/bundle/linux)
                     (#:ios #:almighty-bolt/bundle/ios)
-                    (#:android #:almighty-bolt/bundle/android))
+                    (#:android #:almighty-bolt/bundle/android)
+                    (#:ci #:almighty-bolt/bundle/ci))
   (:export #:main
            #:run-command
            #:load-manifest))
@@ -33,6 +34,7 @@
             the same app built for the iOS Simulator
   android   a Gradle project of it, built as an .aab and an .apk
   build     the desktop app of this system
+  ci        write a GitHub Actions workflow that does all of these from a version tag
 
 The bundle.sexp is the one in the current directory unless another is named. docs/bundling.md says
 what goes in it and what each command needs.")
@@ -66,6 +68,8 @@ what goes in it and what each command needs.")
          (ios:build-for-simulator (load-manifest path)))
         ((string= command "android")
          (android:build (load-manifest path)))
+        ((string= command "ci")
+         (ci:build (manifest:read-manifest path)))
         ((string= command "build")
          (run-command (cond ((uiop:os-macosx-p) "macos")
                             ((uiop:os-windows-p) "windows")

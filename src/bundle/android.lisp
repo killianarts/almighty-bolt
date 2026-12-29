@@ -167,7 +167,7 @@ android {
                 storeFile = file(keystore)
                 storePassword = System.getenv(\"BOLT_ANDROID_KEYSTORE_PASSWORD\")
                 keyAlias = System.getenv(\"BOLT_ANDROID_KEY_ALIAS\")
-                keyPassword = System.getenv(\"BOLT_ANDROID_KEY_PASSWORD\")
+                keyPassword = System.getenv(\"BOLT_ANDROID_KEY_PASSWORD\")?.ifEmpty { null }
                     ?: System.getenv(\"BOLT_ANDROID_KEYSTORE_PASSWORD\")
             }
         }
