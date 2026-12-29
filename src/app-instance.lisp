@@ -276,7 +276,9 @@ within the frame. REQUESTER is what REQUEST-FRAME calls; the host replaces it."
 
 (defun set-text-input-caret (context x y width height)
   "Say that something takes text input, with the caret at X, Y and WIDTH by HEIGHT in points from
-the top left of the canvas that is being painted. After each build SETTLE-FRAME puts the canvas
+the top left of the canvas that is being painted. The input method puts its candidates there: while
+composing, say the start of what is composed, or of the clause being converted, as a Mac's and
+Windows's own fields do (GTK's say the caret, so on Linux say that). After each build SETTLE-FRAME puts the canvas
 where it now is, so the input method is given a place in the window even when the canvas has
 moved and was not painted again. Called outside a canvas's painter, the place is taken to be in
 the window. Does not allocate."

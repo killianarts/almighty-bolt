@@ -3908,10 +3908,18 @@ left, left to right. What is as wide as the control is the shade inside its edge
         ;; Inside its padding of 6, after two characters of 8.
         (assert-eql (+ left 6f0 16f0) x)
         (assert-eql (+ top 6f0 -1f0) y)))
-    ;; What is being composed moves it, to where the input method has its caret.
-    (compose screen :started "にほ" 1)
+    ;; While composing, where the platform's own fields say: at the start of what is composed, where
+    ;; it stays as more is typed, or of the clause being converted; GTK's have the caret inside the
+    ;; composition.
     (multiple-value-bind (left) (core:lookup-target (screen-app screen) :first)
-      (assert-eql (+ left 6f0 24f0) (nth-value 1 (text-input-rect screen))))
+      (flet ((caret-at () (- (nth-value 1 (text-input-rect screen)) left 6f0)))
+        (compose screen :started "にほ" 1)
+        (assert-eql #-linux 16f0 #+linux 24f0 (caret-at))
+        (compose screen :changed "にほんご" 4)
+        (assert-eql #-linux 16f0 #+linux 48f0 (caret-at))
+        ;; The third and fourth characters are the clause being converted.
+        (compose screen :changed "にほんご" 2 2)
+        (assert-eql 32f0 (caret-at))))
     (compose screen :committed "")
     (click screen :notes)
     (type-text screen "xyz")
@@ -3922,7 +3930,10 @@ left, left to right. What is as wide as the control is the shade inside its edge
         (assert-true on)
         ;; One character into the second line, of 14.
         (assert-eql (+ left 6f0 8f0) x)
-        (assert-eql (+ top 6f0 14f0 1f0) y)))
+        (assert-eql (+ top 6f0 14f0 1f0) y))
+      (compose screen :started "にほ")
+      (assert-eql (+ left 6f0 #-linux 8f0 #+linux 24f0) (nth-value 1 (text-input-rect screen)))
+      (compose screen :committed ""))
     ;; A button has the keyboard now, which takes no text.
     (key screen #\Tab)
     (assert-false (text-input-rect screen))))

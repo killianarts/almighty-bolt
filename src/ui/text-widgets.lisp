@@ -233,10 +233,27 @@ state, with the edit noted to be undone; STATE if nothing is being composed."
 
 (defun say-text-input-caret (ui x y height)
   "Say that what is being described takes text, with its caret at X, Y in the window and HEIGHT
-tall: the window sends what is typed through the input method, and puts its candidates there."
+tall: the window sends what is typed through the input method, and puts its candidates there. While
+something is composed, X, Y is at INPUT-METHOD-POSITION, not always where the caret is drawn."
   (let ((context (ui:ui-context ui)))
     (when context
       (core:set-text-input-caret context (float x 1f0) (float y 1f0) 1.5f0 (float height 1f0)))))
+
+;;; An input method puts its candidates where it is told the caret is. A Mac's and Windows's own
+;;; fields tell it the start of what is composed, or of the clause being converted, so the candidates
+;;; stay where they are as more is typed; GTK's tell it the caret inside the composition
+;;; (gtk_text_get_cursor_locations), so on Linux they follow it.
+(defun input-method-position (editable state)
+  "Where in the text of EDITABLE, as SHOWN-TEXT-STATE shows STATE, the input method is told the
+caret is."
+  (let ((at (core:text-state-caret state)))
+    (if (editable-marked editable)
+        (+ at
+           #+linux (editable-marked-selection editable)
+           #-linux (if (plusp (editable-marked-selection-length editable))
+                       (editable-marked-selection editable)
+                       0))
+        at)))
 
 (defun edit-kind (event)
   "What the key EVENT does to text, if it edits it: :typing, :deleting or :other. Text from the input
@@ -384,8 +401,8 @@ far back as there is room for the rest of it."
                   (field-state-last-font state) font)))))))
 
 (defun say-field-caret (ui key field)
-  "Say where the caret of the text field KEY, whose state is FIELD, is in the window, from where the
-field was laid out last."
+  "Say where in the window the input method is to take the caret of the text field KEY, whose state
+is FIELD, to be (see INPUT-METHOD-POSITION), from where the field was laid out last."
   (let ((rect (ui:rect-of ui key))
         (context (ui:ui-context ui)))
     (if (not (and rect context))
@@ -397,7 +414,8 @@ field was laid out last."
                (font (widgets:ui-font context))
                (x (core:context-caret-x context font
                                         (subseq (core:text-state-string shown) start)
-                                        (max 0 (- (core:text-state-caret shown) start))))
+                                        (max 0 (- (input-method-position field (field-state-state field))
+                                                  start))))
                (offset (field-text-offset context font field (- (ui:rect-w rect) (* 2 side)))))
           (say-text-input-caret ui (+ (ui:rect-x rect) side offset x)
                                 (+ (ui:rect-y rect) pad -1)
@@ -854,8 +872,9 @@ lay the lines out with."
               (max 0f0 (min offset (max 0f0 (- (* (length lines) height) inner)))))))))
 
 (defun say-area-caret (ui key area width)
-  "Say where the caret of the text area KEY, whose state is AREA and which is WIDTH wide, is in the
-window, from where the area was laid out last."
+  "Say where in the window the input method is to take the caret of the text area KEY, whose state is
+AREA and which is WIDTH wide, to be (see INPUT-METHOD-POSITION), from where the area was laid out
+last."
   (let ((rect (ui:rect-of ui key))
         (context (ui:ui-context ui)))
     (if (not (and rect context))
@@ -864,12 +883,12 @@ window, from where the area was laid out last."
                (string (core:text-state-string shown))
                (lines (area-lines context area string (area-inner-width area width)))
                (height (area-line-height context))
-               (row (area-line-of lines (core:text-state-caret shown)
-                                  (core:text-state-upstream shown)))
+               (position (input-method-position area (area-state-state area)))
+               (row (area-line-of lines position (core:text-state-upstream shown)))
                (line (svref lines row))
                (x (core:context-caret-x context (widgets:ui-font context)
                                         (subseq string (car line) (cdr line))
-                                        (- (core:text-state-caret shown) (car line)))))
+                                        (- position (car line)))))
           (say-text-input-caret ui (+ (ui:rect-x rect) (area-left area) x)
                                 (+ (ui:rect-y rect) (theme:theme-field-padding-y theme:*theme*)
                                    (* row height) (- (area-state-offset area)) 1)

@@ -798,6 +798,18 @@ area, as a list of pixels."
 (defun caret-rect (context)
   (coerce (app-instance:context-text-input-rect context) 'list))
 
+(defun composed-width (host)
+  "How wide the lines under what is being composed are, in points, in HOST's last frame: 0 while
+nothing is."
+  (ui (lambda ()
+        (let ((list (host:host-display-list host)))
+          (loop :for i :below (dl:display-list-count list)
+                :when (and (= (dl:display-list-kind list i) dl:+command-rect+)
+                           (<= (dl:display-list-height list i) 2f0)
+                           ;; The field's own edges are as wide as it is.
+                           (< (dl:display-list-width list i) 250f0))
+                  :sum (dl:display-list-width list i))))))
+
 (defvar *first-text* "" "What the first field of the two holds, as of its last frame.")
 (defvar *second-text* "" "What the second field of the two holds, as of its last frame.")
 
@@ -835,10 +847,9 @@ how the input method is made to stop."
                    (win32:post-message hwnd win32:+wm-lbuttonup+ 0 at))))
              (composing (text)
                "Compose TEXT, and wait until the field shows it."
-               (let ((before (first (caret-rect context))))
-                 (compose hwnd text)
-                 (and (wait-for (lambda () (> (first (caret-rect context)) (+ before 5))) 3)
-                      (progn (host:wait-for-idle host) t))))
+               (compose hwnd text)
+               (and (wait-for (lambda () (> (composed-width host) 5)) 3)
+                    (progn (host:wait-for-idle host) t)))
              (settle ()
                (sleep 0.3)
                (host:wait-for-idle host)))
@@ -926,11 +937,14 @@ how the input method is made to stop."
           (let ((before (caret-rect context))
                 (scale (window:window-scale window)))
             (compose hwnd (coerce (list japanese (code-char #x307b) (code-char #x3093)) 'string))
-            (check "what is being composed is shown in the field, the caret after it, and is not its text yet"
-                   (and (wait-for (lambda () (> (first (caret-rect context)) (+ (first before) 10))) 3)
+            (check "what is being composed is shown in the field, underlined, and is not its text yet"
+                   (and (wait-for (lambda () (> (composed-width host) 10)) 3)
                         (string= *field-text* ""))
-                   (format nil "~a to ~a, ~s" before (caret-rect context) *field-text*))
+                   (format nil "~a under it, ~s" (composed-width host) *field-text*))
             (host:wait-for-idle host)
+            (check "the input method is told of the start of what is composed, as a Windows field tells it"
+                   (= (first (caret-rect context)) (first before))
+                   (format nil "~a, ~a before composing" (caret-rect context) before))
             (destructuring-bind (x y width height) (caret-rect context)
               (let ((left (round (* x scale))) (top (round (* y scale)))
                     (right (round (* (+ x (max width 1)) scale))) (bottom (round (* (+ y height) scale))))
@@ -953,11 +967,13 @@ how the input method is made to stop."
                      (loop :repeat 3
                            :do (compose hwnd (string (code-char #x304b)))
                                (wait-for (lambda () (and (equal (composition-text hwnd) (string (code-char #x304b)))
-                                                         (> (first (caret-rect context)) (+ (first committed) 5))))
+                                                         (> (composed-width host) 5)))
                                          3)
                                (host:wait-for-idle host)
                                (compose hwnd "")
-                               (let ((dropped (wait-for (lambda () (equal (caret-rect context) committed)) 3)))
+                               (let ((dropped (wait-for (lambda () (and (zerop (composed-width host))
+                                                                        (equal (caret-rect context) committed)))
+                                                        3)))
                                  (push (list *field-text* (caret-rect context)) tries)
                                  (when (and dropped (string= *field-text* before))
                                    (return t))

@@ -122,6 +122,9 @@ before the widget.
   the field it was typed into, as native fields do. That field dropped it, and the input method
   carried on with it in the new one. A press elsewhere in the same field also commits it where it
   was, instead of carrying it to the caret.
+- On macOS and Windows, the input method's list of suggestions now stays under the start of what is
+  being typed, or of the clause being converted, as in native fields. It moved right with each
+  letter. On Linux it follows the caret, as it does in GTK's own fields.
 
 #### Machine interface
 

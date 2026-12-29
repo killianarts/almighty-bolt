@@ -56,9 +56,13 @@ committed text is the app's: the value the field returns, and what VoiceOver and
 the machine interface read.
 Committed text is undone as one edit. The caret blinks, and shows for as long
 as it moves or the text changes; between the two halves of a blink the window is idle. A replay script records them as its
-`:text` and `:composition` events. On Windows the input method's candidates open
-under the caret, and it is the window's only while something takes text, so an
-input method that is on never takes a key meant for a button or a shortcut.
+`:text` and `:composition` events. While something is composed, the input
+method's candidates open where the platform's own fields have them: on a Mac and
+on Windows under the start of what is composed, or of the clause being
+converted, so they stay put as more is typed, and on Linux at the caret, as in
+GTK's. On Windows the input method is the window's only while something takes
+text, so an input method that is on never takes a key meant for a button or a
+shortcut.
 
 Every widget that draws text takes `:font`: `label`, `paragraph`, `button`,
 `text-field`, `text-area`, `code-view`, `combo-box`, `checkbox`, `switch`,

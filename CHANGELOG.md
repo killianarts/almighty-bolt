@@ -46,6 +46,8 @@ are not listed.
   frame ([notes](docs/releases/dev.md#input)).
 - A composition from the input method no longer follows the keyboard from one text widget into
   another. The text widget it was typed into keeps it, as native fields do ([notes](docs/releases/dev.md#input)).
+- On macOS and Windows, the input method's suggestions no longer move right as more is typed: they
+  stay under the start of what is composed ([notes](docs/releases/dev.md#input)).
 
 ### Security
 

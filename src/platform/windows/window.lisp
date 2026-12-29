@@ -279,7 +279,7 @@ key. Control characters (Backspace, Return, Control-A's U+0001) are keys, not te
                                                           :text (string (code-char code)))))))))
 
 (defun place-candidates (window)
-  "Have the input method put its candidates by the caret, if the app takes text."
+  "Have the input method put its candidates where the app says the caret is, if it takes text."
   (multiple-value-bind (active x y width height) (funcall (window-text-input window))
     (when active
       (let ((scale (window-scale window)))
