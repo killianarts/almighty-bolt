@@ -1,79 +1,48 @@
-# almighty-bolt X.Y release notes
+# almighty-bolt 0.7 release notes
 
-*Month D, YYYY* (or *Under development*)
+*Under development*
 
-Welcome to almighty-bolt X.Y! One paragraph on the theme of the release, then
-links to the major sections: [what's new](#whats-new-in-xy),
-[backwards incompatible changes](#backwards-incompatible-changes-in-xy),
-[deprecations](#features-deprecated-in-xy).
-
-See [Upgrading to X.Y](../upgrading.md) if you are moving from X.(Y-1).
+Welcome to almighty-bolt 0.7! An app can now be bundled into something a person installs.
 
 <!-- highlights:start -->
 ## Highlights
 
-- Area: one line a user would care about.
-- Area: one line a user would care about.
+- Bundling: describe an app once, in a `bundle.sexp`, and build a signed macOS `.app` in a `.dmg`.
 <!-- highlights:end -->
 
 ## Platform and compatibility
 
-- Supported OSes and GPU APIs.
-- Supported SBCL (and Coalton) versions.
+- As in [0.6](0.6.md). Bundling is for macOS only so far.
 
-## What's new in X.Y
+## What's new in 0.7
 
-### Major feature name
+### Bundling an app
 
-What it lets you do, in a sentence or two, and the problem it replaces.
+`make bundle` turns an app's ASDF system into a macOS app: SBCL's runtime, a core with the app
+loaded, its icon and its files, signed with the hardened runtime, in a disk image. With a Developer
+ID certificate and notary credentials named, it is notarized too.
 
-```lisp
-(example)
+```bash
+make bundle APP=path/to/bundle.sexp TARGET=macos
 ```
 
-What the example does or returns. List the new options if there are several.
-Links to reference documentation: [`symbol`](../reference/page.md#symbol).
+A bundled app has no REPL, debugger or hot reload, and writes what goes wrong to
+`~/Library/Logs/<name>/app.log`. See [Bundling](../bundling.md).
 
-### Minor features
+### The app's own files
 
-#### Windowing
-
-- [`symbol`](../reference/page.md#symbol) now does X.
-
-#### Rendering
-
-#### Text
-
-#### Layout
-
-#### Input
-
-#### Machine interface
-
-## Backwards incompatible changes in X.Y
-
-### Area
-
-Before:
+`bolt:resource` names a file the app carries, the same while it is developed and once it is bundled:
 
 ```lisp
-(old-code)
+(bolt:resources-from)
+
+(bolt:load-image (bolt:resource "assets/logo@2x.png"))
 ```
 
-After:
+A file that is not there signals `bolt:missing-resource`.
 
-```lisp
-(new-code)
-```
+### The app's name and identifier
 
-What to do, and why the change was made.
-
-## Features deprecated in X.Y
-
-- `old-symbol` is deprecated. Use [`new-symbol`](../reference/page.md#new-symbol)
-  instead. It will be removed in X.(Y+2).
-
-## Features removed in X.Y
-
-These features have reached the end of their deprecation cycle. See the
-[X.(Y-2) release notes](X.(Y-2).md) for how to migrate.
+`bolt:app-name` and `bolt:app-id` say who the app is. On macOS the application menu has About, Hide
+and Quit items that name it, on Linux its windows carry the identifier as their `app_id`, and on
+Windows it is the window's AppUserModelID and the program's own icon is the window's.

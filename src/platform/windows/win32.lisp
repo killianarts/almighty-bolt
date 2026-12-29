@@ -289,6 +289,12 @@ pointer)."
                                       :pointer (cffi:make-pointer 32512) ; IDC_ARROW
                                       :pointer))
 
+(defun app-icon ()
+  "The icon the program's own file holds as resource 1, where a bundled app has its icon, or a null
+pointer, which leaves Windows to show its plain one."
+  (cffi:foreign-funcall "LoadIconW" :pointer (module-handle) :pointer (cffi:make-pointer 1)
+                                    :pointer))
+
 (defun register-class (name wndproc &key (cursor (arrow-cursor)))
   "Register a window class called NAME whose window procedure is the callback pointer WNDPROC.
 Registering a name that is registered already (on a reload) is not an error."
@@ -301,7 +307,7 @@ Registering a name that is registered already (on a reload) is not an error."
             (cffi:foreign-slot-value class '(:struct wndclassexw) 'class-extra) 0
             (cffi:foreign-slot-value class '(:struct wndclassexw) 'window-extra) 0
             (cffi:foreign-slot-value class '(:struct wndclassexw) 'instance) (module-handle)
-            (cffi:foreign-slot-value class '(:struct wndclassexw) 'icon) (cffi:null-pointer)
+            (cffi:foreign-slot-value class '(:struct wndclassexw) 'icon) (app-icon)
             (cffi:foreign-slot-value class '(:struct wndclassexw) 'cursor) cursor
             (cffi:foreign-slot-value class '(:struct wndclassexw) 'background) (cffi:null-pointer)
             (cffi:foreign-slot-value class '(:struct wndclassexw) 'menu-name) (cffi:null-pointer)

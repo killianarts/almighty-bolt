@@ -20,6 +20,8 @@
   :components ((:file "compat")
                (:file "clock")
                (:file "ring")
+               (:file "identity")
+               (:file "resources")
                (:file "event")
                (:file "stats")
                (:file "trace")
@@ -226,6 +228,24 @@
   :pathname "src/machine"
   :components ((:file "mcp")))
 
+(defsystem "almighty-bolt/release"
+  :description "How a delivered desktop app is saved and started; in the app's core"
+  :depends-on ("almighty-bolt")
+  :pathname "src/release"
+  :components ((:file "release")))
+
+(defsystem "almighty-bolt/bundle"
+  :description "The bundler: an app described by a bundle.sexp made into each system's deliverable (scripts/bundle.lisp)"
+  :depends-on ("almighty-bolt")
+  :pathname "src/bundle"
+  :serial t
+  :components ((:file "manifest")
+               (:file "files")
+               (:file "core")
+               (:file "icons")
+               (:file "macos")
+               (:file "cli")))
+
 (defsystem "almighty-bolt/mobile"
   :description "The layer between the library and a phone's native shell (native/include/bolt_mobile.h)"
   :depends-on ("almighty-bolt")
@@ -278,13 +298,15 @@
   ;; cl-unicode) generates its source files with it on first load, and vend
   ;; only finds it if some system names it.
   :depends-on ("almighty-bolt" "almighty-bolt/test-support" "almighty-bolt-almighty" "almighty-bolt-examples"
-               "almighty-bolt/mobile-test-apps" "lisp-unit2" "flexi-streams" (:feature :sbcl "sb-introspect"))
+               "almighty-bolt/mobile-test-apps" (:feature :sbcl "almighty-bolt/bundle")
+               "lisp-unit2" "flexi-streams" (:feature :sbcl "sb-introspect"))
   :components ((:module "t"
                 :serial t
                 :components
                 ((:file "app")
                  (:file "mobile")
                  (:file "mobile-abi")
+                 (:file "bundle" :if-feature :sbcl)
                  (:module "ui"
                   :serial t
                   :components
@@ -322,6 +344,7 @@
                                                       :almighty-bolt/t/mobile
                                                       :almighty-bolt/t/mobile-abi
                                                       :almighty-bolt/t/ui/widgets
+                                                      #+sbcl :almighty-bolt/t/bundle
                                                        #+(and darwin sbcl) :almighty-bolt/t/platform/macos/objc
                                                        #+(and darwin sbcl) :almighty-bolt/t/platform/macos/image
                                                        #+(and darwin sbcl) :almighty-bolt/t/platform/macos/text-input

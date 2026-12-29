@@ -206,6 +206,16 @@
   (:import-from #:almighty-bolt/host
                 #:load-font-file
                 #:load-image)
+  (:import-from #:almighty-bolt/identity
+                #:app-name
+                #:app-id)
+  (:import-from #:almighty-bolt/resources
+                #:resource
+                #:resource-directory
+                #:resources-from
+                #:missing-resource
+                #:missing-resource-path
+                #:missing-resource-directory)
   (:import-from #:almighty-bolt/image
                 #:image-too-large
                 #:image-too-large-width
@@ -345,6 +355,9 @@
            #:define-view #:view #:define-widget-entry
            #:column #:row #:stack #:padding #:sized #:panel #:center #:stage #:scroll #:lazy-list
            #:typeface #:+font-roles+ #:load-font-file
+           #:app-name #:app-id
+           #:resource #:resource-directory #:resources-from
+           #:missing-resource #:missing-resource-path #:missing-resource-directory
            #:image #:image-p #:make-image #:load-image #:image-width #:image-height
            #:image-pixel-width #:image-pixel-height #:image-scale
            #:nine-slice #:nine-slice-p #:make-nine-slice #:push-nine-slice #:context-push-nine-slice

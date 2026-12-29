@@ -14,6 +14,10 @@ are not listed.
 
 ### Added
 
+- Bundling: `make bundle` builds an app described by a `bundle.sexp` into a signed macOS `.app` in a `.dmg` ([docs](docs/bundling.md)).
+- `bolt:resource` and `bolt:resources-from` name the files an app carries, developed or bundled ([notes](docs/releases/dev.md#the-apps-own-files)).
+- `bolt:app-name` and `bolt:app-id` say who an app is, to the menu bar and the window list ([notes](docs/releases/dev.md#the-apps-name-and-identifier)).
+
 ### Changed
 
 ### Deprecated

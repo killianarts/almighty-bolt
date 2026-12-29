@@ -1,7 +1,8 @@
 (defpackage #:almighty-bolt/platform/macos/app
   (:use #:cl)
   (:local-nicknames (#:objc #:almighty-bolt/platform/macos/objc)
-                    (#:main-queue #:almighty-bolt/platform/macos/main-queue))
+                    (#:main-queue #:almighty-bolt/platform/macos/main-queue)
+                    (#:identity #:almighty-bolt/identity))
   (:export #:run-application
            #:quit-application
            #:stop-application
@@ -147,20 +148,41 @@ frame of the key window."
                       (loop :for (title items) :on list :by #'cddr
                             :collect (apply #'make-menu title (mapcar #'app-menu-item items))))))))
 
+(defun bundle-name ()
+  "The CFBundleName of the bundle the program runs from, or NIL if it runs from none."
+  (let* ((bundle (objc:msg-send :id (objc:objc-class "NSBundle") "mainBundle"))
+         (key (objc:ns-string "CFBundleName"))
+         (value (objc:msg-send :id bundle "objectForInfoDictionaryKey:" (:id key))))
+    (objc:release key)
+    (and (plusp value) (objc:lisp-string value))))
+
+(defun application-name ()
+  "What the application's menu calls the app: what it was given (ALMIGHTY-BOLT:APP-NAME), or its
+bundle's name, or NIL for a program that is neither."
+  (or (identity:app-name) (bundle-name)))
+
+(defun application-menu (name)
+  "The application's menu. With a NAME it is as a Mac app's: About, Hide and Quit name the app."
+  (flet ((titled (verb)
+           (if name (format nil "~a ~a" verb name) verb)))
+    (apply #'make-menu "Application"
+           (append (when name
+                     (list (menu-item (titled "About") "orderFrontStandardAboutPanel:" "" 0)
+                           :separator))
+                   (list (menu-item (titled "Hide") "hide:" "h")
+                         (menu-item "Hide Others" "hideOtherApplications:" "h"
+                                    (logior +command-key+ +option-key+))
+                         (menu-item "Show All" "unhideAllApplications:" "" 0)
+                         :separator
+                         (menu-item (titled "Quit") "terminate:" "q"))))))
+
 (defun install-menu (app &optional own)
   "The main menu every Mac app has: the application's menu (hiding it and the others, and Quit),
 the app's OWN menus (NSMenu objects), Edit (undo, redo, cut, copy, paste, delete and select all, which
 reach the app as their keys do) and Window (minimize, zoom and close). When the application does not end the process, Quit closes
 the windows instead: it may not take the Lisp that a person is working in with it."
   (let ((menu-bar (objc:msg-send :id (objc:msg-send :id (objc:objc-class "NSMenu") "alloc") "init")))
-    (add-menu menu-bar
-              (make-menu "Application"
-                         (menu-item "Hide" "hide:" "h")
-                         (menu-item "Hide Others" "hideOtherApplications:" "h"
-                                    (logior +command-key+ +option-key+))
-                         (menu-item "Show All" "unhideAllApplications:" "" 0)
-                         :separator
-                         (menu-item "Quit" "terminate:" "q")))
+    (add-menu menu-bar (application-menu (application-name)))
     (dolist (menu own)
       (add-menu menu-bar menu))
     (add-menu menu-bar

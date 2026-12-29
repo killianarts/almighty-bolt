@@ -40,7 +40,8 @@
                                   *complaints*)))))
   (let ((*compile-verbose* nil) (*compile-print* nil) (*load-verbose* nil)
         (*standard-output* (make-broadcast-stream)))
-    (dolist (name '("almighty-bolt" "almighty-bolt/mcp" "almighty-bolt/tests" "almighty-bolt-examples"
+    (dolist (name '("almighty-bolt" "almighty-bolt/mcp" "almighty-bolt/release" "almighty-bolt/bundle"
+                    "almighty-bolt/tests" "almighty-bolt-examples" "almighty-bolt-bundle-sample"
                     "almighty-bolt-7guis/launcher" "almighty-bolt-7guis/acceptance"
                     "almighty-bolt-stress/acceptance" "almighty-bolt-bench"))
       (asdf:load-system name))))

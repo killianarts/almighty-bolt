@@ -1,0 +1,243 @@
+(defpackage #:almighty-bolt/t/bundle
+  (:use #:cl #:lisp-unit2)
+  (:local-nicknames (#:bolt #:almighty-bolt)
+                    (#:manifest #:almighty-bolt/bundle/manifest)
+                    (#:files #:almighty-bolt/bundle/files)
+                    (#:core #:almighty-bolt/bundle/core)
+                    (#:icons #:almighty-bolt/bundle/icons)
+                    (#:cli #:almighty-bolt/bundle/cli)
+                    (#:resources #:almighty-bolt/resources)))
+
+(in-package #:almighty-bolt/t/bundle)
+
+;;; The bundler and what it builds on, from outside: the command line on files in a directory of
+;;; their own, an app's resources looked up as the app looks them up, and the icon files read back.
+;;; The bundles themselves are opened by make bundle-smoke, which needs a logged-in Mac.
+
+(defun temporary-directory ()
+  (let ((directory (files:under (uiop:temporary-directory)
+                                (format nil "bolt-bundle-test-~36r" (random (expt 36 8))))))
+    (ensure-directories-exist directory)
+    directory))
+
+(defmacro with-directory ((variable) &body body)
+  `(let ((,variable (temporary-directory)))
+     (unwind-protect (progn ,@body)
+       (uiop:delete-directory-tree ,variable :validate t :if-does-not-exist :ignore))))
+
+(defun sample (name)
+  (asdf:system-relative-pathname "almighty-bolt" (format nil "examples/bundle/~a" name)))
+
+(defun command (&rest arguments)
+  "What the command line says and exits with, given ARGUMENTS."
+  (let* ((output (make-string-output-stream))
+         (status (let ((*standard-output* output)
+                       (*error-output* output))
+                   (cli:main arguments))))
+    (values status (get-output-stream-string output))))
+
+(defparameter *every-key*
+  "(:bolt-bundle 1
+ :name \"Notes & Things\"
+ :id \"org.example.notes\"
+ :version \"2.1\"
+ :build 7
+ :description \"Says \\\"hello\\\" and \\\\ more\"
+ :publisher \"Example\"
+ :copyright \"2026 Example\"
+ :system \"notes\"
+ :entry \"notes/app:make-notes\"
+ :window (:width 640
+          :height 480)
+ :heap 2048
+ :source-directories (\"../shared/\")
+ :icon \"icon.png\"
+ :icon-background \"#102030\"
+ :assets (\"assets/\" \"help.txt\")
+ :url-schemes (\"notes\")
+ :file-types ((:extension \"note\"
+               :name \"Note\"
+               :mime \"application/x-note\")
+              (:extension \"nb\"
+               :name \"Notebook\"))
+ :macos (:minimum-system-version \"13.0\"
+         :category \"public.app-category.productivity\"
+         :entitlements (\"com.apple.security.device.camera\")
+         :usage-descriptions ((\"NSCameraUsageDescription\" \"To scan notes.\"))
+         :info ((\"NSSupportsAutomaticTermination\" \"NO\")))
+ :windows (:publisher \"CN=Example\")
+ :linux (:summary \"Take notes\"
+         :categories (\"Office\" \"Utility\")
+         :developer-name \"Example\"
+         :metadata-license \"CC0-1.0\"
+         :project-license \"MIT\"
+         :homepage \"https://example.org/\"
+         :runtime-version \"24.08\"
+         :finish-args (\"--socket=wayland\" \"--device=dri\"))
+ :ios (:minimum-version \"15.0\"
+       :usage-descriptions ((\"NSPhotoLibraryUsageDescription\" \"To add pictures.\"))
+       :encryption nil
+       :team-id \"ABCDE12345\")
+ :android (:min-sdk 31
+           :target-sdk 36
+           :permissions (\"android.permission.INTERNET\")))
+")
+
+(define-test the-sample-manifest-is-as-the-writer-writes-it ()
+  (assert-equal (files:read-text (sample "bundle.sexp"))
+                (manifest:manifest-string (manifest:read-manifest (sample "bundle.sexp")))))
+
+(define-test a-manifest-with-every-key-is-written-back-as-it-was ()
+  (assert-equal *every-key* (manifest:manifest-string (manifest:parse-manifest *every-key*))))
+
+(define-test format-puts-a-manifest-in-order ()
+  (with-directory (directory)
+    (let ((file (files:file-in directory "bundle.sexp")))
+      (files:write-text file "; a note
+(:entry \"a:b\" :system \"a\" :version \"1\" :id \"org.example.a\" :name \"A\" :bolt-bundle 1)")
+      (assert-eql 0 (command "format" (files:native file)))
+      (assert-equal "(:bolt-bundle 1
+ :name \"A\"
+ :id \"org.example.a\"
+ :version \"1\"
+ :system \"a\"
+ :entry \"a:b\")
+"
+                    (files:read-text file)))))
+
+(define-test a-wrong-manifest-says-every-thing-that-is-wrong ()
+  (with-directory (directory)
+    (let ((file (files:file-in directory "bundle.sexp")))
+      (files:write-text file "(:bolt-bundle 2 :name \"a/b\" :id \"nodots\" :version \"1.x\"
+ :entry \"nocolon\" :assets (\"../secret\") :colour 3)")
+      (multiple-value-bind (status said) (command "check" (files:native file))
+        (assert-eql 1 status)
+        (dolist (part '(":bolt-bundle has to be 1" ":name has to be" ":id has to be"
+                        ":version has to be" ":system is missing" ":entry has to be"
+                        ":assets has to be" ":colour is not a key"))
+          (assert-true (search part said) part))))))
+
+(define-test reading-a-manifest-runs-nothing ()
+  ;; Each would be a whole manifest if its odd part were read, so only refusing that part fails it.
+  (let ((probe (intern "PROBE-RAN" :almighty-bolt/t/bundle))
+        (rest ":id \"org.example.a\" :version \"1\" :system \"a\" :entry \"a:b\""))
+    (makunbound probe)
+    (dolist (form (list (format nil "(:bolt-bundle 1 :name #.(common-lisp:setf ~
+                                     almighty-bolt/t/bundle::probe-ran \"x\") ~a)" rest)
+                        (format nil "(:bolt-bundle #x1 :name \"a\" ~a)" rest)
+                        (format nil "(:bolt-bundle 1 :name \"a\" :assets '() ~a)" rest)
+                        (format nil "(:bolt-bundle 1 :name \"a\" ~a) (:more)" rest)))
+      (assert-error 'manifest:manifest-error (manifest:parse-manifest form)))
+    (assert-false (boundp probe))))
+
+(define-test resources-are-found-under-the-apps-directory ()
+  (with-directory (directory)
+    (files:write-text (files:file-in directory "assets/a.b.txt") "here")
+    (let ((before (bolt:resource-directory)))
+      (unwind-protect
+           (progn
+             (setf (bolt:resource-directory) (files:native directory))
+             (assert-equal "here" (files:read-text (bolt:resource "assets/a.b.txt")))
+             (assert-equal "a.b" (pathname-name (bolt:resource "assets/a.b.txt")))
+             (assert-error 'bolt:missing-resource (bolt:resource "assets/none.txt"))
+             ;; A file that is there, and outside the app: the name is refused, not looked for.
+             (files:write-text (files:file-in directory "outside.txt") "secret")
+             (setf (bolt:resource-directory) (files:native (files:under directory "assets")))
+             (dolist (name (list "../outside.txt" (files:native (files:file-in directory "outside.txt"))
+                                 "a\\b" ""))
+               (assert-error 'simple-error (bolt:resource name)))
+             (setf (bolt:resource-directory) (files:native directory))
+             ;; A delivered app's files are where its bundle put them, whatever its sources say.
+             (with-directory (bundle)
+               (files:write-text (files:file-in bundle "assets/a.b.txt") "bundled")
+               (unwind-protect
+                    (progn
+                      (resources:set-release-resource-directory (files:native bundle))
+                      (setf (bolt:resource-directory) (files:native directory))
+                      (assert-equal "bundled" (files:read-text (bolt:resource "assets/a.b.txt"))))
+                 (resources:set-release-resource-directory nil))))
+        (setf (bolt:resource-directory) before)))))
+
+(define-test resources-from-is-the-directory-of-the-source-file ()
+  (with-directory (directory)
+    (let ((source (files:file-in directory "app.lisp"))
+          (before (bolt:resource-directory)))
+      (files:write-text (files:file-in directory "data.txt") "beside")
+      (files:write-text source "(almighty-bolt:resources-from)")
+      (unwind-protect
+           (let ((fasl (compile-file source :output-file (files:file-in directory "app.fasl"))))
+             (setf (bolt:resource-directory) nil)
+             (assert-error 'bolt:missing-resource (bolt:resource "data.txt"))
+             (load fasl)
+             (assert-equal "beside" (files:read-text (bolt:resource "data.txt"))))
+        (setf (bolt:resource-directory) before)))))
+
+(define-test the-assets-keep-their-places ()
+  (with-directory (directory)
+    (files:write-text (files:file-in directory "app/assets/deep/one.txt") "1")
+    (files:write-text (files:file-in directory "app/help.txt") "2")
+    (let* ((manifest (manifest:parse-manifest
+                      "(:bolt-bundle 1 :name \"A\" :id \"org.example.a\" :version \"1\" :system \"a\"
+                        :entry \"a:b\" :assets (\"assets\" \"help.txt\"))"
+                      (files:file-in directory "app/bundle.sexp")))
+           (to (files:under directory "out")))
+      (assert-equal '("assets/deep/one.txt" "help.txt") (files:copy-assets manifest to))
+      (assert-equal "1" (files:read-text (files:file-in to "assets/deep/one.txt")))
+      (assert-equal "2" (files:read-text (files:file-in to "help.txt"))))))
+
+(define-test what-an-app-depends-on-is-found ()
+  (let ((asdf:*central-registry* asdf:*central-registry*))
+    (let ((names (loop :for (nil . systems) :in (core:dependency-directories
+                                                 '("almighty-bolt-bundle-sample"))
+                       :append systems)))
+      (dolist (name '("almighty-bolt-bundle-sample" "almighty-bolt" "almighty-bolt-almighty" "cffi"
+                      "alexandria" "babel"))
+        (assert-true (member name names :test #'string=) name)))))
+
+(defun u (octets start count)
+  "The little-endian number of COUNT bytes at START of OCTETS."
+  (loop :for i :below count :sum (ash (aref octets (+ start i)) (* 8 i))))
+
+(defun file-octets (path)
+  (with-open-file (stream path :element-type '(unsigned-byte 8))
+    (let ((octets (make-array (file-length stream) :element-type '(unsigned-byte 8))))
+      (read-sequence octets stream)
+      octets)))
+
+(define-test an-ico-holds-a-picture-of-each-size ()
+  (with-directory (directory)
+    (let ((master (icons:load-master (sample "icon.png")))
+          (ico (files:file-in directory "a.ico")))
+      (icons:write-ico master ico '(16 256))
+      (let ((octets (file-octets ico)))
+        (assert-eql 1 (u octets 2 2))
+        (assert-eql 2 (u octets 4 2))
+        (loop :for entry :from 0 :below 2
+              :for size :in '(16 256)
+              :for at := (+ 6 (* 16 entry))
+              :for length := (u octets (+ at 8) 4)
+              :for offset := (u octets (+ at 12) 4)
+              :do (assert-eql (mod size 256) (aref octets at))
+                  (assert-equalp #(137 80 78 71) (subseq octets offset (+ offset 4)))
+                  ;; The PNG says its own width, big end first.
+                  (assert-eql size (+ (ash (aref octets (+ offset 18)) 8)
+                                      (aref octets (+ offset 19))))
+                  (assert-true (<= (+ offset length) (length octets))))))))
+
+(define-test an-icon-is-scaled-trimmed-and-given-a-background ()
+  (let ((master (icons:load-master (sample "icon.png"))))
+    (flet ((pixel (pixels size x y)
+             (coerce (subseq pixels (* 4 (+ x (* y size))) (* 4 (+ x (* y size) 1))) 'list)))
+      (let ((plain (icons:render master 64)))
+        ;; The corner is outside the rounded square and the middle is on the bolt.
+        (assert-equal '(0 0 0 0) (pixel plain 64 0 0))
+        (assert-equal '(255 214 64 255) (pixel plain 64 31 31)))
+      ;; Trimmed, the square reaches the edges; the background fills what it rounded off.
+      (let ((trimmed (icons:render master 64 :trim t)))
+        (assert-eql 255 (fourth (pixel trimmed 64 32 1))))
+      (let ((backed (icons:render master 64 :trim t :background '(10 20 30))))
+        (assert-equal '(10 20 30 255) (pixel backed 64 0 0)))
+      ;; Drawn smaller than its canvas, it is in the middle of it.
+      (let ((inset (icons:render master 64 :content 32 :trim t)))
+        (assert-equal '(0 0 0 0) (pixel inset 64 15 32))
+        (assert-eql 255 (fourth (pixel inset 64 17 32)))))))

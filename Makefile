@@ -1,4 +1,4 @@
-.PHONY: deps third-party test test-ecl test-mobile ios test-ios bench-portable compile-clean mutate bench-null image bench-run bench-overhead bench-app bench-compile bench-report snapshots replay 7guis 7guis-smoke 7guis-repl-smoke 7guis-hot-smoke examples-smoke windows-smoke accessibility-smoke smoke clean
+.PHONY: deps third-party test test-ecl test-mobile ios test-ios bench-portable compile-clean mutate bench-null image bench-run bench-overhead bench-app bench-compile bench-report snapshots replay 7guis 7guis-smoke 7guis-repl-smoke 7guis-hot-smoke examples-smoke windows-smoke accessibility-smoke bundle bundle-smoke smoke clean
 
 # ASDF looks only in this tree (project and vendored/), never in ~/common-lisp/.
 SBCL = sbcl --noinform --non-interactive --no-sysinit --no-userinit
@@ -63,6 +63,7 @@ smoke:
 	$(MAKE) examples-smoke
 	$(MAKE) windows-smoke
 	$(MAKE) accessibility-smoke
+	$(MAKE) bundle-smoke
 
 # The null app in a window: the library's own cost. Run it from a terminal of your
 # own and leave the window alone while it runs.
@@ -208,6 +209,18 @@ accessibility-smoke:
 	$(SBCL_APP) $(REGISTRY) --load examples/accessibility-smoke.lisp > $$out 2>&1; \
 	grep -v -e '^;' -e '^$$' $$out; \
 	grep -q -e "The accessibility check passed" -e "The accessibility check was skipped" $$out && ! grep -q "FAIL" $$out; status=$$?; rm -f $$out; exit $$status
+
+# An app described by a bundle.sexp, made into a system's deliverable (docs/bundling.md):
+#   make bundle APP=path/to/bundle.sexp TARGET=macos
+APP = examples/bundle/bundle.sexp
+TARGET = macos
+bundle:
+	sbcl --script scripts/bundle.lisp $(TARGET) $(APP)
+
+# The sample app bundled for macOS and started away from this checkout (examples/bundle/smoke.lisp).
+# BOLT_SBCL says which SBCL goes in it.
+bundle-smoke:
+	$(SBCL_APP) $(REGISTRY) --load examples/bundle/smoke.lisp
 
 clean:
 	find . -name '*.fasl' -not -path './vendored/*' -delete

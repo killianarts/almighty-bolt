@@ -4,7 +4,8 @@
                     (#:menu #:almighty-bolt/platform/windows/menu)
                     (#:ime #:almighty-bolt/platform/windows/ime)
                     (#:clock #:almighty-bolt/clock)
-                    (#:event #:almighty-bolt/event))
+                    (#:event #:almighty-bolt/event)
+                    (#:identity #:almighty-bolt/identity))
   (:export #:window
            #:make-window
            #:window-hwnd
@@ -26,6 +27,8 @@
 (cffi:use-foreign-library advapi32)
 (cffi:define-foreign-library dwmapi (:windows "dwmapi.dll"))
 (cffi:use-foreign-library dwmapi)
+(cffi:define-foreign-library shell32 (:windows "shell32.dll"))
+(cffi:use-foreign-library shell32)
 
 ;;; A Win32 window, and its messages turned into the library's events. The window's size is asked
 ;;; for in points and kept in pixels, which are points times its scale: its screen's dots per inch
@@ -92,6 +95,17 @@
   "The window being made, which the messages Windows sends before CreateWindowExW returns are for.")
 
 (defvar *dpi-aware* nil "True once the process has asked to be given real pixels.")
+
+(defvar *told-app-id* nil "The app id the taskbar was told, if it was.")
+
+(defun tell-app-id ()
+  "Tell the taskbar which app this process is, if it has said (ALMIGHTY-BOLT:APP-ID), so that its
+windows are grouped with its pinned icon. It has to be said before the first window is made."
+  (let ((id (identity:app-id)))
+    (when (and id (not (equal id *told-app-id*)))
+      (win32:with-wide-string (wide id)
+        (cffi:foreign-funcall "SetCurrentProcessExplicitAppUserModelID" :pointer wide :int32))
+      (setf *told-app-id* id))))
 
 ;;; --- events ---
 
@@ -579,6 +593,7 @@ is when the window is made). Call on the windows' thread."
   (unless *dpi-aware*
     (win32:set-process-dpi-aware)
     (setf *dpi-aware* t))
+  (tell-app-id)
   (win32:register-class "AlmightyBoltWindow" (cffi:callback window-procedure))
   (let* ((window (%make-window :event-handler (or event-handler (constantly nil))
                                :on-paint (or on-paint (constantly nil))

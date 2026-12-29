@@ -1,0 +1,66 @@
+(defpackage #:almighty-bolt/bundle/cli
+  (:use #:cl)
+  (:local-nicknames (#:manifest #:almighty-bolt/bundle/manifest)
+                    (#:files #:almighty-bolt/bundle/files)
+                    (#:core #:almighty-bolt/bundle/core)
+                    (#:macos #:almighty-bolt/bundle/macos))
+  (:export #:main
+           #:run-command
+           #:load-manifest))
+
+(in-package #:almighty-bolt/bundle/cli)
+
+;;; The command line, which scripts/bundle.lisp gives its arguments to:
+;;;
+;;;   sbcl --script scripts/bundle.lisp COMMAND [path/to/bundle.sexp]
+;;;
+;;; make bundle APP=path/to/bundle.sexp TARGET=macos says the same.
+
+(defparameter *usage*
+  "usage: sbcl --script scripts/bundle.lisp COMMAND [bundle.sexp]
+
+  check     read bundle.sexp and say what is wrong with it
+  format    write bundle.sexp again, the way every writer of it does
+  macos     Name.app, signed, in a .dmg
+  build     the desktop app of this system
+
+The bundle.sexp is the one in the current directory unless another is named. docs/bundling.md says
+what goes in it and what each command needs.")
+
+(defun load-manifest (path)
+  "The manifest at PATH, with ASDF looking where its app's systems are."
+  (let ((manifest (manifest:read-manifest path)))
+    (asdf:initialize-source-registry (core:source-registry manifest))
+    manifest))
+
+(defun run-command (command path)
+  (cond ((string= command "check")
+         (let ((manifest (load-manifest path)))
+           (files:say "~a: ~a ~a (~a) is well formed."
+                      (files:native (manifest:manifest-file manifest))
+                      (manifest:value manifest :name) (manifest:value manifest :version)
+                      (manifest:value manifest :id))))
+        ((string= command "format")
+         (let ((manifest (manifest:read-manifest path)))
+           (manifest:write-manifest manifest (manifest:manifest-file manifest))
+           (files:say "Wrote ~a" (files:native (manifest:manifest-file manifest)))))
+        ((string= command "macos")
+         (macos:build (load-manifest path)))
+        ((string= command "build")
+         (run-command (cond ((uiop:os-macosx-p) "macos")
+                            (t (files:fail "There is no desktop bundle for ~a yet." (software-type))))
+                      path))
+        (t (files:fail "There is no command ~s.~%~a" command *usage*))))
+
+(defun main (arguments)
+  "Run the command ARGUMENTS name, and return the status to exit with."
+  (if (or (null arguments) (member (first arguments) '("help" "--help" "-h") :test #'string=))
+      (progn (files:say "~a" *usage*)
+             (if arguments 0 2))
+      (handler-case
+          (progn
+            (run-command (first arguments) (or (second arguments) "bundle.sexp"))
+            0)
+        ((or files:bundle-error manifest:manifest-error) (condition)
+          (format *error-output* "~&~a~%" condition)
+          1))))

@@ -7,7 +7,8 @@
                     (#:clipboard #:almighty-bolt/platform/linux/clipboard)
                     (#:ime #:almighty-bolt/platform/linux/ime)
                     (#:clock #:almighty-bolt/clock)
-                    (#:event #:almighty-bolt/event))
+                    (#:event #:almighty-bolt/event)
+                    (#:identity #:almighty-bolt/identity))
   (:export #:open-session
            #:close-session
            #:session
@@ -987,7 +988,8 @@ windows' thread; it dispatches no events."
         (let ((frame (decor-decorate (session-decor session) (wayland:proxy-pointer surface) *frame-interface*
                                      (cffi:make-pointer id))))
           (setf (window-frame window) frame)
-          (frame-set-app-id frame "almighty-bolt")
+          ;; The compositor finds the window's .desktop file, and so its icon, by this.
+          (frame-set-app-id frame (or (identity:app-id) "almighty-bolt"))
           (frame-set-title frame title))))
     window))
 
