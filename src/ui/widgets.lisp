@@ -445,7 +445,7 @@ and true if it was clicked this frame."
       (when (track-click ui key)
         (setf clicked t))
       (when (= (ui:ui-focus ui) key)
-        (dolist (event (copy-list (ui:ui-keys ui)))
+        (dolist (event (ui:plain-keys ui))
           (when (member (core:key-event-logical-key event) '(#\Space #\Return))
             (ui:consume-key ui event)
             (setf clicked t)))))
@@ -950,7 +950,7 @@ text nearest them and the character they are over."
               (modifiers (core:key-event-modifiers event)))
           (when (and (eq (core:key-event-kind event) :down)
                      (characterp character)
-                     (core:shortcut-modifiers-p modifiers))
+                     (eql modifiers core:+modifier-shortcut+))
             (cond ((char-equal character #\a)
                    (ui:consume-key ui event)
                    (setf (selection-state-state selection)
@@ -1143,7 +1143,7 @@ foreground colour."
       (when (track-click ui key)
         (setf clicked t))
       (when (= (ui:ui-focus ui) key)
-        (dolist (event (copy-list (ui:ui-keys ui)))
+        (dolist (event (ui:plain-keys ui))
           (when (member (core:key-event-logical-key event) '(#\Space #\Return))
             (ui:consume-key ui event)
             (setf clicked t)))))
@@ -1218,7 +1218,7 @@ MAXIMUM and STEP are integers, the returned value is an integer."
             (ui:consume-release ui)
             (setf (ui:ui-active ui) 0)))
         (when (= (ui:ui-focus ui) key)
-          (dolist (event (copy-list (ui:ui-keys ui)))
+          (dolist (event (ui:plain-keys ui))
             (let* ((k (core:key-event-logical-key event))
                    (delta (or step-d (/ range 20)))
                    (moved (cond ((or (eql k core:+key-left+) (eql k core:+key-down+)) (- new delta))
@@ -1313,7 +1313,7 @@ NIL. Returns the index (or key when :KEY is given) now and whether the person ch
                   (setf new i)
                   (return)))))))
       (when (= (ui:ui-focus ui) box-key)
-        (dolist (event (copy-list (ui:ui-keys ui)))
+        (dolist (event (ui:plain-keys ui))
           (let ((k (core:key-event-logical-key event))
                 (count (length labels)))
             (cond ((and (or (eql k core:+key-left+) (eql k core:+key-up+)) (plusp new))
@@ -1346,7 +1346,7 @@ NIL. Returns the index (or key when :KEY is given) now and whether the person ch
       (when (track-click ui key)
         (setf new (not new)))
       (when (= (ui:ui-focus ui) key)
-        (dolist (event (copy-list (ui:ui-keys ui)))
+        (dolist (event (ui:plain-keys ui))
           (when (eql (core:key-event-logical-key event) #\Space)
             (ui:consume-key ui event)
             (setf new (not new))))))
@@ -1478,7 +1478,7 @@ key when :KEY is given) now and whether the person changed it this frame."
               (setf (list-state-remainder state) (if (<= 0 top most) (- amount whole) 0f0)
                     (list-state-top state) (max 0 (min most top))))))
         (when (= (ui:ui-focus ui) box-key)
-          (dolist (event (copy-list (ui:ui-keys ui)))
+          (dolist (event (ui:plain-keys ui))
             (let ((k (core:key-event-logical-key event)))
               (cond ((eql k core:+key-down+)
                      (ui:consume-key ui event)
@@ -1658,7 +1658,8 @@ so that two editors side by side do not both undo.")
 MODIFIERS held: :shortcut, the platform's key of shortcuts (Command on macOS, Control on Windows and
 Linux), and :shift, :option (Alt), :control and :command (the Windows key elsewhere). The key is taken,
 so nothing described after this sees it. A widget described before it that has the keyboard takes the
-keys it uses first (a text field takes the shortcut key with A, C, V, X and Z). The menu bar's keys
+keys it uses first: one held with nothing or with Shift, and in text the keys that edit it (a text
+field takes the shortcut key with A, C, V, X and Z). The menu bar's keys
 (Command-H, -M, -Q and -W) never reach the app, and neither do Tab and Shift-Tab, which move the
 keyboard; Tab with Option (Alt), Control or Command held is a key like any other. In a pane of a
 dock, it is heard only while the pane is the active one: the one last pressed in, or that has the

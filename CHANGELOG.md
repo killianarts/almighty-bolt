@@ -20,6 +20,8 @@ are not listed.
 
 ### Changed
 
+- A widget with the keyboard leaves a key held with Command, Control or Option (Alt) to the app, so `shortcut` hears it, and text takes its editing keys with just their own modifiers ([notes](docs/releases/dev.md#keys-held-with-command-control-or-option)).
+
 ### Deprecated
 
 ### Removed

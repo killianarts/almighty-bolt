@@ -100,7 +100,7 @@ when there is again."
             (ui:consume-release ui)
             (setf (ui:ui-active ui) 0)))
         (when (= (ui:ui-focus ui) key)
-          (dolist (event (copy-list (ui:ui-keys ui)))
+          (dolist (event (ui:plain-keys ui))
             (let* ((k (core:key-event-logical-key event))
                    (step (cond ((eql k (if horizontal core:+key-left+ core:+key-up+)) (- +divider-step+))
                                ((eql k (if horizontal core:+key-right+ core:+key-down+)) +divider-step+))))

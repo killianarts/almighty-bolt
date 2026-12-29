@@ -127,6 +127,7 @@
            #:consume-release
            #:consume-secondary-press
            #:consume-key
+           #:plain-keys
            #:consume-wheel
            #:rect-of
            #:rect-contains-p
@@ -587,7 +588,7 @@ over nothing in particular is not, and everything that a widget could use is."
 (defun focus-key-p (event)
   "True if the key EVENT is one that moves the keyboard: Tab or Shift-Tab."
   (and (eql (core:key-event-logical-key event) #\Tab)
-       (zerop (logandc2 (core:key-event-modifiers event) core:+modifier-shift+))))
+       (core:plain-modifiers-p (core:key-event-modifiers event))))
 
 (defun begin-frame-input (ui)
   "Turn the events that have arrived into the input of this frame: where the pointer is, an
@@ -731,6 +732,13 @@ on it is held."
   (setf (ui-keys ui) (delete event (ui-keys ui) :test #'eq :count 1)
         (ui-consumed ui) t)
   event)
+
+(defun plain-keys (ui)
+  "The frame's keys that a widget may take, in a list of their own: those held with nothing, or with
+Shift (see CORE:PLAIN-MODIFIERS-P). The rest are left for the app's SHORTCUT."
+  (loop :for event :in (ui-keys ui)
+        :when (core:plain-modifiers-p (core:key-event-modifiers event))
+          :collect event))
 
 (defun consume-input (ui event)
   "Take EVENT, a text or composition event, from what was typed this frame."

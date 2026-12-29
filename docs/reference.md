@@ -273,8 +273,19 @@ are `:shift`, `:option` (`:alt`), `:control` and `:command` (`:super`, the
 Command key, which is the Windows key on Windows).
 The modifiers must be the ones held, no more; the key is a character or a
 `+key-...+` code. A widget described before it that has the keyboard takes the
-keys it uses first (a text field, the shortcut key with A, C, V, X and Z), and
-the menu bar's (Command-H, -M, -Q and -W; Windows has none of these) never reach the app.
+keys it uses first. The menu bar's (Command-H, -M, -Q and -W; Windows has none of
+these) never reach the app.
+
+A widget takes a key only as it is, or with Shift. With Command, Control or
+Option (Alt) held it is the app's: `(bolt:shortcut #\Return :shortcut)` is heard
+with the keyboard on a button, which it does not press, or in a field, which it
+does not submit. In text, the keys that edit keep their modifiers, and no others:
+the shortcut key with A, C, V, X and Z (with Shift as well only to redo), Option
+on a Mac or Control elsewhere with an arrow, Backspace or Delete, and Command
+with them on a Mac. Two more are the platforms' own: Alt-Down opens a dropdown or
+a combo box on Windows and Linux, and Option-Return puts a line in a text area on
+a Mac. A `canvas` with the keyboard is given every key.
+
 Tab and Shift-Tab move the keyboard and are not heard; Tab with Option (Alt), Control
 or Command held moves nothing and is a key like any other, so `(bolt:shortcut #\Tab
 :control)` hears it (where the system passes it on: Command-Tab on a Mac and Alt-Tab

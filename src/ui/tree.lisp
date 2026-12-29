@@ -146,7 +146,7 @@ its mark, its indent and the press that selects it."
       (dolist (root roots)
         (walk root nil 0)))
     (when (= (ui:ui-focus ui) tree-key)
-      (dolist (event (copy-list (ui:ui-keys ui)))
+      (dolist (event (ui:plain-keys ui))
         (let ((k (core:key-event-logical-key event)))
           (when (member k (list core:+key-up+ core:+key-down+ core:+key-left+ core:+key-right+ core:+key-home+ core:+key-end+))
             (ui:consume-key ui event)

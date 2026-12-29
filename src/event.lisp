@@ -22,6 +22,7 @@
            #:+modifier-secondary-press+
            #:shortcut-modifiers-p
            #:command-modifiers-p
+           #:plain-modifiers-p
            #:modifier-down-p
            #:pointer-event
            #:make-pointer-event
@@ -146,6 +147,12 @@ characters there), elsewhere Control, Alt or the Windows key (a key's character 
 arrives without them)."
   (modifier-down-p modifiers #+darwin (logior +modifier-super+ +modifier-control+)
                              #-darwin (logior +modifier-control+ +modifier-alt+ +modifier-super+)))
+
+(defun plain-modifiers-p (modifiers)
+  "True if MODIFIERS hold nothing, or Shift alone: a widget that has the keyboard may take a key so
+held. With Command, Control, Option (Alt) or the Windows key it is the app's, unless it is one that
+edits text on the platform."
+  (zerop (logandc2 modifiers +modifier-shift+)))
 
 (defstruct (event (:constructor nil))
   "Base of every event."

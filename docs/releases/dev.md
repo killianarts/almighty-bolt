@@ -96,6 +96,32 @@ menu bar. A menu item's shortcut is not said. See
 
 ## Backwards incompatible changes in X.Y
 
+### Keys held with Command, Control or Option
+
+A widget with the keyboard now takes a key only as it is, or with Shift. It took it whatever was held:
+a button was pressed by Command-Return, a slider moved by Control-Right, a field submitted on
+Command-Return, and the app's `shortcut` for the chord was never heard. It is now:
+
+```lisp
+(setf message (bolt:text-field message :id :message))
+(when (bolt:shortcut #\Return :shortcut)
+  (send-message message))
+```
+
+This covers buttons, pressables, checkboxes, switches, sliders, choices, tabs, lists, trees, split
+dividers, dropdowns, menus, combo boxes, Escape in dialogs and popovers, and the menu bar drawn on
+Linux, whose F10 takes no Shift either.
+
+Text, `edit-text` too, takes its editing keys with just their own modifiers: the shortcut key with A,
+C, X, V and Z (with Shift as well only to redo), Option on a Mac or Control elsewhere with an arrow,
+Backspace or Delete, and Command with them on a Mac. Command-Option-C and Command-Shift-A no longer
+copy or select all.
+
+Two are kept as the platforms have them: Alt-Down opens a dropdown or a combo box on Windows and
+Linux, and Option-Return adds a line to a text area on a Mac.
+
+An app that counted on a widget taking a chord binds the chord with `shortcut`.
+
 ### Area
 
 Before:

@@ -131,13 +131,15 @@ with Shift and Alt as the item says and no other."
     (dolist (event (copy-list (ui:ui-keys ui)))
       (when (eq (event:key-event-kind event) :down)
         (let ((key (event:key-event-logical-key event)))
-          (cond ((eql key event:+key-f10+)
+          (cond ((and (eql key event:+key-f10+) (zerop (event:key-event-modifiers event)))
                  (ui:consume-key ui event)
                  (if open
                      (close-bar-menu state)
                      (open-bar-menu state 0 menus :highlight t))
                  (setf open (bar-state-open state)))
-                ((and open (or (eql key event:+key-left+) (eql key event:+key-right+)))
+                ((and open
+                      (event:plain-modifiers-p (event:key-event-modifiers event))
+                      (or (eql key event:+key-left+) (eql key event:+key-right+)))
                  (ui:consume-key ui event)
                  (setf open (mod (+ open (if (eql key event:+key-left+) -1 1)) count))
                  (open-bar-menu state open menus :highlight t))))))

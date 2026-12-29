@@ -212,7 +212,8 @@ character, Backspace and forward delete, the arrows (with Shift to select; with 
 +MODIFIER-WORD+, Option on macOS and Control elsewhere, these move and delete by a word), Home, End,
 and the
 shortcut that selects everything (Command-A, or Control-A) are handled; on macOS Command with an
-arrow goes to the start or end. Tab, Return and Escape are not, since what they mean is up to the
+arrow goes to the start or end. A key is taken with just the modifiers named here, and Shift: with
+others held it is the app's. Tab, Return and Escape are not, since what they mean is up to the
 field. Only keys going down count."
   (check-type event event:key-event)
   (if (not (eq (event:key-event-kind event) :down))
@@ -220,20 +221,28 @@ field. Only keys going down count."
       (let* ((key (event:key-event-logical-key event))
              (modifiers (event:key-event-modifiers event))
              (shift (event:modifier-down-p modifiers event:+modifier-shift+))
-             (word (event:modifier-down-p modifiers event:+modifier-word+))
+             ;; What is held besides Shift: a key that moves or deletes does so with nothing, with
+             ;; the word's modifier, or with Command on a Mac, and with anything else is the app's.
+             (held (logandc2 modifiers event:+modifier-shift+))
+             (word (eql held event:+modifier-word+))
              (to-end (and (eql event:+modifier-shortcut+ event:+modifier-super+)
-                          (event:modifier-down-p modifiers event:+modifier-super+))))
+                          (eql held event:+modifier-super+)))
+             (moves (or (zerop held) word to-end))
+             ;; Home and End: with Control elsewhere than on a Mac too, the ends of the whole text.
+             (ends (or (zerop held)
+                       #-darwin (eql held event:+modifier-control+))))
         (cond
           ((null key) (values state nil))
-          ((eql key #\Backspace) (values (text-delete-backward state :word word) t))
-          ((eql key event:+key-delete-forward+) (values (text-delete-forward state :word word) t))
-          ((eql key event:+key-left+)
+          ((and moves (eql key #\Backspace)) (values (text-delete-backward state :word word) t))
+          ((and moves (eql key event:+key-delete-forward+))
+           (values (text-delete-forward state :word word) t))
+          ((and moves (eql key event:+key-left+))
            (values (text-move state (if to-end :start :left) :extend shift :word word) t))
-          ((eql key event:+key-right+)
+          ((and moves (eql key event:+key-right+))
            (values (text-move state (if to-end :end :right) :extend shift :word word) t))
-          ((eql key event:+key-home+) (values (text-move state :start :extend shift) t))
-          ((eql key event:+key-end+) (values (text-move state :end :extend shift) t))
-          ((and (event:shortcut-modifiers-p modifiers) (char-equal key #\a))
+          ((and ends (eql key event:+key-home+)) (values (text-move state :start :extend shift) t))
+          ((and ends (eql key event:+key-end+)) (values (text-move state :end :extend shift) t))
+          ((and (eql modifiers event:+modifier-shortcut+) (char-equal key #\a))
            (values (text-select-all state) t))
           ((event:command-modifiers-p modifiers) (values state nil))
           ((printable-p key) (values (text-insert state (string key)) t))

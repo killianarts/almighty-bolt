@@ -70,6 +70,13 @@
         (menu-state-y state) (float y 1f0))
   (setf (ui:ui-consumed ui:*ui*) t))
 
+(defun alt-down-p (event)
+  "True if EVENT is Alt-Down, which opens a list on Windows and Linux. A Mac has no such key."
+  #+darwin (declare (ignore event))
+  #+darwin nil
+  #-darwin (and (eql (core:key-event-logical-key event) core:+key-down+)
+                (eql (core:key-event-modifiers event) core:+modifier-alt+)))
+
 (defun popup-menu-trigger (ui key state press-highlight key-highlight)
   "Open a closed popup menu for KEY on a hot click or keyboard Space/Return/Up/Down."
   (when (and (= (ui:ui-hot ui) key) (ui:ui-pressed ui))
@@ -78,8 +85,10 @@
     (open-menu state press-highlight))
   (when (= (ui:ui-focus ui) key)
     (dolist (event (copy-list (ui:ui-keys ui)))
-      (when (member (core:key-event-logical-key event)
-                    (list #\Space #\Return core:+key-down+ core:+key-up+))
+      (when (or (alt-down-p event)
+                (and (core:plain-modifiers-p (core:key-event-modifiers event))
+                     (member (core:key-event-logical-key event)
+                             (list #\Space #\Return core:+key-down+ core:+key-up+))))
         (ui:consume-key ui event)
         (open-menu state key-highlight)))))
 
@@ -199,26 +208,34 @@ letters typed move the highlight to the first row they begin."
                 (box:box-n2 float) (float shown 1f0))
           (ui:close-float ui open)))
       (dolist (event (copy-list (ui:ui-keys ui)))
-        (let ((k (core:key-event-logical-key event))
-              (highlight (menu-state-highlight state)))
-          (cond ((eql k core:+key-down+)
+        (let* ((k (core:key-event-logical-key event))
+               (modifiers (core:key-event-modifiers event))
+               (plain (core:plain-modifiers-p modifiers))
+               (highlight (menu-state-highlight state)))
+          (cond ((and plain (eql k core:+key-down+))
                  (ui:consume-key ui event)
                  (setf (menu-state-highlight state)
                        (next-row items (if (< highlight 0) -1 highlight) 1)))
-                ((eql k core:+key-up+)
+                ((and plain (eql k core:+key-up+))
                  (ui:consume-key ui event)
                  (setf (menu-state-highlight state)
                        (next-row items (if (< highlight 0) count highlight) -1)))
-                ((and (member k '(#\Return #\Space))
+                ((and plain
+                      (member k '(#\Return #\Space))
                       (not (and typing (eql k #\Space))))
                  (ui:consume-key ui event)
                  (when (<= 0 highlight (1- count))
                    (setf chosen highlight)))
-                ((eql k #\Escape)
+                ((and plain (eql k #\Escape))
                  (ui:consume-key ui event)
                  (setf closed t))
-                ;; Letters find the first row that begins with what was typed in the last second.
-                ((and (not typing) (characterp k) (graphic-char-p k) (not (eql k #\Space)))
+                ;; Letters find the first row that begins with what was typed in the last second:
+                ;; letters as they are typed, which on a Mac may be with Option.
+                ((and (not typing)
+                      (not (core:command-modifiers-p modifiers))
+                      (characterp k) (graphic-char-p k) (not (eql k #\Space))
+                      ;; Not an arrow or another key with no character of its own.
+                      (not (<= #xE000 (char-code k) #xF8FF)))
                  (ui:consume-key ui event)
                  (let ((now (get-internal-real-time)))
                    (when (> (- now (menu-state-typed-at state)) internal-time-units-per-second)
@@ -444,7 +461,10 @@ INVALID, PLAIN, PLACEHOLDER and FOCUS behave as for TEXT-FIELD; MAX-ROWS caps th
               (open-menu state -1))
             (unless (menu-state-open state)
               (dolist (event (copy-list (ui:ui-keys ui)))
-                (when (and (eql (core:key-event-logical-key event) core:+key-down+) suggestions)
+                (when (and (eql (core:key-event-logical-key event) core:+key-down+)
+                           (or (core:plain-modifiers-p (core:key-event-modifiers event))
+                               (alt-down-p event))
+                           suggestions)
                   (ui:consume-key ui event)
                   (open-menu state 0))))))
         (values text (or changed (and taken (string/= taken string))) (and taken t) submitted)))))
@@ -513,7 +533,7 @@ NIL. The :id is required."
 
 (defun escape-pressed-p (ui)
   "Take Escape from the frame's keys, if it is there."
-  (let ((event (find #\Escape (ui:ui-keys ui) :key #'core:key-event-logical-key)))
+  (let ((event (find #\Escape (ui:plain-keys ui) :key #'core:key-event-logical-key)))
     (when event
       (ui:consume-key ui event)
       t)))

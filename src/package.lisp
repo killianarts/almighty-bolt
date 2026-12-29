@@ -75,6 +75,7 @@
                 #:+modifier-secondary-press+
                 #:shortcut-modifiers-p
                 #:command-modifiers-p
+                #:plain-modifiers-p
                 #:modifier-down-p
                 #:pointer-event
                 #:make-pointer-event
@@ -443,6 +444,7 @@
            #:+modifier-secondary-press+
            #:shortcut-modifiers-p
            #:command-modifiers-p
+           #:plain-modifiers-p
            #:modifier-down-p
            #:pointer-event
            #:make-pointer-event

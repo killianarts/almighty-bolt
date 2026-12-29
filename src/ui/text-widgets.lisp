@@ -72,7 +72,7 @@ made spaces if SINGLE-LINE and line feeds if not."
         (modifiers (core:key-event-modifiers event)))
     (if (not (and (eq (core:key-event-kind event) :down)
                   (characterp key)
-                  (core:shortcut-modifiers-p modifiers)
+                  (eql modifiers core:+modifier-shortcut+)
                   (member key '(#\c #\x #\v) :test #'char-equal)))
         (values state nil)
         (values (cond ((char-equal key #\v)
@@ -261,7 +261,7 @@ well; on Windows and Linux Control-Y too), or NIL (for any other event too)."
     (and (typep event 'core:key-event)
          (eq (core:key-event-kind event) :down)
          (characterp key)
-         (core:shortcut-modifiers-p modifiers)
+         (eql (logandc2 modifiers core:+modifier-shift+) core:+modifier-shortcut+)
          (cond ((char-equal key #\z)
                 (if (core:modifier-down-p modifiers core:+modifier-shift+) :redo :undo))
                #-darwin
@@ -478,7 +478,8 @@ application passes something else, that is what is shown."
                  (setf changed t))
                (setf (field-state-state state) new)))
             ((not (member event (ui:ui-keys ui) :test #'eq)))
-            ((eql (core:key-event-logical-key event) #\Return)
+            ((and (eql (core:key-event-logical-key event) #\Return)
+                  (core:plain-modifiers-p (core:key-event-modifiers event)))
              (ui:consume-key ui event)
              (setf submitted t))
             (t
@@ -674,22 +675,27 @@ key was one for the area."
          (key (core:key-event-logical-key event))
          (modifiers (core:key-event-modifiers event))
          (shift (core:modifier-down-p modifiers core:+modifier-shift+))
+         (plain (core:plain-modifiers-p modifiers))
          ;; Command with an arrow goes to an end on macOS; elsewhere Control with one moves by a
          ;; word, which EDIT-TEXT does, and Home and End go to the ends of the line.
-         (command #+darwin (core:modifier-down-p modifiers core:+modifier-super+) #-darwin nil)
-         (line-ends #-darwin (and (member key (list core:+key-home+ core:+key-end+))
-                                  (not (core:modifier-down-p modifiers core:+modifier-control+)))
+         (command #+darwin (eql (logandc2 modifiers core:+modifier-shift+) core:+modifier-super+)
+                  #-darwin nil)
+         (line-ends #-darwin (and plain (member key (list core:+key-home+ core:+key-end+)))
                     #+darwin nil)
          (down (eq (core:key-event-kind event) :down)))
     (flet ((lines ()
              (area-lines context area (core:text-state-string state) (area-inner-width area width))))
       (cond
         ((not down) (values state nil))
-        ((eql key #\Return) (values (core:text-insert state (string #\Linefeed)) t))
+        ;; Return, or on a Mac Option-Return as well, as in its own text views.
+        ((and (eql key #\Return)
+              (or plain
+                  #+darwin (eql (logandc2 modifiers core:+modifier-shift+) core:+modifier-alt+)))
+         (values (core:text-insert state (string #\Linefeed)) t))
         ((and (or (eql key core:+key-up+) (eql key core:+key-down+)) command)
          (values (core:text-move state (if (eql key core:+key-up+) :start :end) :extend shift) t))
         ;; The x it keeps to is kept for the next Up or Down; any other key forgets it (TEXT-AREA).
-        ((or (eql key core:+key-up+) (eql key core:+key-down+))
+        ((and plain (or (eql key core:+key-up+) (eql key core:+key-down+)))
          (values (area-move-vertically context area (lines) (eql key core:+key-down+) shift) t))
         ((or line-ends (and (or (eql key core:+key-left+) (eql key core:+key-right+)) command))
          ;; The start or the end of the line the caret is on.
@@ -895,16 +901,15 @@ is on."
              (let* ((k (core:key-event-logical-key event))
                     (mods (core:key-event-modifiers event))
                     (copy-p (and (characterp k) (char-equal k #\c)
-                                 (core:shortcut-modifiers-p mods)))
+                                 (eql mods core:+modifier-shortcut+)))
                     (mutating-shortcut-p (and (characterp k)
-                                              (or (char-equal k #\x) (char-equal k #\v)
-                                                  (char-equal k #\z) (char-equal k #\y))
-                                              (core:shortcut-modifiers-p mods))))
+                                              (or (char-equal k #\x) (char-equal k #\v))
+                                              (eql mods core:+modifier-shortcut+))))
                (cond
                  (copy-p
                   (clipboard-edit (area-state-state area) event (ui:ui-context ui))
                   (ui:consume-key ui event))
-                 (mutating-shortcut-p
+                 ((or mutating-shortcut-p (undo-key event))
                   (ui:consume-key ui event))
                  (t
                   (let ((vertical (member k (list core:+key-up+ core:+key-down+))))
