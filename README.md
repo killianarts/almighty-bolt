@@ -33,13 +33,14 @@ The library draws nothing by itself: visual style comes from a [design system](#
 
 ## Features
 
-- **Immediate mode, idle at 0% CPU.** Interfaces are ordinary Lisp functions — no retained widget trees, observers, or signal graphs. Unlike typical immediate-mode toolkits, layout and drawing are skipped whenever nothing changes; animations request frames explicitly with `(bolt:ask-for-frame)`.
+- **Immediate mode, idle at 0% CPU.** Interfaces are ordinary Lisp functions — no retained widget trees, observers, or signal graphs. Unlike typical immediate-mode toolkits, layout and drawing are skipped whenever nothing changes; `bolt:spring` and `bolt:tween` move a number to its target, and other animations request frames with `(bolt:ask-for-frame)`.
 - **Live hot-reloading.** Compiling your UI constructor updates every open window in place. `bolt:session-let` preserves app state, while widget IDs preserve carets, selections, scroll positions, and keyboard focus.
 - **Rich widget & container library.** Text, paragraphs, buttons, text fields, combo boxes, text areas, code views, sliders, segmented choices, tabs, trees, dropdowns, menu buttons, checkboxes, switches, spinners, list boxes, progress bars, images, dividers, spacers, scrims, and canvases — plus flexible layout containers (`row`, `column`, `grid`, `stack`, `scroll`, `lazy-list`, `split`, `dock`, `pressable`, `app-pane`), floating overlays (menus, popovers, dialogs, tooltips, toasts), and native Open/Save dialogs.
-- **Native rendering, text, IME & accessibility.** Direct GPU rendering via Metal, Direct3D 11 or OpenGL, native text shaping with full CJK/dead-key IME composition, Undo/Redo in text controls, native clipboard and file panels, and real screen-reader trees for VoiceOver (macOS), Narrator (Windows) and Orca (Linux).
+- **Native rendering, text, IME & accessibility.** Direct GPU rendering via Metal, Direct3D 11 or OpenGL, native text shaping with full CJK/dead-key IME composition, Undo/Redo in text controls, native clipboard and file panels, and real screen-reader trees for VoiceOver (macOS and iOS), Narrator (Windows), Orca (Linux) and TalkBack (Android).
+- **Touch & phones.** Taps and flicks that scroll as the system does, text selection with handles, pull to refresh, the safe area and the system's back, and screens, tabs and sheets that work with a mouse too. [iOS and Android shells](#phones-ios-and-android) run the same Lisp (early).
 - **Swappable design systems & live themes.** Choose from standalone design systems (Almighty, Aqua, Genera) or define your own. Recompiling `define-theme` updates open windows immediately, following system dark/light mode automatically.
 - **Visual Views & Studio.** Lay out interfaces visually as `define-view` files and wire them with `bolt:view` with compile-time verification. The GUI designer, Theme designer, live inspector, and Emacs/Sly bridge live in the separate [`almighty-bolt-studio`](https://github.com/killianarts/almighty-bolt-studio) repository.
-- **Custom 2D Canvas.** GPU-accelerated drawing (rects, rounded gradients, procedural fill patterns, soft shadows, dashed borders, text, images, 9-slice) with direct pointer/keyboard events, cached when unchanged.
+- **Custom 2D Canvas.** GPU-accelerated drawing (rects, rounded gradients, procedural fill patterns, soft shadows, frosted glass, dashed borders, text, images, 9-slice) with direct pointer/keyboard events, cached when unchanged.
 - **Multi-window & resilient errors.** Open multiple coordinated windows (`open-window`), embed zoomed live apps inside panes (`app-pane`), and keep the last good frame with an error bar if a frame signals an error.
 - **Automation & MCP Server.** Programmatically drive live apps by semantic role/name/id (no sleeps or fragile pixel clicking) using the built-in `almighty-bolt/machine` package, or expose an opt-in `almighty-bolt/mcp` server so AI agents can inspect, interact with, and screenshot your app.
 
@@ -163,10 +164,13 @@ Stateful widgets take your current value and return the updated value plus wheth
 | **Input & selection** | `button`, `text-field`, `combo-box`, `text-area`, `slider`, `choice`, `tabs`, `tree`, `menu-button`, `dropdown`, `checkbox`, `switch`, `list-box` |
 | **Layout** | `column`, `row`, `grid`, `stack`, `padding`, `sized`, `panel`, `center`, `stage`, `pressable` |
 | **Scrolling & workspaces** | `scroll`, `lazy-list`, `split`, `dock`, `app-pane`, `design-surface` |
-| **Overlays & system** | `context-menu`, `popover`, `dialog`, `scrim`, `toast`, `open-file-dialog`, `save-file-dialog` |
+| **Screens & sheets** | `nav-stack`, `tab-bar`, `bottom-sheet`, `safe-area` |
+| **Overlays & system** | `context-menu`, `popover`, `dialog`, `scrim`, `toast`, `open-file-dialog`, `save-file-dialog`, `open-photo-dialog`, `share-dialog`, `alert-dialog`, `date-dialog`, `web-sign-in-dialog` |
 | **Custom drawing** | `canvas` |
 
 For full signatures and options, either run the interactive [Widget gallery](examples/gallery.lisp) (which prints every callable lambda list right under each widget) or consult [Widgets](docs/reference.md#widgets) and [Containers](docs/reference.md#containers) in the reference.
+
+The last four dialogs are a phone's: on a desktop they show nothing and return NIL, and `open-photo-dialog` is the Open panel for images. See [Screens, tabs and sheets](docs/reference.md#screens-tabs-and-sheets) and [Numbers that move](docs/reference.md#numbers-that-move).
 
 ### Design systems and themes
 
@@ -211,9 +215,28 @@ Mismatched IDs, widget kinds, or options are caught at compile time, and saving 
 
 `bolt:canvas` provides a GPU-accelerated 2D drawing surface and returns pointer/keyboard events oldest first. Drawing calls are cached when unchanged. See the 7GUIs [Cells](examples/7guis/cells/app.lisp) and [Circles](examples/7guis/circles/app.lisp) apps, the IME text [editor](bench/stress/editor/app.lisp), and [Canvas](docs/reference.md#canvas).
 
+### Phones (iOS and Android)
+
+The same app runs on iOS 15 and later, and on Android 12 and later (arm64), through ECL 26.5.5. This is early: it has run in the iOS Simulator and an Android emulator, not on a device. An app registers itself by name:
+
+```lisp
+(almighty-bolt/mobile/c-api:register-app "counter" 'make-counter)
+```
+
+Build on a Mac with Apple silicon, with ECL's source in `DIR/downloads/ecl/`. iOS needs Xcode; Android needs its SDK and NDK, Gradle, and the sources of HarfBuzz and FreeType.
+
+```sh
+native/build-ecl.sh DIR host        # then: ios-sim, or android
+ECL=DIR/ecl-host/bin/ecl ECL_IOS_SIM=DIR/ecl-ios-sim native/ios/build.sh simulator
+native/android/build.sh             # reads ECL, ECL_ANDROID, ANDROID_HOME and others
+native/push.sh ios examples/counter.lisp   # new source into a running development build
+```
+
+`BOLT_SYSTEM` names your own system in place of the sample's. The settings each script reads, and how to start a build so that it takes new source, are in [Phones and touch](docs/reference.md#phones-and-touch).
+
 ### Automation & MCP server
 
-Every widget emits a **semantic tree** (role, label, value, bounds, state) used by VoiceOver, Narrator, Orca, tests, and agents:
+Every widget emits a **semantic tree** (role, label, value, bounds, state) used by VoiceOver, Narrator, Orca, TalkBack, tests, and agents:
 
 - **`almighty-bolt/machine`** (built into the `almighty-bolt` system) drives an open window deterministically from Lisp with no sleeps:
 
@@ -253,7 +276,7 @@ Anything on your machine that can reach that port can operate the app, so leave 
 |---|---|
 | [docs/getting-started.md](docs/getting-started.md) | Step-by-step tutorial with Emacs/Sly, hot reload, `:id`s, `run-app`, and MCP |
 | [docs/reference.md](docs/reference.md) | Complete API reference for widgets, containers, themes, styles, views, canvas, windows, and MCP |
-| [docs/roadmap.md](docs/roadmap.md) | Planned features (Linux, additional widgets, effects, caching, web view, Coalton) |
+| [docs/roadmap.md](docs/roadmap.md) | Planned features (additional widgets, effects, caching, web view, X11, Coalton) |
 | [docs/releases/](docs/releases/) | Release notes for each version |
 | [CLAUDE.md](CLAUDE.md) | Repository conventions and development workflow |
 
