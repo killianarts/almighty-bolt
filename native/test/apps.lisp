@@ -35,6 +35,17 @@ inside the safe area."
               (bolt:paragraph "Milk 🥛 and eggs, bread and butter, apples and pears and a bag of flour."
                               :id :long))))))))
 
+(defun make-files ()
+  "A picture and a font from the app's own files, which the shell reads."
+  (let ((picture (bolt:load-image (bolt:resource "assets/logo@2x.png")))
+        (family (first (bolt:load-font-file
+                        (bolt:resource "assets/fonts/DejaVuSansMono-Oblique.ttf")))))
+    (lambda ()
+      (bolt:padding (:all 24)
+        (bolt:column (:gap 12)
+          (bolt:image picture :id :picture :label "Picture")
+          (bolt:label family :id :family :font family))))))
+
 (defun make-panels ()
   "A button for each thing the system shows over an app, and what came back of the last."
   (bolt:session-let ((answer "nothing"))
@@ -67,6 +78,7 @@ inside the safe area."
 
 (api:register-app "reloadable" 'make-reloadable)
 (api:register-app "panels" 'make-panels)
+(api:register-app "files" 'make-files)
 (api:register-app "counter" 'counter:make-counter)
 (api:register-app "todo" 'todo:make-todo)
 (api:register-app "probe" 'make-probe)

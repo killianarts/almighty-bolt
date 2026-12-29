@@ -13,6 +13,8 @@ android {
         versionName = "0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // What build.sh puts there for the app to carry.
+    sourceSets["main"].assets.directories.add("../../../build/android/assets")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

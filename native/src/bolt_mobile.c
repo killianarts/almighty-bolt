@@ -29,6 +29,7 @@ extern void init_bolt_app(cl_object);
   X(host_lifecycle, "almighty-bolt/mobile/c-api:host-lifecycle") \
   X(host_answer, "almighty-bolt/mobile/c-api:host-answer") \
   X(dev_reload, "almighty-bolt/mobile/c-api:dev-reload") \
+  X(set_resources, "almighty-bolt/mobile/c-api:set-resource-directory") \
   X(host_frame, "almighty-bolt/mobile/c-api:host-frame") \
   X(msl_source, "almighty-bolt/mobile/c-api:msl-source") \
   X(takes_back, "almighty-bolt/mobile/c-api:takes-back") \
@@ -105,6 +106,10 @@ void bolt_runtime_shutdown(void) {
   cl_funcall(1, fn_runtime_shutdown);
   free_nodes();
   open_host = 0;
+}
+
+void bolt_set_resource_directory(const char *directory) {
+  cl_funcall(2, fn_set_resources, lisp_string(directory));
 }
 
 bolt_host bolt_host_create(const char *app_name, const bolt_callbacks *callbacks, void *userdata,

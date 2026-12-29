@@ -250,3 +250,51 @@
 (defmethod n:native-accessibility-changed ((native c-native))
   (ffi:c-inline () () :void "bolt_shell.accessibility_changed(bolt_userdata)"
                 :one-liner t :side-effects t))
+
+(defmethod n:native-image-read ((native c-native) path)
+  (multiple-value-bind (width height pixels)
+      (ffi:c-inline ((encode path)) (:object) (values :object :object :object)
+                    "int width = 0, height = 0;
+                     const uint8_t *pixels = NULL;
+                     if (bolt_shell.image_read != NULL &&
+                         bolt_shell.image_read(bolt_userdata, (const char *)(#0)->vector.self.b8,
+                                               &width, &height, &pixels) &&
+                         width > 0 && height > 0) {
+                       cl_index count = (cl_index)4 * width * height;
+                       cl_object bytes = ecl_alloc_simple_vector(count, ecl_aet_b8);
+                       memcpy(bytes->vector.self.b8, pixels, count);
+                       @(return 0) = ecl_make_fixnum(width);
+                       @(return 1) = ecl_make_fixnum(height);
+                       @(return 2) = bytes;
+                     } else {
+                       @(return 0) = ECL_NIL;
+                       @(return 1) = ECL_NIL;
+                       @(return 2) = ECL_NIL;
+                     }"
+                    :side-effects t)
+    (and width (values width height pixels))))
+
+(defun lines (string)
+  "The lines of STRING that have something in them."
+  (loop :for start := 0 :then (1+ end)
+        :for end := (position #\Newline string :start start)
+        :for line := (subseq string start end)
+        :when (plusp (length line))
+          :collect line
+        :while end))
+
+(defmethod n:native-font-register ((native c-native) path)
+  (let ((octets (ffi:c-inline ((encode path)) (:object) :object
+                              "const char *names = bolt_shell.font_register == NULL ? NULL
+                                 : bolt_shell.font_register(bolt_userdata,
+                                                            (const char *)(#0)->vector.self.b8);
+                               if (names == NULL) {
+                                 @(return) = ECL_NIL;
+                               } else {
+                                 size_t length = strlen(names);
+                                 cl_object v = ecl_alloc_simple_vector(length, ecl_aet_b8);
+                                 memcpy(v->vector.self.b8, names, length);
+                                 @(return) = v;
+                               }"
+                              :side-effects t)))
+    (and octets (lines (decode octets)))))

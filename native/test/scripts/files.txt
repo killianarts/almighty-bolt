@@ -1,0 +1,4 @@
+resources examples/bundle
+create files 360 240 2
+frame
+dump

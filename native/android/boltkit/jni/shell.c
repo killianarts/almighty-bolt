@@ -4,9 +4,12 @@
  * UTF-8 bytes: JNI's own are not quite UTF-8. */
 
 #include <android/choreographer.h>
+#include <android/data_space.h>
+#include <android/imagedecoder.h>
 #include <android/log.h>
 #include <android/looper.h>
 #include <android/native_window_jni.h>
+#include <fcntl.h>
 #include <jni.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -304,6 +307,42 @@ static void accessibility_changed(void *userdata) {
   leave(e);
 }
 
+/* The system decodes the picture, turned as the file says it is to be seen. */
+static int image_read(void *userdata, const char *path, int *width, int *height,
+                      const uint8_t **pixels) {
+  static uint8_t *bytes;
+  AImageDecoder *decoder;
+  int done = 0;
+  int file = open(path, O_RDONLY | O_CLOEXEC);
+  if (file < 0)
+    return 0;
+  if (AImageDecoder_createFromFd(file, &decoder) == ANDROID_IMAGE_DECODER_SUCCESS) {
+    const AImageDecoderHeaderInfo *info = AImageDecoder_getHeaderInfo(decoder);
+    int wide = AImageDecoderHeaderInfo_getWidth(info);
+    int high = AImageDecoderHeaderInfo_getHeight(info);
+    AImageDecoder_setAndroidBitmapFormat(decoder, ANDROID_BITMAP_FORMAT_RGBA_8888);
+    AImageDecoder_setDataSpace(decoder, ADATASPACE_SRGB);
+    size_t row = (size_t)wide * 4;
+    free(bytes);
+    bytes = malloc(row * (size_t)high);
+    /* Premultiplied unless asked otherwise. */
+    if (bytes && AImageDecoder_decodeImage(decoder, bytes, row, row * (size_t)high) ==
+                     ANDROID_IMAGE_DECODER_SUCCESS) {
+      *width = wide;
+      *height = high;
+      *pixels = bytes;
+      done = 1;
+    }
+    AImageDecoder_delete(decoder);
+  }
+  close(file);
+  return done;
+}
+
+static const char *font_register(void *userdata, const char *path) {
+  return text_font_register(path);
+}
+
 static const bolt_callbacks callbacks = {
     .now_ns = now_ns,
     .request_frame = request_frame,
@@ -331,7 +370,9 @@ static const bolt_callbacks callbacks = {
     .web_sign_in = web_sign_in,
     .text_input = text_input,
     .announce = announce,
-    .accessibility_changed = accessibility_changed};
+    .accessibility_changed = accessibility_changed,
+    .image_read = image_read,
+    .font_register = font_register};
 
 /* --- the Lisp's output, which Android would drop --- */
 
@@ -376,6 +417,12 @@ static void start(JNIEnv *e, jobject self, jbyteArray home, jbyteArray temporary
   ALooper_addFd(ALooper_forThread(), wake, ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT, woken,
                 NULL);
   bolt_runtime_init(1, argv);
+}
+
+static void resources(JNIEnv *e, jobject self, jbyteArray directory) {
+  char *path = string_of(e, directory);
+  bolt_set_resource_directory(path ? path : "");
+  free(path);
 }
 
 static void forget(JNIEnv *e) {
@@ -519,6 +566,7 @@ static jboolean perform(JNIEnv *e, jobject self, jint which, jint id, jint actio
 JNIEXPORT jint JNI_OnLoad(JavaVM *machine, void *reserved) {
   static const JNINativeMethod methods[] = {
       {"start", "([B[B)V", start},
+      {"resources", "([B)V", resources},
       {"create", "(Lcom/almightylisp/bolt/BoltView;[BF)I", create},
       {"destroy", "(I)V", destroy},
       {"surface", "(Landroid/view/Surface;)V", surface},

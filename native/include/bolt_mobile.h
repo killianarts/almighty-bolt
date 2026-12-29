@@ -116,6 +116,18 @@ typedef struct bolt_callbacks {
   void (*text_input)(void *userdata, const bolt_text_input *input); /* NULL: hide the keyboard */
   void (*announce)(void *userdata, const char *string);
   void (*accessibility_changed)(void *userdata); /* ask again with bolt_a11y_sync */
+
+  /* The app's files. */
+  /* The picture in the file at `path`: its size in pixels and, in `pixels`, premultiplied sRGB
+   * RGBA, row by row from the top, turned the way the file says it is to be seen (EXIF). The pixels
+   * are the shell's, and need only last until its next call here. Returns 0 if it cannot be
+   * read. */
+  int (*image_read)(void *userdata, const char *path, int *width, int *height,
+                    const uint8_t **pixels);
+  /* Make the fonts in the file at `path` ones that font_open finds by their families' names.
+   * Returns those names, a line each, which need last only until the next call here, or NULL if the
+   * file cannot be read as fonts. */
+  const char *(*font_register)(void *userdata, const char *path);
 } bolt_callbacks;
 
 /* --- what the shell calls --- */
@@ -131,6 +143,11 @@ void bolt_runtime_shutdown(void);
  * keeps. Returns how many loaded, or -1. Whoever can write there can run any code in the app, so
  * turn it on only in a build of your own, on a directory only you write to. */
 int bolt_dev_reload(const char *directory);
+
+/* Where the files an app carries are, which bolt:resource names them from: on iOS the app bundle's
+ * resources, on Android the directory the package's assets were unpacked into. After
+ * bolt_runtime_init and before bolt_host_create. */
+void bolt_set_resource_directory(const char *directory);
 
 /* Open the app registered as `app_name`, drawn at `scale` pixels a point. The callbacks are copied. */
 bolt_host bolt_host_create(const char *app_name, const bolt_callbacks *callbacks, void *userdata,

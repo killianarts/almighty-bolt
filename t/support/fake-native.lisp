@@ -17,6 +17,9 @@
 ;;; in a bold font, ascent 10, descent 4), and a log of what it was asked to do. native/test/harness.c
 ;;; has the same shell in C, so that the library on ECL behind bolt_mobile.h can be held against it
 ;;; on SBCL.
+;;;
+;;; It reads a picture's size from a PNG's header and gives pixels of one color, and takes any file
+;;; for a font whose family is the file's name; either way it says what it was asked.
 
 (defclass fake-native (n:native)
   ((time :initform 1000000000 :accessor fake-native-time)
@@ -188,3 +191,23 @@
 
 (defmethod n:native-accessibility-changed ((native fake-native))
   (note native "a11y changed"))
+
+(defmethod n:native-image-read ((native fake-native) path)
+  (with-open-file (in path :element-type '(unsigned-byte 8))
+    (let ((header (make-array 24 :element-type '(unsigned-byte 8) :initial-element 0)))
+      (read-sequence header in)
+      (when (equalp (subseq header 1 4) #(80 78 71))
+        (flet ((number-at (at)
+                 (loop :with number := 0
+                       :for i :from at :below (+ at 4)
+                       :do (setf number (+ (* number 256) (aref header i)))
+                       :finally (return number))))
+          (let ((width (number-at 16))
+                (height (number-at 20)))
+            (note native "image-read ~a ~dx~d" (file-namestring path) width height)
+            (values width height (make-array (* 4 width height) :element-type '(unsigned-byte 8)
+                                                                :initial-element 128))))))))
+
+(defmethod n:native-font-register ((native fake-native) path)
+  (note native "font-register ~a" (file-namestring path))
+  (list (pathname-name path)))

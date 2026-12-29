@@ -18,9 +18,12 @@ are not listed.
 - Bundling for Windows: a windowed `.exe` with its core and files, in a `.zip`, with an Inno Setup script and an MSIX layout ([docs](docs/bundling.md#windows)).
 - Bundling for Linux: a Flatpak's manifest and sources, with the desktop entry, AppStream data and icons ([docs](docs/bundling.md#linux-flatpak)).
 - `bolt:resource` and `bolt:resources-from` name the files an app carries, developed or bundled ([notes](docs/releases/dev.md#the-apps-own-files)).
+- On iOS and Android, `load-image` and `load-font-file` read files, and `bolt:resource` finds the app's own ([notes](docs/releases/dev.md#files-on-phones)).
 - `bolt:app-name` and `bolt:app-id` say who an app is, to the menu bar and the window list ([notes](docs/releases/dev.md#the-apps-name-and-identifier)).
 
 ### Changed
+
+- A native phone shell of your own provides two new callbacks, `image_read` and `font_register`, and calls `bolt_set_resource_directory` ([notes](docs/releases/dev.md#files-on-phones)).
 
 ### Deprecated
 

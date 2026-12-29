@@ -13,7 +13,7 @@ import java.io.File
 /** A list of the sample's apps. */
 class MainActivity : ListActivity() {
     private val apps = listOf(
-        "tabs", "glass", "panels", "counter", "places", "todo", "gallery", "7guis-counter", "7guis-temperature",
+        "tabs", "glass", "panels", "files", "counter", "places", "todo", "gallery", "7guis-counter", "7guis-temperature",
         "7guis-flight", "7guis-timer", "7guis-crud", "7guis-circles", "7guis-cells",
     )
 

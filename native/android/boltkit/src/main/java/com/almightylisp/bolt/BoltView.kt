@@ -61,6 +61,7 @@ class BoltView(private val activity: Activity, appName: String) :
         BoltNative.start(
             context.filesDir.path.toByteArray(), context.cacheDir.path.toByteArray(),
         )
+        BoltNative.resources(unpackResources(context).path.toByteArray())
         isFocusable = true
         isFocusableInTouchMode = true
         // Android would otherwise lay a gray highlight over the whole focused view.

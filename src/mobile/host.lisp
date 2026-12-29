@@ -8,6 +8,7 @@
                     (#:clock #:almighty-bolt/clock)
                     (#:compat #:almighty-bolt/compat)
                     (#:event #:almighty-bolt/event)
+                    (#:image #:almighty-bolt/image)
                     (#:dl #:almighty-bolt/display-list)
                     (#:instances #:almighty-bolt/render/instances)
                     (#:ring #:almighty-bolt/ring)
@@ -36,14 +37,16 @@
 ;;; --- the platform ---
 
 (defclass mobile-platform ()
-  ((thread :initform (compat:current-thread) :reader platform-thread)
+  ((native :initarg :native :reader platform-native)
+   (thread :initform (compat:current-thread) :reader platform-thread)
    (lock :initform (compat:make-lock "mobile platform") :reader platform-lock)
    ;; Work for the main thread, to be done before the next frame, newest first.
    (later :initform '() :accessor platform-later))
   (:documentation "A phone's system: it owns the thread and the run loop. Make it on the main thread."))
 
-(defun make-mobile-platform ()
-  (make-instance 'mobile-platform))
+(defun make-mobile-platform (native)
+  "The platform whose files the shell NATIVE reads."
+  (make-instance 'mobile-platform :native native))
 
 (defmethod host:ui-thread-p ((platform mobile-platform))
   (eq (compat:current-thread) (platform-thread platform)))
@@ -72,10 +75,27 @@
     (error "A phone's main thread cannot be waited for from another."))
   (funcall thunk))
 
+;; The system reads the files, as it does on a desktop.
+
 (defmethod host:platform-load-image ((platform mobile-platform) path scale)
-  (declare (ignore scale))
-  (error "~a was not read: image files are not read on this platform yet; make one with MAKE-IMAGE."
-         path))
+  (let ((file (probe-file path)))
+    (unless file
+      (error "There is no image file ~a." path))
+    (when scale
+      (check-type scale (real (0))))
+    (multiple-value-bind (width height pixels)
+        (n:native-image-read (platform-native platform) (namestring file))
+      (unless width
+        (error "The file ~a is not an image that can be read." (namestring file)))
+      (image:make-premultiplied-image width height pixels
+                                      (float (or scale (image:scale-from-name file)) 1f0)))))
+
+(defmethod host:platform-load-font-file ((platform mobile-platform) path)
+  (let ((file (probe-file path)))
+    (unless file
+      (error "There is no font file ~a." path))
+    (or (n:native-font-register (platform-native platform) (namestring file))
+        (error "The fonts in ~a could not be loaded." (namestring file)))))
 
 ;;; --- the host ---
 

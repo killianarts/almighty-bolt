@@ -46,6 +46,15 @@ A bundled app has no REPL, debugger or hot reload, and writes what goes wrong to
 
 A file that is not there signals `bolt:missing-resource`.
 
+### Files on phones
+
+On iOS and Android `bolt:load-image` and `bolt:load-font-file` now read files, where before they
+signaled an error, and `bolt:resource` names the files the app carries. A photo is shown the way up it
+says it was held. (The desktop readers do not turn a photo.)
+
+A native shell of your own, not BoltKit, provides two more callbacks, `image_read` and
+`font_register`, and calls `bolt_set_resource_directory` before it opens the app.
+
 ### The app's name and identifier
 
 `bolt:app-name` and `bolt:app-id` say who the app is. On macOS the application menu has About, Hide

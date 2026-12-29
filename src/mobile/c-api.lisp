@@ -8,6 +8,7 @@
                     (#:kept #:almighty-bolt/kept)
                     (#:clock #:almighty-bolt/clock)
                     (#:utf16 #:almighty-bolt/text/utf16)
+                    (#:resources #:almighty-bolt/resources)
                     (#:event #:almighty-bolt/event)
                     (#:dl #:almighty-bolt/display-list)
                     (#:metal-shader #:almighty-bolt/render/metal-shader)
@@ -15,6 +16,7 @@
   (:export #:register-app
            #:runtime-init
            #:runtime-shutdown
+           #:set-resource-directory
            #:host-create
            #:host-destroy
            #:host-resize
@@ -80,7 +82,7 @@ reported."
 
 (define-entry runtime-init (native) 0
   (setf *native* native
-        host:*platform* (mobile:make-mobile-platform))
+        host:*platform* (mobile:make-mobile-platform native))
   (restore-clock)
   (when (n:native-now native)
     (setf *time-source-before* clock:*time-source*
@@ -92,8 +94,13 @@ reported."
         :do (host-destroy handle))
   ;; The shell's clock is asked with what it gave at the start, which may be gone.
   (restore-clock)
+  (resources:set-release-resource-directory nil)
   (setf *native* nil
         host:*platform* nil)
+  1)
+
+(define-entry set-resource-directory (directory) 0
+  (resources:set-release-resource-directory (and (plusp (length directory)) directory))
   1)
 
 (define-entry host-create (name scale) 0

@@ -1145,6 +1145,9 @@ UniformTypeIdentifiers, PhotosUI and AuthenticationServices; [`native/ios/Sample
 a hardware keyboard is connected.
 
 A font is asked for by name, as on macOS, and `"System"` and `"System Mono"` are the system's own.
+`load-image` and `load-font-file` read files as on a desktop, and a photo is turned the way it says it
+was held. The files the app carries, which `bolt:resource` names, are those in the app bundle:
+`BOLT_RESOURCES=path/to/assets native/ios/build.sh` copies that directory into the sample's app.
 A file to be saved has no panel on iOS: it is put in the app's documents, under the name offered.
 
 **Android.** [`native/android/boltkit/`](../native/android/boltkit/) is the shell for Android 12 (API
@@ -1185,6 +1188,15 @@ into `libboltkit.so` and builds the sample's APK; it reads `ECL`, `ECL_ANDROID`,
 `ANDROID_NDK_HOME`, `HARFBUZZ_SRC`, `FREETYPE_SRC` and `GRADLE` for where each is.
 `native/android/build.sh test` runs the sample's tests on the device or emulator `adb` has. On an
 emulator, start it with `-gpu host`: in software a frame takes tens of milliseconds.
+
+`load-image` and `load-font-file` read files as on a desktop. A font file's family is asked for by
+name before the system's fonts, and what it lacks is drawn by them. The files the app carries, which
+`bolt:resource` names, go in the package under `assets/bolt-resources/`, and BoltKit unpacks them into
+the app's files when it starts, once for each install. `BOLT_RESOURCES=path/to/assets` names the
+directory that `build.sh` puts in the sample.
+
+A shell of your own provides `image_read` and `font_register` and calls
+`bolt_set_resource_directory`; without them `load-image` and `load-font-file` signal errors.
 
 **Changing the app while it runs.** A build you are working on can take new code, on either system,
 without being built or launched again. Turn it on in the app: `boltView.reloadDirectory` on iOS,

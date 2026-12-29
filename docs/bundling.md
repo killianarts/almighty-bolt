@@ -46,7 +46,8 @@ Name a file relative to the app's directory, with slashes, and open what `bolt:r
 While the app is developed, the files are read from beside its sources
 (`bolt:resources-from`, which takes a relative directory such as `"../"` if the file it is in is
 not at the top). In a bundled app they are read from where the bundle put them. List them under
-`:assets` in `bundle.sexp`.
+`:assets` in `bundle.sexp`. The same names work on an iPhone and on Android
+([the native side](reference.md#phones-and-touch)).
 
 Call `bolt:resource` when the app runs, in its constructor, and not at top level: a top-level form
 runs on the machine that builds the app. A file that is not there signals `bolt:missing-resource`.

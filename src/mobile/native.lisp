@@ -28,6 +28,8 @@
            #:native-text-input
            #:native-announce
            #:native-accessibility-changed
+           #:native-image-read
+           #:native-font-register
            #:+glyph-atlas-size+
            #:+glyph-capacity+
            #:+image-atlas-size+
@@ -155,3 +157,12 @@ its caret at X, Y, WIDTH by HEIGHT. Without, hide it."))
 
 (defgeneric native-accessibility-changed (native)
   (:documentation "What the screen reader reads has changed: ask again (a11y-sync)."))
+
+(defgeneric native-image-read (native path)
+  (:documentation "The picture in the file at PATH, a namestring, as three values: its width and
+height in pixels and its premultiplied RGBA bytes, row by row from the top. NIL if the file cannot
+be read as a picture."))
+
+(defgeneric native-font-register (native path)
+  (:documentation "Make the fonts in the file at PATH, a namestring, ones that NATIVE-FONT finds,
+and return the names of their families, or NIL if the file cannot be read as fonts."))

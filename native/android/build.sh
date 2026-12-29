@@ -12,6 +12,8 @@
 #   ANDROID_NDK_HOME=path/to/ndk  HARFBUZZ_SRC=path/to/harfbuzz  FREETYPE_SRC=path/to/freetype
 #
 # BOLT_SYSTEM names the Lisp system whose apps go in the library, in place of the sample's.
+# BOLT_RESOURCES names a directory of files to go into the sample's APK under its own name, where
+# bolt:resource finds them ("assets/logo.png" for the directory assets). The sample's by default.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
@@ -69,11 +71,21 @@ done
 # The shell, the C side and the Lisp as one library; ECL stays the shared one it was built as.
 "${cxx[@]}" -shared -static-libstdc++ -o "$libs/libboltkit.so" "$out"/objects/*.o \
   "$out/lisp/libbolt_app.a" "$out/deps/libharfbuzz.a" "$out/deps/libfreetype.a" \
-  -L"$ECL_ANDROID/lib" -lecl -landroid -lEGL -lGLESv3 -llog -licu -lm \
+  -L"$ECL_ANDROID/lib" -lecl -landroid -ljnigraphics -lEGL -lGLESv3 -llog -licu -lm \
   -Wl,-soname,libboltkit.so -Wl,--no-undefined -Wl,-z,max-page-size=16384
 cp "$ECL_ANDROID/lib/libecl.so" "$libs/libecl.so"
 "$bin/llvm-strip" --strip-unneeded "$libs/libboltkit.so" "$libs/libecl.so"
 echo "Built $libs/libboltkit.so"
+
+# What the app carries, under assets/bolt-resources/, which BoltKit unpacks when the app starts.
+resources=${BOLT_RESOURCES-}
+if [[ -z $resources && -z ${BOLT_SYSTEM:-} ]]; then
+  resources=examples/bundle/assets
+fi
+if [[ -n $resources ]]; then
+  mkdir -p build/android/assets/bolt-resources
+  cp -R "$resources" build/android/assets/bolt-resources/
+fi
 
 gradle=("$GRADLE" -p native/android --project-cache-dir "$root/build/android/gradle-cache")
 case ${1:-apk} in

@@ -284,6 +284,47 @@ static void text_input(void *u, const bolt_text_input *input) {
 static void announce(void *u, const char *string) { (void)u; note("announce %s", string); }
 static void accessibility_changed(void *u) { (void)u; note("a11y changed"); }
 
+/* The name of the file at `path`, without its directory. */
+static const char *file_name(const char *path) {
+  const char *slash = strrchr(path, '/');
+  return slash ? slash + 1 : path;
+}
+
+/* A PNG's size from its header, and pixels of one color. */
+static int image_read(void *u, const char *path, int *width, int *height, const uint8_t **pixels) {
+  static uint8_t *bytes;
+  uint8_t header[24];
+  size_t count;
+  FILE *in = fopen(path, "rb");
+  (void)u;
+  if (!in)
+    return 0;
+  count = fread(header, 1, sizeof header, in);
+  fclose(in);
+  if (count != sizeof header || memcmp(header + 1, "PNG", 3))
+    return 0;
+  *width = header[16] << 24 | header[17] << 16 | header[18] << 8 | header[19];
+  *height = header[20] << 24 | header[21] << 16 | header[22] << 8 | header[23];
+  bytes = realloc(bytes, (size_t)4 * *width * *height);
+  memset(bytes, 128, (size_t)4 * *width * *height);
+  *pixels = bytes;
+  note("image-read %s %dx%d", file_name(path), *width, *height);
+  return 1;
+}
+
+/* Any file is taken for a font, whose family is the file's name. */
+static const char *font_register(void *u, const char *path) {
+  static char family[MAX_TEXT];
+  char *dot;
+  (void)u;
+  note("font-register %s", file_name(path));
+  snprintf(family, sizeof family, "%s", file_name(path));
+  dot = strrchr(family, '.');
+  if (dot)
+    *dot = 0;
+  return family;
+}
+
 static const bolt_callbacks callbacks = {
     .now_ns = now_ns, .request_frame = request_frame, .font_open = font_open,
     .font_metrics = font_metrics, .shape = shape, .line_break = line_break,
@@ -294,7 +335,8 @@ static const bolt_callbacks callbacks = {
     .choose_photo = choose_photo, .share = share, .alert = alert, .pick_date = pick_date,
     .web_sign_in = web_sign_in,
     .text_input = text_input, .announce = announce,
-    .accessibility_changed = accessibility_changed};
+    .accessibility_changed = accessibility_changed, .image_read = image_read,
+    .font_register = font_register};
 
 /* --- the script --- */
 
@@ -390,6 +432,8 @@ static void command(const char *line) {
     host = bolt_host_create(word, &callbacks, NULL, c);
     printf("host %d\n", host);
     bolt_host_resize(host, a, b, c);
+  } else if (!strcmp(name, "resources")) {
+    bolt_set_resource_directory(after(line, 1));
   } else if (!strcmp(name, "try")) {
     printf("host %d\n", bolt_host_create(word, &callbacks, NULL, 2));
   } else if (!strcmp(name, "stale")) {

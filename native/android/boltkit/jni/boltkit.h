@@ -10,6 +10,9 @@
 
 /* --- text.c: the system's fonts, laid out by HarfBuzz and drawn by FreeType --- */
 
+/* Make the fonts in the file at `path` ones that text_font_open finds; their families, a line each,
+ * or NULL. */
+const char *text_font_register(const char *path);
 int text_font_open(const char *name, float size, int weight, float tracking);
 void text_font_metrics(int font, float *ascent, float *descent);
 const bolt_line *text_shape(int font, const char *string);

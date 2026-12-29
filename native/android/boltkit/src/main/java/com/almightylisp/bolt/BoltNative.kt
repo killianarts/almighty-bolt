@@ -9,6 +9,7 @@ object BoltNative {
     }
 
     external fun start(home: ByteArray, temporary: ByteArray)
+    external fun resources(directory: ByteArray)
     external fun create(view: BoltView, app: ByteArray, scale: Float): Int
     external fun destroy(host: Int)
     external fun surface(surface: Surface?)

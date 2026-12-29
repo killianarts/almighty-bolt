@@ -11,6 +11,8 @@
 #   ECL=path/to/host/ecl  ECL_IOS_SIM=path/to/ecl-ios-sim  ECL_IOS=path/to/ecl-ios
 #
 # BOLT_SYSTEM names the Lisp system whose apps go in the library, in place of the sample's.
+# BOLT_RESOURCES names a directory of files to go into the app under its own name, where
+# bolt:resource finds them ("assets/logo.png" for the directory assets). The sample's by default.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -20,6 +22,10 @@ if [[ -z ${DEVELOPER_DIR:-} && -d /Applications/Xcode.app ]]; then
 fi
 ECL=${ECL:-ecl}
 SYSTEM=${BOLT_SYSTEM:-almighty-bolt/mobile-sample}
+RESOURCES=${BOLT_RESOURCES-}
+if [[ -z $RESOURCES && -z ${BOLT_SYSTEM:-} ]]; then
+  RESOURCES=examples/bundle/assets
+fi
 
 build() {
   local which=$1 sdk target prefix
@@ -63,6 +69,7 @@ build() {
     -framework PhotosUI -framework AuthenticationServices \
     -o "$app/BoltSample"
   cp native/ios/Sample/Info.plist "$app/Info.plist"
+  [[ -z $RESOURCES ]] || cp -R "$RESOURCES" "$app/"
   if [[ $which == simulator ]]; then
     codesign --force --sign - "$app" >/dev/null 2>&1
   fi

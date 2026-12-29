@@ -9,6 +9,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface BoltText : NSObject
 
+/* Make the fonts in the file at `path` ones that openFontNamed: finds; their families, a line each,
+ * or NULL. */
+- (const char *)registerFontFile:(const char *)path;
 - (int)openFontNamed:(const char *)name size:(float)size weight:(int)weight tracking:(float)tracking;
 - (void)metricsOfFont:(int)font ascent:(float *)ascent descent:(float *)descent;
 /* The line, whose arrays last until the next call. */

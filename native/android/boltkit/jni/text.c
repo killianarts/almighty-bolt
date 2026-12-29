@@ -1,7 +1,8 @@
 /* Text on Android. The system says which font file draws what (AFontMatcher, with its fallbacks for
  * scripts and emoji); HarfBuzz lays a line out; ICU, from the system too, says which way each part
  * runs and where a line may break; FreeType draws a glyph's coverage, and HarfBuzz's rasterizer a
- * color glyph's, which FreeType cannot. */
+ * color glyph's, which FreeType cannot. A font file of the app's own is not one the system can be
+ * told of, so those are kept here, and asked for before the system's. */
 
 #include <android/font.h>
 #include <android/font_matcher.h>
@@ -48,13 +49,24 @@ typedef struct {
   int typeface;
   float size, tracking;
   int weight;
+  int own;         /* the typeface is from a file of the app's, which lacks what it lacks */
   char family[64]; /* where to look for what the typeface lacks */
 } Font;
+
+/* A face of a font file of the app's own, under the family it names. */
+typedef struct {
+  char *family, *path;
+  int index;
+  float weight, width;
+  int italic, variable; /* variable: any weight it is asked for */
+} Face;
 
 static Typeface *typefaces;
 static int typeface_count, typeface_room;
 static Font *fonts;
 static int font_count, font_room;
+static Face *faces;
+static int face_count, face_room;
 static FT_Library freetype;
 static AFontMatcher *matcher;
 
@@ -75,9 +87,9 @@ static void *grow(void *items, int *room, int needed, size_t size) {
 
 /* --- fonts --- */
 
-static int open_typeface(const AFont *font, int weight) {
-  const char *path = AFont_getFontFilePath(font);
-  int index = (int)AFont_getCollectionIndex(font);
+/* The face `index` of the file at `path`, at `weight`. `font`, if it is the system's, says what
+ * its other axes are to be. */
+static int open_typeface(const char *path, int index, int weight, const AFont *font) {
   hb_blob_t *blob;
   hb_face_t *face;
   hb_ot_var_axis_info_t axis;
@@ -111,7 +123,7 @@ static int open_typeface(const AFont *font, int weight) {
   hb_face_destroy(face);
 
   /* The axes the system says, and the weight asked for. */
-  size_t axes = AFont_getAxisCount(font);
+  size_t axes = font ? AFont_getAxisCount(font) : 0;
   hb_variation_t variations[16];
   unsigned count = 0;
   for (i = 0; i < (int)axes && count < 15; i++) {
@@ -150,11 +162,11 @@ static int open_typeface(const AFont *font, int weight) {
 }
 
 static int number_of_font(int typeface, float size, float tracking, int weight,
-                          const char *family) {
+                          const char *family, int own) {
   int i;
   for (i = 0; i < font_count; i++)
     if (fonts[i].typeface == typeface && fonts[i].size == size && fonts[i].tracking == tracking &&
-        fonts[i].weight == weight && !strcmp(fonts[i].family, family))
+        fonts[i].weight == weight && fonts[i].own == own && !strcmp(fonts[i].family, family))
       return i;
   fonts = grow(fonts, &font_room, font_count + 1, sizeof *fonts);
   Font *f = &fonts[font_count];
@@ -162,6 +174,7 @@ static int number_of_font(int typeface, float size, float tracking, int weight,
   f->size = size;
   f->tracking = tracking;
   f->weight = weight;
+  f->own = own;
   strlcpy(f->family, family, sizeof f->family);
   return font_count++;
 }
@@ -173,7 +186,8 @@ static int match(const char *family, int weight, const uint16_t *text, int lengt
   AFontMatcher_setStyle(matcher, (uint16_t)weight, false);
   uint32_t covered = 0;
   AFont *font = AFontMatcher_match(matcher, family, text, (uint32_t)length, &covered);
-  int typeface = open_typeface(font, weight);
+  int typeface = open_typeface(AFont_getFontFilePath(font), (int)AFont_getCollectionIndex(font),
+                               weight, font);
   AFont_close(font);
   if (run)
     *run = covered ? (int)covered : length;
@@ -193,11 +207,98 @@ static const char *family_of(const char *name) {
   return name;
 }
 
+/* The family the face is in, as a font is asked for by. */
+static int family_name(hb_face_t *face, char *name, unsigned room) {
+  static const hb_ot_name_id_t ids[] = {HB_OT_NAME_ID_TYPOGRAPHIC_FAMILY,
+                                        HB_OT_NAME_ID_FONT_FAMILY};
+  int i;
+  for (i = 0; i < 2; i++) {
+    unsigned length = room;
+    if (hb_ot_name_get_utf8(face, ids[i], hb_language_from_string("en", -1), &length, name))
+      return 1;
+  }
+  return 0;
+}
+
+static void keep_face(const char *family, const char *path, int index, hb_face_t *face) {
+  hb_font_t *font = hb_font_create(face);
+  hb_ot_var_axis_info_t axis;
+  int i;
+  for (i = 0; i < face_count; i++)
+    if (faces[i].index == index && !strcmp(faces[i].path, path))
+      break;
+  if (i == face_count) {
+    faces = grow(faces, &face_room, face_count + 1, sizeof *faces);
+    faces[i] = (Face){strdup(family), strdup(path), index, 0, 0, 0, 0};
+    face_count++;
+  }
+  faces[i].weight = hb_style_get_value(font, HB_STYLE_TAG_WEIGHT);
+  faces[i].width = hb_style_get_value(font, HB_STYLE_TAG_WIDTH);
+  faces[i].italic = hb_style_get_value(font, HB_STYLE_TAG_ITALIC) != 0 ||
+                    hb_style_get_value(font, HB_STYLE_TAG_SLANT_ANGLE) != 0;
+  faces[i].variable = hb_ot_var_find_axis_info(face, WEIGHT_TAG, &axis);
+  hb_font_destroy(font);
+}
+
+const char *text_font_register(const char *path) {
+  static char *names;
+  static int room;
+  int length = 0;
+  hb_blob_t *blob = hb_blob_create_from_file_or_fail(path);
+  if (!blob)
+    return NULL;
+  unsigned i, count = hb_face_count(blob);
+  for (i = 0; i < count; i++) {
+    char family[128];
+    hb_face_t *face = hb_face_create(blob, i);
+    if (hb_face_get_glyph_count(face) && family_name(face, family, sizeof family)) {
+      keep_face(family, path, (int)i, face);
+      /* Each family once: the list is of lines. */
+      const char *at = length ? strstr(names, family) : NULL;
+      size_t size = strlen(family);
+      if (!at || (at != names && at[-1] != '\n') || (at[size] && at[size] != '\n')) {
+        names = grow(names, &room, length + (int)size + 2, 1);
+        if (length)
+          names[length++] = '\n';
+        memcpy(names + length, family, size + 1);
+        length += (int)size;
+      }
+    }
+    hb_face_destroy(face);
+  }
+  hb_blob_destroy(blob);
+  return length ? names : NULL;
+}
+
+/* The app's own face of the family `name`: an upright one if there is one, then the nearest in
+ * width, then in weight. -1 if the app has no such family. */
+static int own_face(const char *name, int weight) {
+  float nearest = 0;
+  int i, best = -1;
+  for (i = 0; i < face_count; i++) {
+    if (strcasecmp(faces[i].family, name))
+      continue;
+    float distance = 100000.0f * faces[i].italic + 100.0f * fabsf(faces[i].width - 100) +
+                     (faces[i].variable ? 0 : fabsf(faces[i].weight - weight));
+    if (best < 0 || distance < nearest) {
+      best = i;
+      nearest = distance;
+    }
+  }
+  return best;
+}
+
 int text_font_open(const char *name, float size, int weight, float tracking) {
   static const uint16_t a = 'a';
   const char *family = family_of(name);
+  int own = own_face(name, weight);
+  if (own >= 0) {
+    int typeface = open_typeface(faces[own].path, faces[own].index, weight, NULL);
+    if (typeface >= 0)
+      return number_of_font(typeface, size, tracking, weight, family, 1);
+  }
   int typeface = match(family, weight, &a, 1, NULL);
-  return number_of_font(typeface < 0 ? 0 : typeface, size, tracking, weight, family);
+  return number_of_font(typeface < 0 ? 0 : typeface, size, tracking, weight, family, 0);
 }
 
 static void extents(int font, float *ascent, float *descent) {
@@ -286,18 +387,42 @@ static void add_item(int start, int length, int font, hb_script_t script) {
   out.items[out.item_count++] = (Item){start, length, font, script};
 }
 
+/* How many units from `at` on are graphemes that `t` can all draw (`has`) or all cannot. */
+static int stretch(const Typeface *t, int at, int end, int *has) {
+  int i = at;
+  while (i < end) {
+    int next = i;
+    uint32_t c = codepoint_at(out.shaped, end, &next);
+    hb_codepoint_t glyph;
+    if (i == at)
+      *has = hb_font_get_nominal_glyph(t->hb, c, &glyph);
+    else if (out.grapheme[i] && hb_font_get_nominal_glyph(t->hb, c, &glyph) != *has)
+      break;
+    i = next;
+  }
+  return i - at;
+}
+
 /* The stretches of start..end that one font draws in one script, in the order they are read. */
 static void itemize(int font, int start, int end) {
   const Font primary = fonts[font]; /* `fonts` may move as fallbacks are added */
   hb_unicode_funcs_t *unicode = hb_unicode_funcs_get_default();
   int at = start;
   while (at < end) {
-    int run = 0;
-    int typeface = match(primary.family, primary.weight, out.shaped + at, end - at, &run);
-    int stop = at + (run > 0 && run < end - at ? run : end - at);
-    int face = typeface < 0 ? font
-                            : number_of_font(typeface, primary.size, primary.tracking,
-                                             primary.weight, primary.family);
+    /* The app's own font draws what it has; the system is asked for the rest of the line. */
+    int has = 0, length = end - at;
+    if (primary.own)
+      length = stretch(&typefaces[primary.typeface], at, end, &has);
+    int stop = at + length, face = font;
+    if (!has) {
+      int run = 0;
+      int typeface = match(primary.family, primary.weight, out.shaped + at, length, &run);
+      if (run > 0 && run < length)
+        stop = at + run;
+      if (typeface >= 0)
+        face = number_of_font(typeface, primary.size, primary.tracking, primary.weight,
+                              primary.family, 0);
+    }
     hb_script_t script = HB_SCRIPT_COMMON;
     int from = at, i = at;
     while (i < stop) {

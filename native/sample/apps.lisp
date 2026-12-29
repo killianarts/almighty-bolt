@@ -20,6 +20,20 @@
         (bolt:safe-area ()
           (funcall view))))))
 
+(defun make-files ()
+  "A picture and a font the app carries, which the system reads (build.sh puts them in the app)."
+  (let ((picture (bolt:load-image (bolt:resource "assets/logo@2x.png")))
+        (family (first (bolt:load-font-file
+                        (bolt:resource "assets/fonts/DejaVuSansMono-Oblique.ttf")))))
+    (lambda ()
+      (bolt:padding (:all 24)
+        (bolt:column (:gap 12)
+          (bolt:image picture :id :picture :label "A lightning bolt")
+          (bolt:label "Set in a font the app carries" :id :own :font family :size 17)
+          (bolt:label family :id :family)
+          ;; What the font lacks is drawn by the system's.
+          (bolt:label "日本語 and 🥛" :id :fallback :font family :size 17))))))
+
 (defun make-places ()
   "A list of places, each on a screen of its own, which back leaves. Back is asked for only there,
 so that on the list it stays the system's."
@@ -149,6 +163,7 @@ that opens a menu. For the shells' tests."
 (api:register-app "access" (in-safe-area 'make-access))
 (api:register-app "tabs" 'make-tabs)
 (api:register-app "glass" (in-safe-area 'make-glass))
+(api:register-app "files" (in-safe-area 'make-files))
 (api:register-app "places" (in-safe-area 'make-places))
 (api:register-app "counter" (in-safe-area 'counter:make-counter))
 (api:register-app "todo" (in-safe-area 'todo:make-todo))

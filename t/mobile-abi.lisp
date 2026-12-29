@@ -117,6 +117,24 @@
     (assert-true (saw "value=/tmp/notes/café.md"
                       (said shell "chosen /tmp/notes/café.md" "frame" "dump")))))
 
+(define-test an-apps-picture-and-font-are-read-by-the-shell-from-where-it-says ()
+  (with-shell (shell)
+    (flet ((resources (directory)
+             (format nil "resources ~a"
+                     (namestring (asdf:system-relative-pathname "almighty-bolt" directory)))))
+      ;; Where the files are not, the app cannot be made.
+      (let ((*error-output* (make-broadcast-stream)))
+        (assert-true (saw "host 0" (said shell (resources "native/")
+                                         "create files 360 240 2"))))
+      (let ((read (said shell (resources "examples/bundle/") "create files 360 240 2" "frame"
+                        "dump")))
+        (assert-true (saw "image-read logo@2x.png 192x192" read))
+        (assert-true (saw "font-register DejaVuSansMono-Oblique.ttf" read))
+        (assert-true (saw "image 0 0,0 192x192" read))
+        ;; Of two pixels a point, as its name says, and the family is what the shell called it.
+        (assert-true (saw "label=Picture value= flags=1 at 24,24 96x96" read))
+        (assert-true (saw "value=DejaVuSansMono-Oblique " read))))))
+
 (define-test a-shell-is-the-clock-only-until-the-runtime-is-shut-down ()
   (let ((before clock:*time-source*))
     (with-shell (shell)

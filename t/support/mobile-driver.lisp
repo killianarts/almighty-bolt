@@ -27,6 +27,7 @@
 ;;;   set LABEL VALUE (one word each)    cancel LABEL         chosen ANSWER       cancelled
 ;;;   resize WIDTH HEIGHT SCALE          destroy
 ;;;   try NAME (open another)            stale START END STRING
+;;;   resources DIRECTORY (where the files of the app to be opened are)
 
 (defstruct (driver (:constructor %make-driver (native output)))
   native
@@ -129,6 +130,7 @@
              (setf (driver-handle driver) (api:host-create (second words) (number-at 4)))
              (say driver "host ~d" (driver-handle driver))
              (api:host-resize (driver-handle driver) (number-at 2) (number-at 3) (number-at 4)))
+            ((string= name "resources") (api:set-resource-directory (rest-after line 1)))
             ((string= name "try")
              (say driver "host ~d" (api:host-create (second words) 2)))
             ((string= name "stale")

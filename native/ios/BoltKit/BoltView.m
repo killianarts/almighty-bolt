@@ -203,6 +203,41 @@ static void accessibility_changed(void *userdata) {
   UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, nil);
 }
 
+/* A picture as it is meant to be seen: a photo is stored as the camera was held, with a note of
+ * which way up that was, which UIImage follows. From the file's bytes, so that no @2x of the same
+ * name is taken in its place. */
+static int image_read(void *userdata, const char *path, int *width, int *height,
+                      const uint8_t **pixels) {
+  static NSMutableData *bytes;
+  NSData *data = [NSData dataWithContentsOfFile:@(path)];
+  UIImage *image = data ? [UIImage imageWithData:data scale:1] : nil;
+  size_t wide = (size_t)lround(image.size.width), high = (size_t)lround(image.size.height);
+  if (!image.CGImage || !wide || !high)
+    return 0;
+  bytes = [NSMutableData dataWithLength:4 * wide * high];
+  CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  CGContextRef context = CGBitmapContextCreate(bytes.mutableBytes, wide, high, 8, 4 * wide, space,
+                                               (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+  CGColorSpaceRelease(space);
+  if (!context)
+    return 0;
+  /* UIKit draws from the top, a bitmap context from the bottom. */
+  CGContextTranslateCTM(context, 0, high);
+  CGContextScaleCTM(context, 1, -1);
+  UIGraphicsPushContext(context);
+  [image drawInRect:CGRectMake(0, 0, wide, high)];
+  UIGraphicsPopContext();
+  CGContextRelease(context);
+  *width = (int)wide;
+  *height = (int)high;
+  *pixels = bytes.bytes;
+  return 1;
+}
+
+static const char *font_register(void *userdata, const char *path) {
+  return [SELF.text registerFontFile:path];
+}
+
 /* --- making and closing --- */
 
 - (instancetype)initWithAppName:(NSString *)name {
@@ -247,7 +282,10 @@ static void accessibility_changed(void *userdata) {
       .choose_photo = choose_photo, .share = share, .alert = alert, .pick_date = pick_date,
       .web_sign_in = web_sign_in,
       .text_input = text_input, .announce = announce,
-      .accessibility_changed = accessibility_changed};
+      .accessibility_changed = accessibility_changed, .image_read = image_read,
+      .font_register = font_register};
+  /* The app's files are in its bundle, where bolt:resource looks for them. */
+  bolt_set_resource_directory(NSBundle.mainBundle.resourcePath.UTF8String);
   /* With no renderer there is nowhere for a frame's instances to be written. */
   if (_renderer)
     _host = bolt_host_create(name.UTF8String, &callbacks, (__bridge void *)self,

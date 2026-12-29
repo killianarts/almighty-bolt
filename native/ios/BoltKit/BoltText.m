@@ -76,6 +76,7 @@ static CTFontRef createFontOfWeight(CTFontRef font, CGFloat size, int weight) {
   NSString *_typeset;
   int _typesetFont;
   NSMutableData *_bitmap;
+  NSData *_families;
 }
 
 - (instancetype)init {
@@ -112,6 +113,36 @@ static CTFontRef createFontOfWeight(CTFontRef font, CGFloat size, int weight) {
   entry.attributes = attributes;
   [_fonts addObject:entry];
   return (int)_fonts.count - 1;
+}
+
+- (const char *)registerFontFile:(const char *)path {
+  NSURL *url = [NSURL fileURLWithPath:@(path)];
+  CFErrorRef error = NULL;
+  if (!CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url, kCTFontManagerScopeProcess,
+                                        &error)) {
+    /* Registered already, as by a view before this one. */
+    BOOL already = error && CFErrorGetCode(error) == kCTFontManagerErrorAlreadyRegistered;
+    if (error)
+      CFRelease(error);
+    if (!already)
+      return NULL;
+  }
+  NSArray *faces = CFBridgingRelease(
+      CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)url));
+  NSMutableArray<NSString *> *families = [NSMutableArray array];
+  for (id face in faces) {
+    NSString *family = CFBridgingRelease(CTFontDescriptorCopyAttribute(
+        (__bridge CTFontDescriptorRef)face, kCTFontFamilyNameAttribute));
+    if (family && ![families containsObject:family])
+      [families addObject:family];
+  }
+  if (!families.count)
+    return NULL;
+  NSMutableData *joined = [[[families componentsJoinedByString:@"\n"]
+      dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
+  [joined appendBytes:"" length:1];
+  _families = joined;
+  return _families.bytes;
 }
 
 - (int)openFontNamed:(const char *)name size:(float)size weight:(int)weight tracking:(float)tracking {
