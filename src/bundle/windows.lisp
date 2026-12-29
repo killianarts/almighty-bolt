@@ -8,7 +8,9 @@
   (:export #:build
            #:program
            #:installer-script
-           #:package-manifest))
+           #:package-manifest
+           #:sdk-tool
+           #:inno-setup))
 
 (in-package #:almighty-bolt/bundle/windows)
 

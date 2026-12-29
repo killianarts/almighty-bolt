@@ -5,7 +5,8 @@
                     (#:icons #:almighty-bolt/bundle/icons)
                     (#:mobile #:almighty-bolt/bundle/mobile))
   (:export #:build
-           #:write-project))
+           #:write-project
+           #:check-settings))
 
 (in-package #:almighty-bolt/bundle/android)
 
@@ -43,6 +44,11 @@
   (if (find #\. name)
       name
       (format nil "android.permission.~a" name)))
+
+(defun check-settings (manifest)
+  "Signal if MANIFEST says something Android cannot take."
+  (application-id manifest)
+  (min-sdk manifest))
 
 ;;; --- text ---
 

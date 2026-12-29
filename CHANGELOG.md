@@ -18,6 +18,7 @@ are not listed.
 - Bundling for Windows: a windowed `.exe` with its core and files, in a `.zip`, with an Inno Setup script and an MSIX layout ([docs](docs/bundling.md#windows)).
 - Bundling for Linux: a Flatpak's manifest and sources, with the desktop entry, AppStream data and icons ([docs](docs/bundling.md#linux-flatpak)).
 - Bundling for iOS and Android: an Xcode project archived to a stripped app with its symbols, and a Gradle project built as a minified `.aab` and `.apk` ([docs](docs/bundling.md#ios-and-android)).
+- `bundle.lisp doctor` says what would go wrong before a build: missing assets or permission texts, an entry that does not load, missing tools and signing settings.
 - `bundle.lisp ci` writes a GitHub Actions workflow that bundles an app for every system from a version tag ([docs](docs/bundling.md#from-a-tag-on-github)).
 - `bolt:resource` and `bolt:resources-from` name the files an app carries, developed or bundled ([notes](docs/releases/dev.md#the-apps-own-files)).
 - On iOS and Android, `load-image` and `load-font-file` read files, and `bolt:resource` finds the app's own ([notes](docs/releases/dev.md#files-on-phones)).

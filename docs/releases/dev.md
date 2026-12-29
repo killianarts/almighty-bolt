@@ -52,6 +52,15 @@ store needs for crash reports. ECL, which is in a phone app, is under the LGPL: 
 [iOS and Android](../bundling.md#ios-and-android) before distributing an app whose source you do not
 give out.
 
+### Checking before a build
+
+```bash
+sbcl --script scripts/bundle.lisp doctor path/to/bundle.sexp
+```
+
+says what is wrong with the app (an asset or a permission text that is missing, an entry that does
+not load) and what this machine lacks to build it for each system.
+
 ### Releasing an app from a tag
 
 ```bash

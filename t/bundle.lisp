@@ -459,6 +459,26 @@ puts w['env']['MANIFEST']")
                                          (files:native workflow)))))
           (assert-true (and said (search "app/app/bundle.sexp" said))))))))
 
+;;; --- the doctor ---
+
+(define-test the-doctor-says-what-would-go-wrong ()
+  (with-directory (directory)
+    (let ((file (files:file-in directory "bundle.sexp")))
+      (files:write-text file "(:bolt-bundle 1 :name \"A\" :id \"org.example.a\" :version \"1\"
+ :system \"almighty-bolt-bundle-sample\"
+ :entry \"almighty-bolt-bundle-sample/app:no-such-thing\"
+ :icon \"nope.png\" :assets (\"gone.txt\")
+ :macos (:entitlements (\"com.apple.security.device.camera\")))")
+      (multiple-value-bind (status said) (command "doctor" (files:native file))
+        (assert-eql 1 status)
+        (dolist (part '("The asset \"gone.txt\" is not there" "The icon \"nope.png\" is not there"
+                        "has no function" "needs NSCameraUsageDescription"
+                        "4 errors to put right"))
+          (assert-true (search part said) part)))))
+  (multiple-value-bind (status said) (command "doctor" (files:native (sample "bundle.sexp")))
+    (assert-eql 0 status said)
+    (assert-true (search "The system loads and has its entry." said) said)))
+
 ;; On Windows the runtime running these tests is a program to rewrite, and the result can be run.
 #+win32
 (define-test the-runtime-becomes-the-apps-program ()

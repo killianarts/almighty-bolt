@@ -33,6 +33,7 @@ What is built goes to `build/bundle/<system>/` beside the `bundle.sexp`, or to t
 | `android`| Writes a Gradle project and builds an `.aab` and an `.apk`. |
 | `build`  | The desktop bundle of the system it runs on. |
 | `ci`     | Writes a GitHub Actions workflow that does all of these from a version tag. |
+| `doctor` | Says what would go wrong: with the app, and with building it on this machine. |
 
 ## The app's files
 

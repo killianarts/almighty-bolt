@@ -253,6 +253,7 @@
                (:file "android")
                (:file "ci")
                (:static-file "ci-template.yml")
+               (:file "doctor")
                (:file "cli")))
 
 (defsystem "almighty-bolt/mobile"

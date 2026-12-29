@@ -7,7 +7,8 @@
                     (#:xcode #:almighty-bolt/bundle/xcode))
   (:export #:build
            #:build-for-simulator
-           #:write-project))
+           #:write-project
+           #:check-settings))
 
 (in-package #:almighty-bolt/bundle/ios)
 
@@ -42,6 +43,12 @@
     (when (< (first (version-parts version)) (first (version-parts *minimum*)))
       (files:fail ":ios :minimum-version is ~a or later, not ~a." *minimum* version))
     version))
+
+(defun check-settings (manifest)
+  "Signal if MANIFEST says something iOS cannot take."
+  (bundle-id manifest)
+  (device-families manifest)
+  (minimum-version manifest))
 
 (defun info-plist (manifest)
   (let ((schemes (manifest:value manifest :url-schemes))

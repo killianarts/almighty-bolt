@@ -8,7 +8,8 @@
                     (#:linux #:almighty-bolt/bundle/linux)
                     (#:ios #:almighty-bolt/bundle/ios)
                     (#:android #:almighty-bolt/bundle/android)
-                    (#:ci #:almighty-bolt/bundle/ci))
+                    (#:ci #:almighty-bolt/bundle/ci)
+                    (#:doctor #:almighty-bolt/bundle/doctor))
   (:export #:main
            #:run-command
            #:load-manifest))
@@ -25,6 +26,7 @@
   "usage: sbcl --script scripts/bundle.lisp COMMAND [bundle.sexp]
 
   check     read bundle.sexp and say what is wrong with it
+  doctor    say what would go wrong: with the app, and with building it on this machine
   format    write bundle.sexp again, the way every writer of it does
   macos     Name.app, signed, in a .dmg
   windows   Name.exe with its core and files, in a .zip, and an installer
@@ -45,6 +47,19 @@ what goes in it and what each command needs.")
     (asdf:initialize-source-registry (core:source-registry manifest))
     manifest))
 
+(defun examine (path)
+  "Print what the doctor finds, by system, and fail if the app itself is wrong."
+  (let ((findings (doctor:examine path))
+        (area nil))
+    (dolist (finding findings)
+      (unless (equal area (doctor:finding-area finding))
+        (setf area (doctor:finding-area finding))
+        (files:say "~a" area))
+      (files:say "  ~(~7a~)  ~a" (doctor:finding-level finding) (doctor:finding-text finding)))
+    (let ((errors (count :error findings :key #'doctor:finding-level)))
+      (when (plusp errors)
+        (files:fail "~d error~:p to put right." errors)))))
+
 (defun run-command (command path)
   (cond ((string= command "check")
          (let ((manifest (load-manifest path)))
@@ -52,6 +67,8 @@ what goes in it and what each command needs.")
                       (files:native (manifest:manifest-file manifest))
                       (manifest:value manifest :name) (manifest:value manifest :version)
                       (manifest:value manifest :id))))
+        ((string= command "doctor")
+         (examine path))
         ((string= command "format")
          (let ((manifest (manifest:read-manifest path)))
            (manifest:write-manifest manifest (manifest:manifest-file manifest))
