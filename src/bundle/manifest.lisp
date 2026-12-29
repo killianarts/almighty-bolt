@@ -5,6 +5,10 @@
            #:read-manifest
            #:parse-manifest
            #:manifest-string
+           #:schema-keys
+           #:read-data
+           #:data-problems
+           #:data-string
            #:write-manifest
            #:manifest-data
            #:manifest-file
@@ -235,6 +239,19 @@
                       problems))
     (nreverse problems)))
 
+;;; --- for editors ---
+
+(defun schema-keys (&optional platform)
+  "The keys of a manifest, or of its PLATFORM's plist, in the order they are written: each a list
+of the key, the type of its value and whether it must be there."
+  (if platform
+      (symbol-value (second (second (assoc platform *keys*))))
+      *keys*))
+
+(defun data-problems (data)
+  "What is wrong with DATA as a manifest, as sentences that start with the key they are about."
+  (check-plist data *keys* ""))
+
 ;;; --- reading ---
 
 (defstruct (manifest (:constructor %make-manifest (data file)) (:copier nil))
@@ -382,11 +399,16 @@ that is wrong with it."
                 (write-value type (second tail) (+ column 2 (length name)) stream)))
   (write-char #\) stream))
 
-(defun manifest-string (manifest)
-  "MANIFEST as the text of a bundle.sexp. The same manifest is the same text every time."
+(defun data-string (data)
+  "DATA, a manifest's plist with nothing wrong with it, as the text of a bundle.sexp. The same data
+is the same text every time."
   (with-output-to-string (stream)
-    (write-plist (manifest-data manifest) *keys* 0 stream)
+    (write-plist data *keys* 0 stream)
     (terpri stream)))
+
+(defun manifest-string (manifest)
+  "MANIFEST as the text of a bundle.sexp."
+  (data-string (manifest-data manifest)))
 
 (defun write-manifest (manifest path)
   (with-open-file (stream path :direction :output :if-exists :supersede :external-format :utf-8)

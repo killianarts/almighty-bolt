@@ -10,6 +10,7 @@ Welcome to almighty-bolt 0.7! An app can now be bundled into something a person 
 - Bundling: describe an app once, in a `bundle.sexp`, and build a signed macOS `.app` in a `.dmg`,
   a Windows program in a `.zip` with an installer, a Linux Flatpak, an iOS archive, or an Android
   `.aab` and `.apk`.
+- The Bundle Assistant, a window that edits the `bundle.sexp`, checks it, builds and launches.
 <!-- highlights:end -->
 
 ## Platform and compatibility
@@ -70,6 +71,16 @@ sbcl --script scripts/bundle.lisp ci path/to/bundle.sexp
 writes a GitHub Actions workflow into your app's repository that bundles it for all five systems
 when you push a version tag, and attaches the results to the release. It has not been run on GitHub
 yet. See [From a tag, on GitHub](../bundling.md#from-a-tag-on-github).
+
+### The Bundle Assistant
+
+```bash
+sbcl --script scripts/assistant.lisp path/to/bundle.sexp
+```
+
+The `bundle.sexp` as a form, with what is wrong said under each field; the icon as each system cuts
+it; the doctor's checks; and the builds, their output and *Build and launch*. See
+[The Bundle Assistant](../bundling.md#the-bundle-assistant).
 
 ### The app's own files
 

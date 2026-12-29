@@ -135,7 +135,9 @@ BOLT_SBCL=~/sbcl-release/bin/sbcl make bundle APP=path/to/bundle.sexp
 ```
 
 It runs on macOS 13 and later (`DEPLOYMENT_TARGET`). Without `BOLT_SBCL` the bundle holds the SBCL
-you are running, and the bundler says which Macs that leaves out.
+you are running, and the bundler says which Macs that leaves out. Such an app is let load the
+libraries its runtime needs, so that it runs on the Mac that built it, and it cannot be signed with
+your identity.
 
 ### Signing and notarizing
 
@@ -326,4 +328,28 @@ The workflow is yours once written, and is never written over. Before the first 
 **It has not been run on GitHub.** Expect to fix something on the first tag. `workflow_dispatch`
 runs it by hand without releasing. The runners that cost most on a private repository are macOS
 (about ten times Linux's minutes) and Windows (about twice).
+
+## The Bundle Assistant
+
+A window over everything above:
+
+```bash
+sbcl --script path/to/almighty-bolt/scripts/assistant.lisp path/to/bundle.sexp
+```
+
+With no `bundle.sexp` there, it starts one; Save writes it.
+
+- **App** and **Systems** are the `bundle.sexp` as a form. A wrong value is said under its field, and
+  Save waits until there is none. Saving writes the standard layout, which the window says when that
+  would change more than you typed (comments are not kept). It does not write over a file that has
+  changed on disk since it was opened.
+- **Pictures** shows the icon as each system cuts it, and what is in the disk image.
+- **Check** is `doctor`.
+- **Build** runs the commands above and shows their output and what they made. *Build and launch*
+  builds the desktop app and opens it. Choose a signing identity of your keychain, and name your
+  Android upload keystore or have `keytool` make one; both last until the window is closed, and the
+  password is given to the build in its environment.
+
+Closing the window does not ask about what has not been saved. It needs the design system
+`almighty-bolt-almighty`, which `make deps` fetches. It has been used on macOS only.
 

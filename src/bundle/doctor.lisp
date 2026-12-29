@@ -9,6 +9,8 @@
                     (#:ios #:almighty-bolt/bundle/ios)
                     (#:android #:almighty-bolt/bundle/android))
   (:export #:examine
+           #:report
+           #:parse-report
            #:finding
            #:finding-level
            #:finding-area
@@ -206,3 +208,40 @@
       (in-area ("ios") (examine-ios manifest))
       (in-area ("android") (examine-android manifest)))
     (reverse *findings*)))
+
+;;; --- as text ---
+
+(defparameter *levels* '(:ok :warning :missing :error))
+
+(defun report (findings stream)
+  "Print FINDINGS by area, a line each, with the lines of a longer one set in under it."
+  (let ((area nil))
+    (dolist (finding findings)
+      (unless (equal area (finding-area finding))
+        (setf area (finding-area finding))
+        (format stream "~&~a~%" area))
+      (loop :for line :in (uiop:split-string (finding-text finding) :separator '(#\Newline))
+            :for first := t :then nil
+            :do (format stream "  ~7a  ~a~%"
+                        (if first (string-downcase (finding-level finding)) "") line)))))
+
+(defun parse-report (text)
+  "The findings in TEXT, what REPORT printed, with whatever else was printed around it."
+  (let ((findings '())
+        (area nil))
+    (dolist (line (uiop:split-string text :separator '(#\Newline)))
+      (let* ((set-in (and (>= (length line) 11) (string= "  " line :end2 2)
+                          (string= "  " line :start2 9 :end2 11)))
+             (word (and set-in (string-right-trim " " (subseq line 2 9))))
+             (level (and set-in (find word *levels* :key #'string-downcase :test #'string=))))
+        (cond (level
+               (push (make-finding level area (subseq line 11)) findings))
+              ((and set-in (string= word "") findings)
+               (let ((last (pop findings)))
+                 (push (make-finding (finding-level last) (finding-area last)
+                                     (format nil "~a~%~a" (finding-text last) (subseq line 11)))
+                       findings)))
+              ((member line '("app" "macos" "windows" "linux" "ios" "android") :test #'string=)
+               (setf area line)))))
+    (reverse findings)))
+

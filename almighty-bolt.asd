@@ -309,6 +309,7 @@
   ;; only finds it if some system names it.
   :depends-on ("almighty-bolt" "almighty-bolt/test-support" "almighty-bolt-almighty" "almighty-bolt-examples"
                "almighty-bolt/mobile-test-apps" (:feature :sbcl "almighty-bolt/bundle")
+               (:feature :sbcl "almighty-bolt-bundle-assistant")
                "lisp-unit2" "flexi-streams" (:feature :sbcl "sb-introspect"))
   :components ((:module "t"
                 :serial t
@@ -317,6 +318,7 @@
                  (:file "mobile")
                  (:file "mobile-abi")
                  (:file "bundle" :if-feature :sbcl)
+                 (:file "assistant" :if-feature :sbcl)
                  (:module "ui"
                   :serial t
                   :components
@@ -355,6 +357,7 @@
                                                       :almighty-bolt/t/mobile-abi
                                                       :almighty-bolt/t/ui/widgets
                                                       #+sbcl :almighty-bolt/t/bundle
+                                                      #+sbcl :almighty-bolt/t/assistant
                                                        #+(and darwin sbcl) :almighty-bolt/t/platform/macos/objc
                                                        #+(and darwin sbcl) :almighty-bolt/t/platform/macos/image
                                                        #+(and darwin sbcl) :almighty-bolt/t/platform/macos/text-input
