@@ -3818,16 +3818,51 @@ left, left to right. What is as wide as the control is the shade inside its edge
     (assert-equal "ab" (text-in screen :first))
     (assert-equal "[ab]" (text-in screen :got))))
 
-(define-test a-field-that-loses-the-keyboard-drops-what-was-being-composed-in-it ()
+(define-test a-field-that-loses-the-keyboard-keeps-what-was-being-composed-in-it ()
   (let ((screen (show 'make-composing)))
     (click screen :first)
+    (typed screen "a")
     (compose screen :started "に")
     (key screen #\Tab)
-    (assert-equal "" (text-in screen :first))
+    ;; It is committed there, and the app has it.
+    (assert-equal "aに" (value-of screen :first))
+    (assert-equal "[aに]" (text-in screen :got))
+    (assert-false (underlines-in screen :first))
     ;; What the input method commits now is the field's that has the keyboard.
     (compose screen :committed "日")
-    (assert-equal "" (value-of screen :first))
-    (assert-equal "日" (value-of screen :second))))
+    (assert-equal "aに" (value-of screen :first))
+    (assert-equal "日" (value-of screen :second))
+    ;; A press on a field described before the one left, too.
+    (compose screen :started "ほ")
+    (click screen :first)
+    (assert-equal "日ほ" (value-of screen :second))
+    (assert-equal "aに" (value-of screen :first))
+    ;; And on one described after it. What was kept is an edit of its own.
+    (compose screen :started "ん")
+    (click screen :second)
+    (assert-equal "aにん" (value-of screen :first))
+    (assert-equal "日ほ" (value-of screen :second))
+    (click screen :first)
+    (key screen #\z :shortcut)
+    (assert-equal "aに" (value-of screen :first))))
+
+(define-test a-press-in-the-field-that-composes-commits-where-the-composition-was ()
+  (let ((screen (show 'make-composing)))
+    (click screen :first)
+    (typed screen "ab")
+    (compose screen :started "に")
+    ;; At the start of the field, where the caret goes; what was composed stays after "ab".
+    (multiple-value-bind (x y width height) (core:lookup-target (screen-app screen) :first)
+      (declare (ignore width))
+      (let ((px (+ x 1)) (py (+ y (/ height 2))))
+        (pointer screen :move px py)
+        (pointer screen :down px py :button 0 :buttons 1)
+        (pointer screen :up px py :button 0)))
+    (draw screen)
+    (assert-equal "abに" (value-of screen :first))
+    (assert-false (underlines-in screen :first))
+    (typed screen "x")
+    (assert-equal "xabに" (value-of screen :first))))
 
 (define-test what-is-composed-in-a-text-area-is-shown-and-the-app-has-it-once-committed ()
   (let ((screen (show 'make-composing)))
@@ -3839,10 +3874,17 @@ left, left to right. What is as wide as the control is the shade inside its edge
     (assert-equal 1 (length (underlines-in screen :notes)))
     (compose screen :committed "仮名")
     (assert-equal (format nil "one~%仮名") (value-of screen :notes))
-    ;; Dropped when the area loses the keyboard.
+    ;; Kept when the area loses the keyboard.
     (compose screen :started "か")
     (key screen #\Tab)
-    (assert-equal "one仮名" (text-in screen :notes))))
+    (assert-equal (format nil "one~%仮名か") (value-of screen :notes))
+    (assert-false (underlines-in screen :notes))
+    ;; And by a press in the area itself.
+    (click screen :notes)
+    (compose screen :started "た")
+    (click screen :notes)
+    (assert-equal (format nil "one~%仮名かた") (value-of screen :notes))
+    (assert-false (underlines-in screen :notes))))
 
 (defun text-input-rect (screen)
   "Whether the app takes text now, and where its caret is in the window, as x and y."
@@ -6561,13 +6603,26 @@ rectangle that is its rectangle."
           (assert-equal "ab" (inner-value))
           (compose screen :committed "日")
           (assert-equal "ab日" (inner-value))
-          ;; The window's keyboard goes elsewhere while something is composed: it is dropped,
-          ;; and nothing takes text.
-          (compose screen :started "か")
-          (key screen #\Tab :shift)
-          (assert-false (search "か" (text-in screen :running)) (text-in screen :running))
-          (assert-false (text-input-rect screen))
-          (assert-equal "ab日" (inner-value)))))))
+          ;; A press in the inner field commits what is composed there, and the pane has
+          ;; nothing left to commit when the keyboard goes.
+          (flet ((press-inner ()
+                   (let ((mx (+ px (* 2 (+ x (/ w 2))))) (my (+ py (* 2 (+ y (/ h 2))))))
+                     (pointer screen :move mx my)
+                     (pointer screen :down mx my :button 0 :buttons 1)
+                     (pointer screen :up mx my :button 0)
+                     (draw screen))))
+            (compose screen :started "き")
+            (press-inner)
+            (assert-equal "ab日き" (inner-value))
+            (key screen #\Tab :shift)
+            (assert-equal "ab日き" (inner-value))
+            ;; The window's keyboard goes elsewhere while something is composed: it is kept in
+            ;; the inner app's field, and nothing takes text.
+            (press-inner)
+            (compose screen :started "か")
+            (key screen #\Tab :shift)
+            (assert-false (text-input-rect screen))
+            (assert-equal "ab日きか" (inner-value))))))))
 
 ;;; --- a tree in a view ---
 
@@ -7201,7 +7256,7 @@ compiler made can stay on its stack, where the garbage collector takes it to be 
 #+(or darwin linux)
 
 (define-test the-input-method-is-told-when-another-field-takes-the-keyboard ()
-  ;; The field left behind drops what was being composed in it. The input method has to as well, or
+  ;; The field left behind keeps what was being composed in it. The input method has to drop it, or
   ;; it goes on with it in the other one.
   (loop :for (constructor pane) :in '((make-composing nil) (make-composing-in-a-pane t))
         :do (let ((host (make-drawing-host :capacity 8192 :scale 1)))
@@ -7241,6 +7296,16 @@ compiler made can stay on its stack, where the garbage collector takes it to be 
                 (assert-eql 0 (told nil) constructor)
                 (assert-eql 0 (told (pointer-on :up :second)) constructor)
                 (assert-eql 0 (click :second) constructor)
+                ;; A press in the field that composes ends the composition too.
+                (assert-eql 0 (told (core:make-composition-event :timestamp 0 :kind :started
+                                                                 :text "a"))
+                            constructor)
+                (assert-eql 1 (click :second) constructor)
+                (assert-eql 0 (click :second) constructor)
+                (assert-eql 1 (click :notes) constructor)
+                (assert-eql 0 (told (core:make-composition-event :timestamp 0 :kind :started
+                                                                 :text "a"))
+                            constructor)
                 (assert-eql 1 (click :notes) constructor)))))
 
 ;;; --- inspection (runtime picking and outlines) ---

@@ -819,9 +819,9 @@ did now and then when told to cancel."
     (cffi:foreign-funcall "ImmReleaseContext" :pointer hwnd :pointer context :int32)))
 
 (defun check-composition-left-behind (what)
-  "The keyboard goes from one field to another while the input method composes: the composition is
-over, nothing of it reaches the second field, and what is composed next does. WHAT says how the input
-method is made to stop."
+  "The keyboard goes from one field to another while the input method composes: the first field keeps
+what was composed, once, nothing of it reaches the second, and what is composed next does. WHAT says
+how the input method is made to stop."
   (let* ((host (bolt:open-window #'make-two-fields-app :title "Win32 fields" :width 400 :height 200))
          (hwnd (hwnd host))
          (context (host:host-context host))
@@ -868,8 +868,8 @@ method is made to stop."
       ;; As Return would, were it still composing.
       (notify-composition hwnd 1)
       (settle)
-      (check (format nil "~a: and nothing of it reaches either field" what)
-             (and (string= *first-text* "") (string= *second-text* ""))
+      (check (format nil "~a: the first field keeps it, once, and nothing of it reaches the second" what)
+             (and (string= *first-text* te) (string= *second-text* ""))
              (format nil "~s and ~s" *first-text* *second-text*))
       (composing ka)
       (notify-composition hwnd 1)

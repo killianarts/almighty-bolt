@@ -715,8 +715,8 @@ PROPERTIES say."
               *second-text* second)))))
 
 (defun check-input-method-moving ()
-  "A composition is left behind: the input method is made to stop, and what it commits all the same,
-as IBus does, goes nowhere."
+  "A composition is left behind: the field keeps it, the input method is made to stop, and what it
+commits all the same, as IBus does, goes nowhere."
   (let ((host (bolt:open-window #'make-two-fields-app :title "Linux fields" :width 400 :height 200))
         (nihon (format nil "~c~c" (code-char #x65E5) (code-char #x672C))))
     (setf *field-text* "" *second-text* "")
@@ -731,8 +731,8 @@ as IBus does, goes nowhere."
     (method-says :commit nihon)
     (host:wait-for-idle host)
     (method-says :commit "a")
-    (check "a composition left for another field is not committed into it, and what comes next is"
-           (wait-for (lambda () (string= *second-text* "a")) 3)
+    (check "a composition left for another field stays in its own, once, and what comes next goes in the other"
+           (wait-for (lambda () (and (string= *field-text* nihon) (string= *second-text* "a"))) 3)
            (list *field-text* *second-text*))
     (method-says :commit nihon)
     (check "nor is the same text taken for it later"

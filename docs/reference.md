@@ -36,8 +36,11 @@ While a text field, a combo box or a text area has the keyboard, what is typed
 goes through the system's input method, as in a Mac text field. Text comes as it
 is made (a letter, an accent made with a dead key, a character chosen in the
 Character Viewer), and what Japanese, Chinese or Korean composes is shown at the
-caret, underlined, until it is committed. Only committed text is the app's: the
-value the field returns, and what VoiceOver and the machine interface read.
+caret, underlined, until it is committed. As in the system's own fields, it is
+also committed, where it was typed, when the keyboard goes elsewhere or a press
+moves the caret; a field that is disabled or made read-only drops it. Only
+committed text is the app's: the value the field returns, and what VoiceOver and
+the machine interface read.
 Committed text is undone as one edit. The caret blinks, and shows for as long
 as it moves or the text changes; between the two halves of a blink the window is idle. A replay script records them as its
 `:text` and `:composition` events. On Windows the input method's candidates open

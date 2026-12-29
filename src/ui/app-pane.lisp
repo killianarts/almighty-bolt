@@ -145,7 +145,8 @@ keeps.")
   ;; True from a press with Command down in design mode until it is let go of: the inner app has
   ;; that press, to try a widget.
   (trying nil)
-  ;; Whether the input method is composing in the inner app: it began and has not been committed.
+  ;; What the input method is composing in the inner app, or NIL: it began and has not been
+  ;; committed, by the input method or by the widget it is composed in.
   (composing nil)
   ;; The inner app's last frames, each the nanoseconds of its builds, its layout and its paint, in
   ;; a ring of +FRAMES-KEPT+ (the next to be written at FRAMES-NEXT), and how many there are.
@@ -666,14 +667,17 @@ into and the index among that container's widgets. The :id is required."
              (ui:consume-input ui event)
              (when (typep event 'event:composition-event)
                (setf (app-pane-state-composing state)
-                     (not (eq (event:composition-event-kind event) :committed))))
+                     (unless (eq (event:composition-event-kind event) :committed)
+                       (event:composition-event-text event))))
              (setf moved (deliver state event))))))
-      ;; The keyboard went elsewhere while the inner app was composing: the window's input method
-      ;; drops what it composed, and so does the inner app.
-      (when (and (app-pane-state-composing state) (/= (ui:ui-focus ui) key))
-        (setf (app-pane-state-composing state) nil
-              moved (deliver state (event:make-composition-event :timestamp 0 :kind :committed
-                                                                 :text ""))))
+      ;; The keyboard went elsewhere while the inner app was composing: what was composed stays
+      ;; where it was, as it does in a field of the window's own, and the window's input method
+      ;; drops it.
+      (let ((composed (app-pane-state-composing state)))
+        (when (and composed (/= (ui:ui-focus ui) key))
+          (setf (app-pane-state-composing state) nil
+                moved (deliver state (event:make-composition-event :timestamp 0 :kind :committed
+                                                                   :text composed)))))
       ;; Its frame, when something happened to it or it asked for one; then made ZOOM times larger.
       ;; Not before the pane has been laid out, when its size is not known (its first frame), but in
       ;; the window's next, which it asks for.
@@ -682,7 +686,12 @@ into and the index among that container's widgets. The :id is required."
             (when (or moved (app-instance:context-frame-requested inner)
                       (and due (<= due (app-instance:context-now-ns outer))))
               (settle-pane state)
-              (setf (ui:ui-consumed ui) t))
+              (setf (ui:ui-consumed ui) t)
+              ;; A widget of the inner app may have committed the composition itself (a press that
+              ;; moved its caret, or its keyboard going elsewhere), or nothing there takes text now.
+              (when (or (not (app-instance:context-text-input-p inner))
+                        (app-instance:context-text-input-moved inner))
+                (setf (app-pane-state-composing state) nil)))
             ;; When it wants a frame later (a caret that blinks), the window does.
             (let ((next (app-instance:context-frame-at inner)))
               (when next

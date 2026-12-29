@@ -36,7 +36,7 @@ are not listed.
 - A press of one mouse button is no longer judged where another went down when both arrive in one
   frame ([notes](docs/releases/dev.md#input)).
 - A composition from the input method no longer follows the keyboard from one text widget into
-  another ([notes](docs/releases/dev.md#input)).
+  another. The text widget it was typed into keeps it, as native fields do ([notes](docs/releases/dev.md#input)).
 
 ### Security
 

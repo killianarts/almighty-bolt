@@ -208,6 +208,28 @@ TYPE-INPUT gives it, with the edit noted to be undone."
   (values (edit-with-history editable state event
                              (lambda (state event) (type-input editable state event single-line)))))
 
+;;; A composition ends as it does in the system's own text fields: what was being composed stays in
+;;; the field, where it was, when the keyboard goes elsewhere or a press moves the caret. The field
+;;; commits it, and the input method, which would otherwise go on with it, is told to drop it.
+
+(defun commit-composition (editable state single-line)
+  "Put what the input method is composing in EDITABLE, whose text is STATE, into the text: the new
+state, with the edit noted to be undone; STATE if nothing is being composed."
+  (let ((marked (editable-marked editable)))
+    (if marked
+        (values (edit-with-history editable state
+                                   (core:make-composition-event :timestamp 0 :kind :committed
+                                                                :text marked)
+                                   (lambda (state event)
+                                     (type-input editable state event single-line))))
+        state)))
+
+(defun end-input-method-composition (ui)
+  "Have the window tell the input method that what it was composing is over."
+  (let ((context (ui:ui-context ui)))
+    (when context
+      (setf (core:context-text-input-moved context) t))))
+
 (defun say-text-input-caret (ui x y height)
   "Say that what is being described takes text, with its caret at X, Y in the window and HEIGHT
 tall: the window sends what is typed through the input method, and puts its candidates there."
@@ -428,6 +450,10 @@ application passes something else, that is what is shown."
           (setf (ui:ui-active ui) key
                 ;; What is typed after a press is an edit of its own.
                 (editable-run state) nil)
+          (when (editable-marked state)
+            (setf (field-state-state state) (commit-composition state (field-state-state state) t)
+                  changed t)
+            (end-input-method-composition ui))
           (multiple-value-bind (index character) (field-index-at ui key state x)
             (setf (field-state-state state)
                   (widgets:press-text state (field-state-state state) index character
@@ -471,9 +497,13 @@ application passes something else, that is what is shown."
                                   (core:text-state-string (field-state-state state)))
                    (setf changed t))
                  (setf (field-state-state state) new))))))))
-    ;; What is composed is the field's only while it has the keyboard.
-    (unless (and enabled (= (ui:ui-focus ui) key))
-      (setf (editable-marked state) nil))
+    ;; The keyboard has gone elsewhere: what was composed stays here. A field that no longer takes
+    ;; text drops it.
+    (cond ((not enabled)
+           (setf (editable-marked state) nil))
+          ((and (editable-marked state) (/= (ui:ui-focus ui) key))
+           (setf (field-state-state state) (commit-composition state (field-state-state state) t)
+                 changed t)))
     (keep-caret-visible ui key state (float width 1f0))
     (when (and enabled (= (ui:ui-focus ui) key))
       (say-field-caret ui key state))
@@ -819,6 +849,10 @@ is on."
                 (area-state-goal-x area) nil
                 (editable-run area) nil
                 moved t)
+          (when (editable-marked area)
+            (setf (area-state-state area) (commit-composition area (area-state-state area) nil)
+                  changed t)
+            (end-input-method-composition ui))
           (multiple-value-bind (index character) (area-index-at ui key area x y)
             (setf (area-state-state area)
                   (widgets:press-text area (area-state-state area) index character
@@ -899,8 +933,11 @@ is on."
                      (setf changed t))
                    (setf (area-state-state area) new
                          moved t)))))))))
-    (unless (and enabled (not read-only) (= (ui:ui-focus ui) key))
-      (setf (editable-marked area) nil))
+    (cond ((or (not enabled) read-only)
+           (setf (editable-marked area) nil))
+          ((and (editable-marked area) (/= (ui:ui-focus ui) key))
+           (setf (area-state-state area) (commit-composition area (area-state-state area) nil)
+                 changed t)))
     (if moved
         (keep-area-caret-visible ui area width rows)
         ;; Only kept inside the lines; the wheel may leave the caret out of sight.

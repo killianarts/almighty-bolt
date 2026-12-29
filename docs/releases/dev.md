@@ -87,8 +87,10 @@ menu bar. A menu item's shortcut is not said. See
   or the wheel turns, before the next frame is drawn. The same goes for a secondary press, so its menu
   opens where the press was.
 - Each press is likewise judged where it was when presses of two buttons arrive in one frame.
-- Moving to another field while Japanese or Chinese is half typed now ends what was being composed.
-  The field left behind dropped it, and the input method carried on with it in the new one.
+- Moving to another field while Japanese or Chinese is half typed now leaves the half-typed text in
+  the field it was typed into, as native fields do. That field dropped it, and the input method
+  carried on with it in the new one. A press elsewhere in the same field also commits it where it
+  was, instead of carrying it to the caret.
 
 #### Machine interface
 
