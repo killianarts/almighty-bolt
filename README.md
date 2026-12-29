@@ -39,7 +39,7 @@ The library draws nothing by itself: visual style comes from a [design system](#
 - **Native rendering, text, IME & accessibility.** Direct GPU rendering via Metal, Direct3D 11, or OpenGL; native text shaping with full CJK/dead-key IME composition; Undo/Redo in text controls; native clipboard and file panels; and real screen-reader trees for VoiceOver (macOS and iOS), Narrator (Windows), Orca (Linux), and TalkBack (Android).
 - **Touch & phones.** Touch scrolling and momentum, text-selection handles, pull-to-refresh, safe-area insets, system back navigation, and mobile navigation (`nav-stack`, `tab-bar`, `bottom-sheet`) that aim to feel native (and work with a mouse too). Early [iOS and Android shells](#phones-ios-and-android) run the same Lisp.
 - **Swappable design systems & live themes.** Choose from standalone design systems (Almighty, Aqua, Genera) or define your own. Recompiling `define-theme` updates open windows immediately, following system dark/light mode automatically.
-- **Visual Views & Studio.** Lay out interfaces visually as `define-view` files and wire them with `bolt:view` with compile-time verification. The GUI designer, Theme designer, live inspector, and Emacs/Sly bridge live in the separate [`almighty-bolt-studio`](https://github.com/killianarts/almighty-bolt-studio) repository.
+- **Declarative Views.** Define reusable layouts with `define-view` and wire behaviour with `bolt:view` with compile-time checking of widget IDs, kinds, and options (visual tooling lives in the separate [`almighty-bolt-studio`](https://github.com/killianarts/almighty-bolt-studio) project).
 - **Custom 2D Canvas.** GPU-accelerated drawing (rects, rounded gradients, procedural fill patterns, soft shadows, frosted glass, dashed borders, text, images, 9-slice) with direct pointer/keyboard events, cached when unchanged.
 - **Multi-window & resilient errors.** Open multiple coordinated windows (`open-window`), embed zoomed live apps inside panes (`app-pane`), and keep the last good frame with an error bar if a frame signals an error.
 - **Automation & MCP Server.** Programmatically drive live apps by semantic role/name/id (no sleeps or fragile pixel clicking) using the built-in `almighty-bolt/machine` package, or expose an opt-in `almighty-bolt/mcp` server so AI agents can inspect, interact with, and screenshot your app.
@@ -179,7 +179,7 @@ A design system supplies a widget **style** and one or more themes. Add any of t
 ![Four themes side by side: Almighty, Almighty Dark, Aqua, and Genera](docs/images/design-systems.png)
 *The same Preferences view rendered across Almighty, Almighty Dark, Aqua, and Genera without changing a line of UI code.*
 
-- [`almighty-bolt-almighty`](https://github.com/killianarts/almighty-bolt-almighty) — glossy, square controls in light, dark, and Almighty Lisp blue/yellow themes (default for examples and tools).
+- [`almighty-bolt-almighty`](https://github.com/killianarts/almighty-bolt-almighty) — glossy, square controls in light, dark, and Almighty Lisp blue/yellow themes (default for the examples).
 - [`almighty-bolt-aqua`](https://github.com/killianarts/almighty-bolt-aqua) — classic Mac OS X pinstripes and gel.
 - [`almighty-bolt-genera`](https://github.com/killianarts/almighty-bolt-genera) — Symbolics Lisp Machine windows.
 
@@ -193,11 +193,11 @@ The first design system loaded sets the default look; override it with `(bolt:se
   (bolt:button "Dive" :id :dive))
 ```
 
-Explore colours, typography, spacing, and WCAG contrast live in the Theme designer inside [`almighty-bolt-studio`](https://github.com/killianarts/almighty-bolt-studio) (`(almighty-bolt-studio/theme-designer:open-designer)`), or see [Themes](docs/reference.md#themes) and [Styles](docs/reference.md#styles).
+See [Themes](docs/reference.md#themes) and [Styles](docs/reference.md#styles) for all theme tokens, proportional spacing, and custom widget styles.
 
-### Views & the GUI designer
+### Views
 
-A **view** is a visual layout saved as a Lisp file (`(bolt:define-view login (:column :form (:gap 12) ...))`). Load it before your app code and wire behaviour to widgets by ID:
+A **view** is a declarative layout defined with `define-view` (`(bolt:define-view login (:column :form (:gap 12) ...))`). Load it before your app code and wire behaviour to widgets by ID:
 
 ```lisp
 (bolt:session-let ((name "") (password ""))
@@ -209,7 +209,7 @@ A **view** is a visual layout saved as a Lisp file (`(bolt:define-view login (:c
               :on-press (sign-in name password)))))
 ```
 
-Mismatched IDs, widget kinds, or options are caught at compile time, and saving a view in the GUI designer (in [`almighty-bolt-studio`](https://github.com/killianarts/almighty-bolt-studio)) updates open windows immediately without recompiling your app code. See [Views](docs/reference.md#views) and [`examples/sign-in/`](examples/sign-in/).
+Mismatched IDs, widget kinds, or options are caught at compile time, and redefining a view updates open windows immediately without recompiling your app code. See [Views](docs/reference.md#views) and [`examples/sign-in/`](examples/sign-in/).
 
 ### Canvas
 
@@ -279,7 +279,7 @@ Anything on your machine that can reach that port can operate the app, so leave 
 | Visual views (`define-view`) & custom theme (`:flight-manual`) | [`examples/sign-in/`](examples/sign-in/) | `(asdf:load-system "almighty-bolt-examples/sign-in")` then `(bolt:open-app 'almighty-bolt-examples/sign-in:make-login)` |
 | Classic 7GUIs tasks (incl. `canvas` Cells & Circles) | [`examples/7guis/`](examples/7guis/) | `make 7guis TASK=cells` (or `counter`, `temperature`, `flight`, `timer`, `crud`, `circles`) |
 | Stress apps (dashboard, 1M-row list, IME editor) | [`bench/stress/`](bench/stress/) | `make 7guis TASK=rows` (or `dashboard`, `editor`) |
-| Studio workspace (Designers, Inspector, Emacs bridge) | [`almighty-bolt-studio`](https://github.com/killianarts/almighty-bolt-studio) | Separate repository; see its README |
+| Companion studio (GUI & theme designers, live inspector, Emacs/Sly bridge) | [`almighty-bolt-studio`](https://github.com/killianarts/almighty-bolt-studio) | Separate repository; see its README |
 
 ## Documentation, testing & roadmap
 
@@ -292,8 +292,10 @@ Anything on your machine that can reach that port can operate the app, so leave 
 | [CLAUDE.md](CLAUDE.md) | Repository conventions and development workflow |
 
 ```sh
-make test    # compiles cleanly with no warnings and runs headless integration/E2E tests
-make smoke   # opens live windows: REPL, hot reload, run-app, multi-window, accessibility
+make test         # compiles cleanly with no warnings and runs SBCL headless integration/E2E tests
+make test-ecl     # runs the platform-independent core tests on ECL
+make test-mobile  # builds the ECL static library and verifies the C mobile interface against SBCL
+make smoke        # macOS live-window checks (use examples/linux-smoke.lisp on Linux, examples/win32-smoke.lisp on Windows)
 ```
 
 almighty-bolt is released under the [MIT license](LICENSE).
