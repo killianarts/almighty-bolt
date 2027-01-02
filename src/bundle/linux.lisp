@@ -23,7 +23,7 @@
 ;;; SBCL is built inside the SDK, so that it and the libraries it loads are the runtime's. That takes
 ;;; a Lisp to start from: BOLT_SBCL_BOOTSTRAP names a binary distribution of SBCL for the machine
 ;;; that builds (sbcl-X.Y.Z-x86-64-linux-binary.tar.bz2, from sbcl.org). The source is the archive
-;;; BOLT_SBCL_SOURCE names, or else SBCL's repository at the bootstrap's version.
+;;; BOLT_SBCL_SOURCE names, or else SBCL's repository at the version SBCL-TO-BUILD picks.
 ;;;
 ;;; The installed app is /app/lib/<id>/sbcl (the runtime), /app/share/<id>/app.core and its
 ;;; resources, and /app/bin/<id>, which starts the one with the other.
@@ -231,6 +231,28 @@ done
 
 ;;; --- generating ---
 
+(defun release-number (string)
+  "The \"X.Y.Z\" at the start of STRING, which is how SBCL tags its releases: a distribution's SBCL
+calls itself 2.6.0.debian, and one built from a checkout 2.6.0.12-abc."
+  (let ((parts (uiop:split-string (subseq string 0 (position-if-not
+                                                   (lambda (char) (or (digit-char-p char)
+                                                                      (char= char #\.)))
+                                                   string))
+                                  :separator ".")))
+    (format nil "~{~a~^.~}" (subseq parts 0 (min 3 (length parts))))))
+
+(defun sbcl-to-build (bootstrap)
+  "The version of SBCL to build in the SDK: the one running this, or the one of the binary
+distribution BOOTSTRAP if that is newer. The distribution only has to be able to build it, and the
+newest there is for a machine can be years old (1.4.2 for ARM64)."
+  (let* ((running (release-number (lisp-implementation-version)))
+         (name (and bootstrap (file-namestring bootstrap)))
+         (start (and name (search "sbcl-" name)))
+         (given (and start (release-number (subseq name (+ start 5))))))
+    (if (and given (uiop:version< running given))
+        given
+        running)))
+
 (defun stage-systems (manifest to)
   "Copy the source of the app's systems and of all they depend on into the directory TO."
   (loop :for (directory . systems) :in (core:dependency-directories
@@ -251,10 +273,7 @@ done
   "Write what flatpak-builder needs for MANIFEST's app into the directory OUTPUT, and return the
 manifest's pathname. BOOTSTRAP and SOURCE are SBCL's binary distribution and source archive."
   (let* ((id (manifest:value manifest :id))
-         (version (let* ((name (and bootstrap (file-namestring bootstrap)))
-                         (start (and name (search "sbcl-" name)))
-                         (end (and start (position #\- name :start (+ start 5)))))
-                    (if end (subseq name (+ start 5) end) (lisp-implementation-version))))
+         (version (sbcl-to-build bootstrap))
          (tree (files:under output "source"))
          (icon (manifest:value manifest :icon)))
     (files:delete-tree tree)

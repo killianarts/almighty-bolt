@@ -283,6 +283,22 @@
                    :file-types ((:extension \"note\" :name \"Note\" :mime \"text/x-note\")))"))))
     (assert-true (search "MimeType=text/x-note;x-scheme-handler/notes;" entry))))
 
+(define-test a-flatpak-builds-no-older-sbcl-than-the-one-bundling ()
+  (with-directory (directory)
+    (let ((manifest (manifest:read-manifest (sample "bundle.sexp")))
+          (running (let ((version (lisp-implementation-version)))
+                     (format nil "~{~a~^.~}" (subseq (uiop:split-string version :separator ".")
+                                                     0 3)))))
+      (flet ((tag (bootstrap &aux (name (pathname-name bootstrap)))
+               (files:read-text
+                (linux:generate manifest (files:under directory name)
+                                :bootstrap (uiop:parse-native-namestring bootstrap)))))
+        ;; The only binary there is for ARM64.
+        (assert-true (search (format nil "\"tag\": \"sbcl-~a\"" running)
+                             (tag "/tmp/sbcl-1.4.2-arm64-linux-binary.tar.bz2")))
+        (assert-true (search "\"tag\": \"sbcl-99.0.1\""
+                             (tag "/tmp/sbcl-99.0.1-x86-64-linux-binary.tar.bz2")))))))
+
 ;;; --- phones ---
 
 (defun phone-app ()

@@ -210,8 +210,19 @@ Lisp to start from:
 
 - `BOLT_SBCL_BOOTSTRAP` — SBCL's binary distribution for the machine that builds
   (`sbcl-X.Y.Z-<machine>-linux-binary.tar.bz2`, from [sbcl.org](https://www.sbcl.org/platform-table.html)).
-- `BOLT_SBCL_SOURCE` — optionally, SBCL's source archive. Without it the build fetches the
-  bootstrap's version from SBCL's repository.
+- `BOLT_SBCL_SOURCE` — optionally, SBCL's source archive. Without it the build fetches from SBCL's
+  repository the version you are bundling with, or the bootstrap's if that is newer. The bootstrap
+  may be much older: the newest there is for ARM64 is 1.4.2.
+
+The machine that builds needs `flatpak`, `flatpak-builder` and `bzip2`, and the Flathub remote, from
+which the SDK is taken (some 2 GB the first time):
+
+```bash
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+```
+
+Every build compiles SBCL again, which takes a few minutes. This has been run on Ubuntu 26.04 on
+ARM64, and not yet on x86-64.
 
 With both `flatpak-builder` and a bootstrap, the command builds `<id>-<version>.flatpak`;
 otherwise, on a Linux machine, run in that directory:
@@ -352,6 +363,6 @@ With no `bundle.sexp` there, it starts one; Save writes it.
   until the window is closed, and the password is given to the build in its environment.
 
 Closing the window does not ask about what has not been saved. It needs the design system
-`almighty-bolt-almighty`, which `make deps` fetches. It has been used on macOS only: on Linux it is
-tested with stand-ins for `flatpak-builder` and `flatpak`, not yet with a real Flatpak.
+`almighty-bolt-almighty`, which `make deps` fetches. It has been used on macOS and on Linux (Ubuntu
+26.04 on ARM64), not on Windows.
 
