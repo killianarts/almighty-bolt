@@ -36,6 +36,7 @@ are not listed.
 ### Fixed
 
 - `vend get` fetches `cffi` again on a fresh checkout: `almighty-bolt.asd` writes the dependency as `(:feature (:not :ecl) "cffi")` instead of `#-ecl`, which `vend` skipped because `vend` itself runs on ECL.
+- On Linux, Orca can read an app running as a Flatpak. The library asked `org.a11y.Bus` for the accessibility bus, which the sandbox does not allow; it now takes `AT_SPI_BUS_ADDRESS` first, as GTK does.
 
 ### Security
 

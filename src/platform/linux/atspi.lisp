@@ -821,6 +821,14 @@ they do)."
   (first (dbus:call session "org.a11y.Bus" "/org/a11y/bus" "org.freedesktop.DBus.Properties" "Get"
                     "ss" (list "org.a11y.Status" name) :timeout 1)))
 
+(defun bus-address (session)
+  "Where the accessibility bus is. A sandbox (Flatpak) hands an app its own way there in
+AT_SPI_BUS_ADDRESS, which GTK takes first, and does not let it ask org.a11y.Bus."
+  (let ((given (sb-ext:posix-getenv "AT_SPI_BUS_ADDRESS")))
+    (if (and given (plusp (length given)))
+        given
+        (first (dbus:call session "org.a11y.Bus" "/org/a11y/bus" "org.a11y.Bus" "GetAddress" "" '())))))
+
 (defun open-application (&key (name "almighty-bolt"))
   "The application, registered on the accessibility bus; NIL where there is none, or where
 NO_AT_BRIDGE is set to 1, as GTK's apps take it."
@@ -828,11 +836,9 @@ NO_AT_BRIDGE is set to 1, as GTK's apps take it."
     (let ((session nil)
           (bus nil))
       (handler-case
-          (let ((address (progn
-                           (setf session (dbus:open-session-bus))
-                           (first (dbus:call session "org.a11y.Bus" "/org/a11y/bus" "org.a11y.Bus"
-                                             "GetAddress" "" '())))))
-            (setf bus (dbus:open-bus address))
+          (progn
+            (setf session (dbus:open-session-bus)
+                  bus (dbus:open-bus (bus-address session)))
             (let ((app (%make-application name nil)))
               (setf (application-emit app)
                     (lambda (path interface member detail first second any)

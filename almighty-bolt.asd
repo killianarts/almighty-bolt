@@ -312,7 +312,8 @@
   :depends-on ("almighty-bolt" "almighty-bolt/test-support" "almighty-bolt-almighty" "almighty-bolt-examples"
                "almighty-bolt/mobile-test-apps" (:feature :sbcl "almighty-bolt/bundle")
                (:feature :sbcl "almighty-bolt-bundle-assistant")
-               "lisp-unit2" "flexi-streams" (:feature :sbcl "sb-introspect"))
+               "lisp-unit2" "flexi-streams" (:feature :sbcl "sb-introspect")
+               (:feature (:and :sbcl :linux) "sb-bsd-sockets"))
   :components ((:module "t"
                 :serial t
                 :components

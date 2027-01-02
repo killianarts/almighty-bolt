@@ -109,3 +109,8 @@ A native shell of your own, not BoltKit, provides two more callbacks, `image_rea
 `bolt:app-name` and `bolt:app-id` say who the app is. On macOS the application menu has About, Hide
 and Quit items that name it, on Linux its windows carry the identifier as their `app_id`, and on
 Windows it is the window's AppUserModelID and the program's own icon is the window's.
+
+### Orca and Flatpak
+
+An app running as a Flatpak was missing from the accessibility tree, so Orca could not read it. The
+library now takes the bus the sandbox hands it (`AT_SPI_BUS_ADDRESS`).

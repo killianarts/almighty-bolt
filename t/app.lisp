@@ -8761,6 +8761,37 @@ says that a screen reader runs and notes the events."
 
 #+(and linux sbcl)
 
+(define-test an-app-in-a-sandbox-reaches-the-accessibility-bus-it-is-handed ()
+  ;; Flatpak hands an app the bus in AT_SPI_BUS_ADDRESS and does not let it ask org.a11y.Bus. A
+  ;; socket stands in for the bus: what is checked is that the app comes to it.
+  (let ((path (format nil "~abolt-a11y-~36r" (uiop:native-namestring (uiop:temporary-directory))
+                      (random (expt 2 32) (make-random-state t))))
+        (listener (make-instance 'sb-bsd-sockets:local-socket :type :stream))
+        (before (mapcar #'uiop:getenv '("AT_SPI_BUS_ADDRESS" "NO_AT_BRIDGE")))
+        (opening nil))
+    (unwind-protect
+         (progn
+           (sb-bsd-sockets:socket-bind listener path)
+           (sb-bsd-sockets:socket-listen listener 1)
+           (setf (uiop:getenv "AT_SPI_BUS_ADDRESS") (format nil "unix:path=~a" path)
+                 (uiop:getenv "NO_AT_BRIDGE") "0"
+                 opening (sb-thread:make-thread
+                          (lambda () (atspi:close-application (atspi:open-application)))))
+           (let ((came (sb-sys:wait-until-fd-usable
+                        (sb-bsd-sockets:socket-file-descriptor listener) :input 10 nil)))
+             (assert-true came)
+             (when came
+               ;; Hung up on, the app does without.
+               (sb-bsd-sockets:socket-close (sb-bsd-sockets:socket-accept listener)))))
+      (sb-bsd-sockets:socket-close listener)
+      (when opening (sb-thread:join-thread opening :timeout 30 :default nil))
+      (loop :for name :in '("AT_SPI_BUS_ADDRESS" "NO_AT_BRIDGE")
+            :for value :in before
+            :do (setf (uiop:getenv name) (or value "")))
+      (when (probe-file path) (delete-file path)))))
+
+#+(and linux sbcl)
+
 (define-test atspi-reads-the-counter-as-a-window-with-a-label-and-a-button ()
   (let ((screen (show 'counter:make-counter)))
     (with-atspi-reader (reader screen)
