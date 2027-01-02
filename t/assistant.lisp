@@ -179,3 +179,87 @@ while [ $# -gt 0 ]; do [ \"$1\" = -keystore ] && echo key > \"$2\"; shift; done
              (press screen :make-keystore)
              (says screen "is there already"))
         (setf (uiop:getenv "KEYTOOL") (or before ""))))))
+
+;; What builds a Flatpak and installs it, stood in for by scripts that write down what they were
+;; asked. The build itself is the bundler's own, run as the window runs it.
+#+linux
+(defun call-with-flatpak-stand-ins (builder-p function)
+  "Call FUNCTION with a directory whose flatpak, and with BUILDER-P flatpak-builder, are first on
+the PATH, and with what is built going under it."
+  (with-directory (directory)
+    (let ((names '("PATH" "BOLT_BUNDLE_OUT" "BOLT_SBCL_BOOTSTRAP"))
+          (bootstrap (files:file-in directory "sbcl-2.6.3-arm64-linux-binary.tar.bz2")))
+      (flet ((program (name text)
+               (let ((file (files:file-in directory name)))
+                 (files:write-text file text)
+                 (uiop:run-program (list "chmod" "+x" (files:native file))))))
+        (program "flatpak" (format nil "#!/bin/sh
+echo \"$*\" >> '~aasked'
+[ \"$1\" = build-bundle ] && echo bundle > \"$3\"
+exit 0
+" (files:native directory)))
+        (when builder-p
+          (program "flatpak-builder" (format nil "#!/bin/sh~%exit 0~%"))))
+      (files:write-text bootstrap "not SBCL: nothing here unpacks it")
+      (let ((before (mapcar #'uiop:getenv names)))
+        (unwind-protect
+             (progn
+               (setf (uiop:getenv "PATH")
+                     (format nil "~a:~a" (files:native directory) (first before))
+                     (uiop:getenv "BOLT_BUNDLE_OUT") (files:native directory)
+                     (uiop:getenv "BOLT_SBCL_BOOTSTRAP") (files:native bootstrap))
+               (funcall function directory))
+          (loop :for name :in names
+                :for value :in before
+                :do (setf (uiop:getenv name) (or value ""))))))))
+
+#+linux
+(defun build-and-launch ()
+  "Press Build and launch in the assistant on the sample, and wait for the message it ends with."
+  (let ((screen (open-on (asdf:system-relative-pathname "almighty-bolt"
+                                                        "examples/bundle/bundle.sexp"))))
+    (turn-to screen "Build")
+    (press screen :build-launch)
+    (loop :repeat 600
+          :until (let ((said (words screen)))
+                   (some (lambda (part) (search part said))
+                         '("Opened the app." "nothing to open" "failed")))
+          :do (sleep 0.5)
+              (screen:draw screen))
+    screen))
+
+#+linux
+(defun asked (directory)
+  "What flatpak was asked to do, a line each time."
+  (let ((file (files:file-in directory "asked")))
+    (loop :repeat 50 :until (probe-file file) :do (sleep 0.1))
+    (and (probe-file file) (uiop:read-file-lines file))))
+
+#+linux
+(define-test on-linux-the-flatpak-is-installed-before-it-is-run ()
+  (call-with-flatpak-stand-ins
+   t
+   (lambda (directory)
+     (says (build-and-launch) "Opened the app.")
+     ;; The run is not waited for by the window.
+     (loop :repeat 50 :until (= 3 (length (asked directory))) :do (sleep 0.1))
+     (destructuring-bind (&optional (bundled "") (installed "") (ran "")) (asked directory)
+       (assert-true (uiop:string-prefix-p "build-bundle " bundled) bundled)
+       (assert-true (uiop:string-prefix-p "install --user --noninteractive --reinstall --bundle "
+                                          installed)
+                    installed)
+       (assert-true (uiop:string-suffix-p installed "com.almightylisp.boltsample-1.0.0.flatpak")
+                    installed)
+       (assert-equal "run com.almightylisp.boltsample" ran)))))
+
+#+linux
+(define-test on-linux-an-older-flatpak-is-not-taken-for-a-build ()
+  (call-with-flatpak-stand-ins
+   nil
+   (lambda (directory)
+     (files:write-text (files:file-in directory "linux/flatpak/com.almightylisp.boltsample-1.0.0.flatpak")
+                       "from before")
+     (sleep 2)
+     (says (build-and-launch) "nothing to open")
+     (assert-false (asked directory)))))
+

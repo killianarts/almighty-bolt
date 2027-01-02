@@ -79,7 +79,8 @@ sbcl --script scripts/assistant.lisp path/to/bundle.sexp
 ```
 
 The `bundle.sexp` as a form, with what is wrong said under each field; the icon as each system cuts
-it; the doctor's checks; and the builds, their output and *Build and launch*. See
+it; the doctor's checks; and the builds, their output and *Build and launch* (which on Linux
+installs the Flatpak for you and runs it). See
 [The Bundle Assistant](../bundling.md#the-bundle-assistant).
 
 ### The app's own files

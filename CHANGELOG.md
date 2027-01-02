@@ -20,7 +20,7 @@ are not listed.
 - Bundling for iOS and Android: an Xcode project archived to a stripped app with its symbols, and a Gradle project built as a minified `.aab` and `.apk` ([docs](docs/bundling.md#ios-and-android)).
 - `bundle.lisp doctor` says what would go wrong before a build: missing assets or permission texts, an entry that does not load, missing tools and signing settings.
 - `bundle.lisp ci` writes a GitHub Actions workflow that bundles an app for every system from a version tag ([docs](docs/bundling.md#from-a-tag-on-github)).
-- The Bundle Assistant (`scripts/assistant.lisp`): a window that edits `bundle.sexp`, shows the icon as each system cuts it, runs the checks and the builds, and opens what was built ([docs](docs/bundling.md#the-bundle-assistant)).
+- The Bundle Assistant (`scripts/assistant.lisp`): a window that edits `bundle.sexp`, shows the icon as each system cuts it, runs the checks and the builds, and opens what was built, installing the Flatpak first on Linux ([docs](docs/bundling.md#the-bundle-assistant)).
 - `bolt:resource` and `bolt:resources-from` name the files an app carries, developed or bundled ([notes](docs/releases/dev.md#the-apps-own-files)).
 - On iOS and Android, `load-image` and `load-font-file` read files, and `bolt:resource` finds the app's own ([notes](docs/releases/dev.md#files-on-phones)).
 - `bolt:app-name` and `bolt:app-id` say who an app is, to the menu bar and the window list ([notes](docs/releases/dev.md#the-apps-name-and-identifier)).

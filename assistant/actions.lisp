@@ -1,10 +1,13 @@
 (defpackage #:almighty-bolt-bundle-assistant/actions
   (:use #:cl)
   (:local-nicknames (#:manifest #:almighty-bolt/bundle/manifest)
-                    (#:files #:almighty-bolt/bundle/files))
+                    (#:files #:almighty-bolt/bundle/files)
+                    (#:linux #:almighty-bolt/bundle/linux))
   (:export #:start-job
+           #:start-install
            #:job
            #:job-command
+           #:job-started
            #:job-running-p
            #:job-succeeded-p
            #:job-log
@@ -23,10 +26,12 @@
 
 ;;; --- jobs ---
 
-(defstruct (job (:constructor make-job (command process log-path)) (:copier nil))
+(defstruct (job (:constructor make-job (command process log-path started)) (:copier nil))
   (command "" :read-only t)
   (process nil :read-only t)
-  (log-path nil :read-only t))
+  (log-path nil :read-only t)
+  ;; The universal time it was started at: what it made is no older.
+  (started 0 :read-only t))
 
 (defun lisp-command ()
   "The program and its first arguments that start an SBCL to run a script with."
@@ -37,22 +42,16 @@
         (list (files:native (or (files:find-program "sbcl")
                                 (files:fail "There is no sbcl on the PATH.")))))))
 
-(defun start-job (command manifest-file &key environment)
-  "Start the bundler's COMMAND on MANIFEST-FILE and return at once. ENVIRONMENT is a list of
-(name value) lists to add to this process's."
-  (let* ((log (merge-pathnames (format nil "bolt-bundle-~36r-~36r.log" (get-universal-time)
+(defun start-program (command program arguments &optional environment)
+  "Start PROGRAM with ARGUMENTS as the job called COMMAND, with what it prints going to a file, and
+return at once. ENVIRONMENT is a list of (name value) lists to add to this process's."
+  (let* ((started (get-universal-time))
+         (log (merge-pathnames (format nil "bolt-bundle-~36r-~36r.log" (get-universal-time)
                                        (random (expt 2 32) (make-random-state t)))
                                (uiop:temporary-directory)))
-         (lisp (lisp-command))
          (names (mapcar #'first environment))
          (process (sb-ext:run-program
-                   (first lisp)
-                   (append (rest lisp)
-                           (list "--script"
-                                 (files:native (files:file-in
-                                                (files:under (files:bolt-directory) "scripts")
-                                                "bundle.lisp"))
-                                 command (files:native manifest-file)))
+                   program arguments
                    :environment (append (loop :for (name value) :in environment
                                               :collect (format nil "~a=~a" name value))
                                         (remove-if (lambda (entry)
@@ -61,7 +60,19 @@
                                                    (sb-ext:posix-environ)))
                    :input nil :output log :error :output :if-output-exists :supersede
                    :wait nil :external-format :utf-8)))
-    (make-job command process log)))
+    (make-job command process log started)))
+
+(defun start-job (command manifest-file &key environment)
+  "Start the bundler's COMMAND on MANIFEST-FILE as a job."
+  (let ((lisp (lisp-command)))
+    (start-program command (first lisp)
+                   (append (rest lisp)
+                           (list "--script"
+                                 (files:native (files:file-in
+                                                (files:under (files:bolt-directory) "scripts")
+                                                "bundle.lisp"))
+                                 command (files:native manifest-file)))
+                   environment)))
 
 (defun job-running-p (job)
   (sb-ext:process-alive-p (job-process job)))
@@ -143,6 +154,23 @@ password goes to keytool in its environment, not among its arguments, which othe
 
 ;;; --- what was built ---
 
+(defun flatpak ()
+  (files:native (or (files:find-program "flatpak")
+                    (files:fail "flatpak is not on the PATH."))))
+
+(defun start-install (manifest since)
+  "On Linux what is built is a .flatpak, which runs once it is installed: start installing the one
+of MANIFEST's app built since the universal time SINCE, for this person alone, and return the job.
+A build can end well with no .flatpak (there is no flatpak-builder, say), and an older one is not
+taken for its result. NIL on the systems where what is built runs as it is."
+  (unless (or (uiop:os-macosx-p) (uiop:os-windows-p))
+    (let ((bundle (probe-file (linux:bundle-file manifest))))
+      (unless (and bundle (>= (file-write-date bundle) since))
+        (files:fail "No .flatpak was built, so there is nothing to open: the output says why."))
+      (start-program "install" (flatpak)
+                     (list "install" "--user" "--noninteractive" "--reinstall" "--bundle"
+                           (files:native bundle))))))
+
 (defun file-size (path)
   (with-open-file (stream path :element-type '(unsigned-byte 8))
     (file-length stream)))
@@ -190,4 +218,4 @@ password goes to keytool in its environment, not among its arguments, which othe
                      (built (files:file-in (files:under (files:output-directory manifest "windows")
                                                         name)
                                            (format nil "~a.exe" (files:slug name)))))))
-            (t (start "flatpak" "run" (manifest:value manifest :id)))))))
+            (t (start (flatpak) "run" (manifest:value manifest :id)))))))

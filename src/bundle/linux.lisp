@@ -8,7 +8,8 @@
            #:generate
            #:json
            #:desktop-entry
-           #:metainfo))
+           #:metainfo
+           #:bundle-file))
 
 (in-package #:almighty-bolt/bundle/linux)
 
@@ -285,6 +286,12 @@ manifest's pathname. BOOTSTRAP and SOURCE are SBCL's binary distribution and sou
          (or (probe-file (uiop:parse-native-namestring name))
              (files:fail "~a names ~a, which is not there." variable name)))))
 
+(defun bundle-file (manifest)
+  "Where BUILD puts the .flatpak of MANIFEST's app."
+  (files:file-in (files:under (files:output-directory manifest "linux") "flatpak")
+                 (format nil "~a-~a.flatpak" (manifest:value manifest :id)
+                         (manifest:value manifest :version))))
+
 (defun build (manifest)
   "Write the Flatpak of MANIFEST's app, and build it into a .flatpak if flatpak-builder is here."
   (let* ((id (manifest:value manifest :id))
@@ -304,8 +311,7 @@ manifest's pathname. BOOTSTRAP and SOURCE are SBCL's binary distribution and sou
                        --user --install-deps-from=flathub --install --force-clean build-dir ~a.json" id)
            json)
           (t
-           (let ((bundle (files:file-in output (format nil "~a-~a.flatpak" id
-                                                       (manifest:value manifest :version)))))
+           (let ((bundle (bundle-file manifest)))
              (files:run (list builder "--user" "--install-deps-from=flathub" "--force-clean"
                               "--repo=repo" "build-dir" json)
                         :directory output)

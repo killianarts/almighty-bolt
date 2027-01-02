@@ -346,10 +346,12 @@ With no `bundle.sexp` there, it starts one; Save writes it.
 - **Pictures** shows the icon as each system cuts it, and what is in the disk image.
 - **Check** is `doctor`.
 - **Build** runs the commands above and shows their output and what they made. *Build and launch*
-  builds the desktop app and opens it. Choose a signing identity of your keychain, and name your
-  Android upload keystore or have `keytool` make one; both last until the window is closed, and the
-  password is given to the build in its environment.
+  builds the desktop app and opens it. On Linux that installs the `.flatpak` for you alone
+  (`flatpak install --user`, over the one installed before) and runs it. Choose a signing identity
+  of your keychain, and name your Android upload keystore or have `keytool` make one; both last
+  until the window is closed, and the password is given to the build in its environment.
 
 Closing the window does not ask about what has not been saved. It needs the design system
-`almighty-bolt-almighty`, which `make deps` fetches. It has been used on macOS only.
+`almighty-bolt-almighty`, which `make deps` fetches. It has been used on macOS only: on Linux it is
+tested with stand-ins for `flatpak-builder` and `flatpak`, not yet with a real Flatpak.
 
